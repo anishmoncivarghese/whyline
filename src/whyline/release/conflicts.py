@@ -220,7 +220,13 @@ def _dirty(root: Path, run: Run) -> list[str] | str:
 
 
 def _abort(root: Path, run: Run, why: str, snap_id: str) -> Outcome:
-    _git(run, root, "merge", "--abort")
+    res = _git(run, root, "merge", "--abort")
+    status = _git(run, root, "status", "--porcelain", "--untracked-files=no")
+    if (getattr(res, "returncode", 1) != 0 or getattr(status, "returncode", 1) != 0
+            or (getattr(status, "stdout", "") or "").strip()):
+        # merge() only starts from a clean tree and never moves HEAD before it commits,
+        # so HEAD is exactly what was there; Windows can leave a staged file behind.
+        _git(run, root, "reset", "--hard", "HEAD")
     return Outcome(False, f"{why}. Nothing was changed.", 0, snap_id)
 
 

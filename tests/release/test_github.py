@@ -517,13 +517,18 @@ def test_gh_cancel_during_retries(repo):
     assert clock.sleeps == [15, 15]
 
 
+# Plain `python -c` runs the same under sh and cmd.exe (checks run with shell=True).
+OUT_EXIT_3 = "python -c \"print('out'); raise SystemExit(3)\""
+FIFTY_EXIT_3 = "python -c \"[print(i) for i in range(1, 51)]; raise SystemExit(3)\""
+
+
 def test_check_failed_carries_kind_and_data(repo):
-    cfg = ReleaseConfig(checks=("echo out; exit 3",))
+    cfg = ReleaseConfig(checks=(OUT_EXIT_3,))
     with pytest.raises(StepError) as exc:
         steps(repo, FakeGh(), cfg)["checks"].run(EVENT)
     assert exc.value.kind == "check-failed"
-    assert exc.value.data == {"command": "echo out; exit 3", "tail": "out"}
-    assert str(exc.value) == "Check failed: echo out; exit 3\nout"
+    assert exc.value.data == {"command": OUT_EXIT_3, "tail": "out"}
+    assert str(exc.value) == f"Check failed: {OUT_EXIT_3}\nout"
 
 
 def test_push_behind_kind(repo, tmp_path):
@@ -580,7 +585,7 @@ def test_other_failures_have_no_kind(repo):
 
 
 def test_check_failed_keeps_forty_lines_in_data_and_twenty_in_the_message(repo):
-    cfg = ReleaseConfig(checks=("seq 1 50; exit 3",))
+    cfg = ReleaseConfig(checks=(FIFTY_EXIT_3,))
     with pytest.raises(StepError) as exc:
         steps(repo, FakeGh(), cfg)["checks"].run(EVENT)
     assert exc.value.data["tail"].splitlines() == [str(i) for i in range(11, 51)]

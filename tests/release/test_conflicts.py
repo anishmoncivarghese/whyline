@@ -253,3 +253,24 @@ def test_mismatch_aborts_and_changes_nothing(tmp_path):
     assert _state(root) == before
     assert not (root / ".git" / "MERGE_HEAD").exists()
     assert (root / "g.txt").read_text() == "ours\n"
+
+
+def test_abort_resets_to_head_when_merge_abort_leaves_the_merge_behind(tmp_path):
+    root = setup(tmp_path, {"f.txt": "a\n", "g.txt": "a\n"},
+                 {"f.txt": "ours\n", "g.txt": "ours\n"},
+                 {"f.txt": "theirs\n", "g.txt": "theirs\n"})
+    before = _state(root)
+
+    def windows_like(args, **kw):
+        if args[:2] == ["git", "add"]:
+            (root / "g.txt").write_text("corrupt\n", encoding="utf-8")
+        if args[1:3] == ["merge", "--abort"]:  # as on Windows: the abort leaves files staged
+            return default_run(["git", "status"], **kw).__class__(1, "", "error: could not abort")
+        return default_run(args, **kw)
+
+    out = conflicts.merge(root, CFG, "1", {"f.txt": "ours", "g.txt": "theirs"},
+                          run=windows_like, relay_running=IDLE)
+    assert not out.ok and "Nothing was changed" in out.text
+    assert _state(root) == before
+    assert not (root / ".git" / "MERGE_HEAD").exists()
+    assert (root / "g.txt").read_text(encoding="utf-8") == "ours\n"

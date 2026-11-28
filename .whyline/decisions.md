@@ -49809,3 +49809,22 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 0283814879564a5ea464e5ec9cca7376 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-28T17:45:57.548Z"} -->
+
+## 2026-11-28 — Fix v0.3.84 CI: UTF-8 decoding in default_run, hard reset when a conflict merge abort leaves files, ignore late release history, portable check commands in tests
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve
+
+**Because:** CI on Windows failed because default_run decoded git output with the locale codepage (non-UTF-8 blobs read as text, not binary), git merge --abort left a staged file so 'Nothing was changed' was false, and two tests used sh syntax that cmd.exe can't run; Ubuntu 3.13 failed when the history worker updated a Release window that had closed
+
+**Rejected:**
+
+- Skip the conflict tests on Windows — they found real Windows bugs in the product
+- Skip the check tests on Windows — python -c runs the same under sh and cmd.exe
+- Pass an encoding only for cat-file — injected test runners don't accept extra kwargs, and git output is UTF-8 everywhere
+
+**Files:** src/whyline/release/ready.py, src/whyline/release/conflicts.py, src/whyline/console/release_screens.py, tests/release/test_github.py
+
+<!-- whyline-event: aa5d6ac70bfc44fd954a01a917779bb1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-28T21:43:44.451Z"} -->

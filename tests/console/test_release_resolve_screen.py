@@ -325,3 +325,9 @@ async def test_console_open_options_close_release_and_navigate(monkeypatch, opti
         assert not isinstance(app.screen, ReleaseScreen)
         assert app.file_choices == (["all"] if option_id == "open-files" else [])
         assert app.resolve_presses == (1 if option_id == "open-relay-resolve" else 0)
+
+
+def test_history_arriving_after_the_window_closed_is_ignored():
+    calls = Calls()
+    screen = _screen(TWO_BAD, calls, [])
+    screen._fill_history([])  # never mounted, as when the window closes mid-read: no crash

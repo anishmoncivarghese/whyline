@@ -432,3 +432,18 @@ def test_history_suggestion_only_before_first_push(repo, tmp_path, monkeypatch):
     assert "security-history" not in _security_items(fresh, monkeypatch, ScanReport("release"), done)
     off = ReleaseConfig(security=SecuritySettings(secrets="off"))
     assert "security-history" not in _security_items(fresh, monkeypatch, ScanReport("release"), off)
+
+
+def test_default_run_decodes_utf8_on_every_platform():
+    """A non-UTF-8 byte must fail to decode (conflicts treats that as binary), not turn
+    into a locale character as Windows' default codepage would."""
+    import sys
+
+    import pytest
+
+    from whyline.release.ready import default_run
+
+    with pytest.raises(UnicodeDecodeError):
+        default_run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff')"])
+    assert default_run([sys.executable, "-c",
+                        "import sys; sys.stdout.buffer.write('é'.encode())"]).stdout == "é"

@@ -57,8 +57,9 @@ def register_ready(target: str, fn: TargetCheck) -> None:
 def default_run(args: list[str], *, cwd: Path | str | None = None,
                 env: dict[str, str] | None = None, timeout: float = 30.0) -> Result:
     proc = subprocess.run(
-        args, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, check=False
-    )
+        args, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
+        timeout=timeout, check=False,
+    )  # git writes UTF-8; the Windows locale codepage would hide non-UTF-8 (binary) output
     return Result(proc.returncode, proc.stdout or "", proc.stderr or "")
 
 

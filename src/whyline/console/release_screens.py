@@ -1503,8 +1503,11 @@ class ReleaseScreen(ModalScreen):
     def _fill_history(self, entries: list[release_resolve.Entry]) -> None:
         rows = [f"{e.time} · {e.key} · {e.option}"
                 + (f" · {e.text}" if e.text else "") + f" ({e.result})" for e in entries]
-        self.query_one("#release-history-text", Static).update(
-            "\n".join(rows) or "Nothing has been resolved here yet.")
+        try:
+            target = self.query_one("#release-history-text", Static)
+        except NoMatches:  # the window closed while history was being read
+            return
+        target.update("\n".join(rows) or "Nothing has been resolved here yet.")
 
     # -- security -----------------------------------------------------------
 
