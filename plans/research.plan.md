@@ -111,7 +111,7 @@ Rules every task keeps:
   6. Every action calls the same function as its RSR-6 command. A job started here runs as the same detached child.
   Tests: the mode button, Start calling `jobs.create` and starting the child, the board fields from a fake `job.json`, plan review saving through `plan.edit`, Ask calling `followup.ask`, the two hand-off buttons opening their forms with the attachment, and Set up saving agents and running the probe.
 
-- [ ] RSR-8: Research first in the new-plan form and the brainstorm
+- [x] RSR-8: Research first in the new-plan form and the brainstorm
   Edit `src/whyline/console/relay_screens.py`, `src/whyline/console/tui.py` (the brainstorm start path only), `src/whyline/ideas/brainstorm.py` and their tests only.
   1. The new-plan form's options get **Research first** under **Brainstorm first**, with a **Depth** select shown when ticked.
   2. When ticked, starting runs a research job on the topic (`jobs.create`, then `run.run` in the existing worker the brainstorm uses), shows its progress lines in the same log, and attaches `report.md` to the brainstorm and to the plan request. A failed or cancelled research stops with its reason and the form stays filled.
