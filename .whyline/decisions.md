@@ -50738,3 +50738,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5ff33ed90c8c4d08ac0d0da11e28085f -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T22:44:53.472Z"} -->
+
+## 2026-11-29 — Auto Research phase is named facts, stores report as artifact key facts, and research_depth joins the fingerprint document only when set
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-10
+
+**Because:** omitting the empty value keeps old checkpoints and fingerprints matching; Auto form controls live in relay_screens.py (RelayPlanScreen), not tui.py
+
+**Rejected:**
+
+- always writing research_depth — breaks stored requests from before the field
+
+**Files:** src/whyline/console/auto_run.py
+
+<!-- whyline-event: d199b0cbc3854b959db53176592fe54f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T22:50:22.447Z"} -->
+
+## 2026-11-29 — RSR-10 behaves as specified: facts phase, fingerprint, resume, pause, and Auto form
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-10
+
+**Because:** Full uv run pytest -q exited 0 (5 skips, no failures). Task tests cover fingerprint with and without a depth, an old checkpoint without the field still matching, facts before brainstorm with review_plan=False and report.md attached, resume skipping a finished facts artifact, failed/cancelled research pausing with Research stopped, and progress saying Research. Auto form Research first and Depth live on RelayPlanScreen and _auto_request reads them; existing Auto form tests call _auto_request and still pass.
+
+**Rejected:**
+
+- fail for no new Auto form test — widgets are on the Auto form and existing _auto_request tests would raise if they were missing
+- fail because the form is in relay_screens.py not tui.py — that is where the Auto form already lives
+
+**Files:** src/whyline/console/auto_run.py
+
+<!-- whyline-event: 1d5bedfb67ca44c28c6f1ffa1ef69a4d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T23:21:23.276Z"} -->
+
+## 2026-11-29 — RSR-10 approved: Auto research phase meets the requested behavior and compatibility
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-10
+
+**Because:** The diff adds optional research_depth fingerprinting with empty-value backward compatibility, runs a resumable facts artifact before brainstorm, forwards report.md as an attachment, pauses on failed or cancelled research with user-facing Research progress, and the full uv run pytest -q exited 0 with five skips and no failures.
+
+**Files:** src/whyline/console/auto_run.py
+
+<!-- whyline-event: e9988bc0555b4e8da69dfe65755a4548 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T23:48:35.936Z"} -->

@@ -69,9 +69,10 @@ _AUTO_SELECTS = frozenset({
     "rp-tester",
     "rp-exec-reviewer",
     "rp-release",
+    "rp-auto-research-depth",
 })
 _AUTO_INPUTS = frozenset({"rp-name", "bs-topic", "bs-passes"})
-_AUTO_BOXES = frozenset({"rp-replace", "rp-continue-paths"})
+_AUTO_BOXES = frozenset({"rp-replace", "rp-continue-paths", "rp-auto-research"})
 _TEST_PLAN_NOTE = (
     "The test plan lists test cases for each task: automatic ones the tester runs, "
     "and manual checks the relay pauses for."
@@ -594,6 +595,17 @@ class RelayPlanScreen(ModalScreen):
                 Static("Committer: whyline (automatic)", id="rp-committer", markup=False),
                 Label("Backup, used when an agent fails:"),
                 chain,
+                Checkbox("Research first", value=False, id="rp-auto-research"),
+                Horizontal(
+                    Label("Depth:", classes="field-label"),
+                    Select(
+                        [(depth.capitalize(), depth) for depth in research_jobs.DEPTHS],
+                        value="standard",
+                        allow_blank=False,
+                        id="rp-auto-research-depth",
+                    ),
+                    id="rp-auto-research-depth-row",
+                ),
                 Checkbox(
                     "Replace an existing brainstorm, spec, or plan",
                     value=False,
@@ -1291,6 +1303,10 @@ class RelayPlanScreen(ModalScreen):
             self.query_one("#rp-replace", Checkbox).value = bool(saved_req["replace"])
         if "continue_paths" in saved_req:
             self.query_one("#rp-continue-paths", Checkbox).value = bool(saved_req["continue_paths"])
+        depth = saved_req.get("research_depth") or ""
+        self.query_one("#rp-auto-research", Checkbox).value = bool(depth)
+        if depth in research_jobs.DEPTHS:
+            self.query_one("#rp-auto-research-depth", Select).value = depth
         from whyline.console.repl import BRAINSTORM_AGENTS
         req_agents = set(saved_req.get("agents") or ())
         for a in BRAINSTORM_AGENTS:
@@ -1439,6 +1455,11 @@ class RelayPlanScreen(ModalScreen):
             reviewer_role=str(self.query_one("#rp-exec-reviewer", Select).value),
             release=str(self.query_one("#rp-release", Select).value),
             chain=tuple(self.query_one("#rp-chain", OrderedChain).order()),
+            research_depth=(
+                str(self.query_one("#rp-auto-research-depth", Select).value)
+                if self.query_one("#rp-auto-research", Checkbox).value
+                else ""
+            ),
         )
         return _attach_test_planner(req, self._selected_test_planner())
 

@@ -75,6 +75,7 @@ class AutoRunRequest:
     reviewer_role: str
     release: str
     chain: tuple[str, ...]
+    research_depth: str = ""  # "", quick, standard or deep
 
     def __post_init__(self) -> None:
         minutes = self.timeout_minutes

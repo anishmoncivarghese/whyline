@@ -192,6 +192,9 @@ def document(root: Path, request: AutoRunRequest) -> dict:
     }
     if test_planner:
         doc["test_planner"] = test_planner
+    if request.research_depth:
+        # Left out when empty so a form saved before this field still matches.
+        doc["research_depth"] = request.research_depth
     return doc
 
 
@@ -357,6 +360,7 @@ def _checkpoint(
         "topic": request.topic,
         "name": request.name,
         "request": _form_view(fresh),
+        "facts": _artifact_record(saved, "facts"),
         "brainstorm": _artifact_record(saved, "brainstorm"),
         "spec": _artifact_record(saved, "spec"),
         "plan": _artifact_record(saved, "plan"),
@@ -751,7 +755,9 @@ def _research_status(result) -> tuple[str, str]:
     return "ok", ""
 
 
-def _invoke_brainstorm(root, request, agents, final_agent, progress, cancel_event):
+def _invoke_brainstorm(
+    root, request, agents, final_agent, progress, cancel_event, extra_attachments=()
+):
     from whyline.console import adapters
     from whyline_relay import agents as relay_agents
     from whyline_relay import brainstorm, chat
@@ -767,7 +773,7 @@ def _invoke_brainstorm(root, request, agents, final_agent, progress, cancel_even
                 final_agent=final_agent,
                 timeout_minutes=request.timeout_minutes,
                 progress=_substitution_print(progress),
-                attachments=list(request.attachments),
+                attachments=[*request.attachments, *extra_attachments],
             )
     except relay_agents.AgentCancelled:
         raise
@@ -929,6 +935,46 @@ def _accept_synthesis(current: dict, path: Path) -> dict:
     return current
 
 
+def _facts_phase(root, request, current, *, progress, cancel_event) -> Path | None:
+    """Run the optional research job; return its report, or None after a pause.
+
+    A stored report whose hash still matches is reused, not run again.
+    """
+    if not request.research_depth:
+        return None
+    if artifact_matches(current.get("facts")):
+        return Path(current["facts"]["path"])
+    from whyline.research import jobs, run
+
+    _emit(progress, "auto · Research")
+    try:
+        job = jobs.create(
+            request.topic or _work_name(request),
+            depth=request.research_depth,
+            review_plan=False,
+        )
+        done = run.run(
+            job.id,
+            progress=(lambda line: _emit(progress, f"auto · Research · {line}")),
+            cancel_event=cancel_event,
+        )
+    except ValueError as error:
+        _mark_pause(current, "facts", f"Research stopped: {error}")
+        return None
+    if done.state != "done":
+        reason = done.error or done.state
+        _mark_pause(current, "facts", f"Research stopped: {reason}")
+        return None
+    report = done.path / "report.md"
+    if not report.is_file():
+        _mark_pause(current, "facts", "Research stopped: it wrote no report.")
+        return None
+    current["facts"] = _store_artifact(report)
+    _clear_pause(current)
+    current["phase"] = "facts"
+    return report
+
+
 def _research_phase(
     root,
     request,
@@ -939,6 +985,7 @@ def _research_phase(
     cancel_event,
     answer,
     synthesis: Path | None = None,
+    facts: Path | None = None,
 ):
     if synthesis is not None:
         synthesis_path = Path(synthesis)
@@ -970,7 +1017,8 @@ def _research_phase(
     while True:
         try:
             status, detail = _invoke_brainstorm(
-                root, request, agents, final, progress, cancel_event
+                root, request, agents, final, progress, cancel_event,
+                [facts] if facts else (),
             )
         except _ModelFailure:
             if final not in tried:
@@ -1248,6 +1296,15 @@ def _after_persist(
     answer,
     synthesis: Path | None = None,
 ):
+    facts = None
+    if synthesis is None and not (answer and saved_phase == "research"):
+        facts = _facts_phase(
+            root, request, current, progress=progress, cancel_event=cancel_event
+        )
+        if "pause" in current and current.get("phase") == "facts":
+            if _cancelled(cancel_event):
+                return _as_stopped(root, current)
+            return _save(root, current)
     current = _research_phase(
         root,
         request,
@@ -1257,6 +1314,7 @@ def _after_persist(
         cancel_event=cancel_event,
         answer=answer,
         synthesis=synthesis,
+        facts=facts,
     )
     if current.get("phase") != "stopped":
         _save(root, current)
