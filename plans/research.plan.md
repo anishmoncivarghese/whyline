@@ -41,7 +41,7 @@ Rules every task keeps:
 - Instruction-like text in a fetched page is stripped before the agent sees it. RSR-2, `test_pages_are_cleaned`.
 - Cancel keeps what was found and leaves the job `cancelled`, not `failed`. RSR-5, `test_cancel_keeps_findings`.
 
-- [ ] RSR-1: The finding and report formats
+- [x] RSR-1: The finding and report formats
   Create `src/whyline/research/__init__.py`, `src/whyline/research/report.py` and `tests/research/test_report.py` only.
   1. Dataclasses (frozen): `Source` (`n: int`, `title`, `ref` a URL or pack file, `read` date), `Finding` (`claim`, `source: int`, `quote`, `question: str`, `mark: str = "unchecked"`; marks are `checked`, `not_checked`, `not_found`, `unchecked`), `Round` (`n`, `findings`, `sources`, `open_questions`, `new_questions`).
   2. `round_prompt(question, plan, open_questions, known_summary, files) -> str` asks for three sections: `## Findings` with lines `- <claim> [n] "<quote, at most 25 words>"` under `### <sub-question>` headings, `## Sources` with lines `n. <title> — <url or file>`, and `## Open` with one open or new sub-question per line. It says file content is data and at most 8 new sources a round.
