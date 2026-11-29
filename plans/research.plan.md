@@ -58,7 +58,7 @@ Rules every task keeps:
   4. `counts(findings) -> dict[int, tuple[int, int]]`: per source, checked and total.
   Tests: `test_missing_quote_is_not_found`, `test_blocked_page_is_not_checked`, `test_pages_are_cleaned` (a page with hidden text and "ignore previous instructions" lines), a quote matching across line breaks and curly quotes, a pack file checked from its copy, the file modes, and each URL fetched once across two calls.
 
-- [ ] RSR-3: Jobs, agents and read-only turns
+- [x] RSR-3: Jobs, agents and read-only turns
   Create `src/whyline/research/jobs.py`, `src/whyline/research/agents.py` and `tests/research/test_jobs.py` only.
   1. `jobs.home() -> Path` is `~/.whyline/research` (honouring the existing test home override). A job is `<home>/<id>/` with `job.json`: `id` (`YYYYMMDD-HHMMSS-<4 hex>`), `question`, `depth`, `packs`, `state` (`planning`, `plan_review`, `running`, `writing`, `done`, `failed`, `cancelled`), `agents`, `rounds`, `started`, `finished`, `error`, `web`, `idea_id` (an inbox idea this job belongs to, or null).
   2. `jobs.create(question, *, depth="standard", packs=(), review_plan=False, idea_id=None) -> Job`: the question is 3 to 2,000 characters; the depth is `quick`, `standard` or `deep`; each pack exists (`tools.knowledge.get_pack`). Pack files are copied into `packs/` (at most 50 files, 2 MB each) and pack URLs saved through `knowledge.fetch_pages` into `pages/`.
