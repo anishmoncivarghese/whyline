@@ -101,7 +101,7 @@ Rules every task keeps:
   3. A started job without `--wait` runs as a detached child (`python -m whyline research _run <id>`) with its pid in `job.json`, so the terminal and the console can close.
   Tests: each command calling its function, `--wait` printing the answer, the detached child's argv, a follow-up citing an unknown source, and `NEEDS NEW SOURCES`.
 
-- [ ] RSR-7: The Research mode in the console
+- [x] RSR-7: The Research mode in the console
   Create `src/whyline/console/research_screen.py` and `tests/console/test_research_screen.py`. Edit `src/whyline/console/tui.py` (`_MODES`, `_MODE_BUTTONS` and the mode bar) only.
   1. A **Research** mode button after Workflows.
   2. Left: **Question** (multi-line), **Depth** select (Quick, Standard, Deep; Standard first), **Knowledge packs** multi-select, **Show me the plan first**, **Start**. While a job runs: a board with the state, round `n of m`, the current sub-question, sources read, checked counts and minutes, and **Cancel**. It refreshes every 2 seconds from `job.json`.
