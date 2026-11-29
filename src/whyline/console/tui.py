@@ -97,7 +97,7 @@ from whyline.console.session import ConsoleSession, SessionEvent
 ROUND_CAP_HINT = f"Raise the cap with Add {relay_ops.ADD_ROUNDS} rounds, or set it in Set up."
 _PREFIX = {"error": "⚠ ", "pause": "⏸ ", "input": "› "}
 
-_MODES = ("chat", "relay", "agents", "assistant", "workflows")
+_MODES = ("chat", "relay", "agents", "assistant", "workflows", "research")
 # Agents widgets arrive with the Agents plan. Until then these ids match nothing.
 _MODE_BUTTONS = {
     "chat": ("model", "brainstorm", "history"),
@@ -113,6 +113,7 @@ _MODE_BUTTONS = {
     ),
     "assistant": ("assistant-inbox", "assistant-ideas", "assistant-open", "assistant-check"),
     "workflows": ("workflows-library", "workflows-new", "workflows-runs"),
+    "research": ("research-open", "research-setup"),
 }
 _PAUSE_FLAG_SECONDS = 10
 _PAUSE_BUTTONS = ("pause", "pausing", "pause-now", "pause-cancel")
@@ -121,6 +122,7 @@ _SHARED_BUTTONS = ("see-files", "awake", "stop", "help", "copy", "settings")
 # Assistant work on no checkout, so it has nothing to show there.
 _HIDDEN_SHARED = {
     "agents": {"see-files"}, "assistant": {"see-files"}, "workflows": {"see-files"},
+    "research": {"see-files"},
 }
 _AWAKE_ON_TEXT = (
     "The Mac stays awake until you turn this off, even after the console closes. "
@@ -2744,7 +2746,7 @@ class WhylineConsoleApp(App):
             return "Agents: list, run <name>, edit <name>, delete <name>, history <name>, pause/resume/accept <name>"
         if mode == "assistant":
             return "Use the buttons above, or message the bot on Telegram."
-        if mode == "workflows":
+        if mode in ("workflows", "research"):
             return "Use the buttons above."
         agent = self.session.agent or "claude"
         return f"Message {agent}... (Enter to send)"
@@ -4149,6 +4151,7 @@ class WhylineConsoleApp(App):
                 Button("Agents", id="mode-agents"),
                 Button("Assistant", id="mode-assistant"),
                 Button("Workflows", id="mode-workflows"),
+                Button("Research", id="mode-research"),
                 id="modes",
             ),
             Horizontal(
@@ -4265,6 +4268,8 @@ class WhylineConsoleApp(App):
                 Button("Library", id="workflows-library"),
                 Button("New", id="workflows-new"),
                 Button("Runs", id="workflows-runs"),
+                Button("Research…", id="research-open"),
+                Button("Set up", id="research-setup"),
                 Button("Settings", id="settings"),
                 Button("Files", id="see-files"),
                 Button("Awake", id="awake"),
@@ -4394,7 +4399,7 @@ class WhylineConsoleApp(App):
             ))
         elif button_id and button_id.startswith("mode-"):
             chosen = button_id.removeprefix("mode-")
-            if chosen in ("assistant", "workflows"):
+            if chosen in ("assistant", "workflows", "research"):
                 if self.session.mode != chosen:
                     self.session.mode = chosen
                     self.render_event(SessionEvent(kind="output", text=f"Mode is now {chosen}."))
@@ -4444,6 +4449,14 @@ class WhylineConsoleApp(App):
             self._open_workflows_new()
         elif button_id == "workflows-runs":
             self._open_workflows_runs()
+        elif button_id == "research-open":
+            from whyline.console.research_screen import ResearchScreen
+
+            self.push_screen(ResearchScreen())
+        elif button_id == "research-setup":
+            from whyline.console.research_screen import ResearchSetupScreen
+
+            self.push_screen(ResearchSetupScreen())
         elif button_id == "awake":
             self._set_awake(None)
         elif button_id == "copy":
@@ -5137,7 +5150,7 @@ class WhylineConsoleApp(App):
                 text="Use the buttons above, or message the bot on Telegram.",
             ))
             return
-        if self.session.mode == "workflows" and not text.startswith("/"):
+        if self.session.mode in ("workflows", "research") and not text.startswith("/"):
             self.render_event(SessionEvent(kind="output", text="Use the buttons above."))
             return
         if self.session.mode == "agents" and not text.startswith("/"):

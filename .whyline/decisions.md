@@ -50506,3 +50506,89 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 4a27d24920c34eb89e4b9ee53c71c1bd -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T17:45:31.037Z"} -->
+
+## 2026-11-29 — Research mode opens a ResearchScreen from a Research… button; hand-offs push the existing Brainstorm and Plan forms and attach report.md
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-7
+
+**Because:** tui.py edits stay to the mode bar; the screen calls the same functions as the RSR-6 commands, and the board reads rounds/plan.json beside job.json since job.json lacks sources and checks
+
+**Rejected:**
+
+- Inline panes in the main window — needs far more tui.py changes than the task allows
+
+**Files:** src/whyline/console/research_screen.py
+
+<!-- whyline-event: ecc22682ce7f4074ab86f86b6daf9c38 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T17:50:22.482Z"} -->
+
+## 2026-11-29 — Fail: Show me the plan first never reloads generated sub-questions
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-7
+
+**Because:** jobs.create(review_plan=True) is already plan_review before plan.json exists; _refresh loads the original question once and then skips reloads because _plan_for == job.id
+
+**Rejected:**
+
+- Pass on the existing tests — they seed plan.json before opening the screen, so they miss the Start + plan-first path
+
+**Files:** src/whyline/console/research_screen.py
+
+<!-- whyline-event: 3ffe96a4595646e2887e9cce3c169946 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T18:20:27.395Z"} -->
+
+## 2026-11-29 — Plan-first shows the Planning board until plan.json loads, then the editable lines
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-7
+
+**Because:** job is plan_review before the child writes plan.json; _plan_for is only set once a real plan is loaded so later refreshes pick it up
+
+**Rejected:**
+
+- Load job.question as a placeholder line — the editor kept it and never reloaded
+
+**Files:** src/whyline/console/research_screen.py
+
+<!-- whyline-event: c4c7f187f95740a780bb76c1d55cd42c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T18:21:32.901Z"} -->
+
+## 2026-11-29 — Pass: Research mode, plan-first wait, and RSR-6 actions all behave
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-7
+
+**Because:** Start with Show me the plan first stays on the Planning board until plan.json appears, then loads the generated sub-questions; the committed wait test and an extra Start-path check both confirm that. Mode button, jobs.create plus cli.start, board fields, plan.edit, followup.ask, both hand-offs with report.md, Set up agents/probe, packs, and 80-column buttons all work. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Fail for no committed Start+checkbox test — the wait-for-plan test covers the same refresh path and an extra Start check passed
+- Fail for tui.py edits beyond _MODES/_MODE_BUTTONS/mode bar — tester judges behavior, and those handlers are required for the mode to work
+
+**Files:** src/whyline/console/research_screen.py
+
+<!-- whyline-event: 027a3a57ea0f4ae582003f68454ce8dd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T18:53:18.537Z"} -->
+
+## 2026-11-29 — Approve Research mode console implementation
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-7
+
+**Because:** The mode exposes the requested start, progress, plan review, reports, follow-up, hand-off, and setup flows through the same RSR-6 functions; plan-first refresh is fixed; focused tests cover the required actions; and uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Request changes — no unsafe or clearly wrong behavior was found in the diff or full regression run
+
+**Files:** src/whyline/console/research_screen.py
+
+<!-- whyline-event: 067c66dede704220b79b51bfecd401d3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T19:20:26.284Z"} -->

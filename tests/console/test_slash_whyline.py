@@ -107,7 +107,7 @@ async def test_mode_buttons_include_workflows_and_chat_is_the_default(tmp_path):
     app = tui.WhylineConsoleApp(root=tmp_path)
     async with app.run_test(size=(80, 24)) as pilot:
         ids = {button.id for button in app.query("#modes Button")}
-        assert ids == {"mode-chat", "mode-relay", "mode-agents", "mode-assistant", "mode-workflows"}
+        assert ids == {"mode-chat", "mode-relay", "mode-agents", "mode-assistant", "mode-workflows", "mode-research"}
         assert app.session.mode == "chat"
         await pilot.pause()
 
