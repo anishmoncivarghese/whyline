@@ -126,7 +126,7 @@ Rules every task keeps:
   4. The research stage has no review lens.
   Tests: the stage order and label, `STARTS`, the copy into docs, the attachment on brainstorm, spec and plan, the failed job's error, and an existing document set without the stage unchanged.
 
-- [ ] RSR-10: A research phase in Auto
+- [x] RSR-10: A research phase in Auto
   Edit `src/whyline/console/plan_job.py` (`AutoRunRequest`), `src/whyline/console/auto_run.py`, the Auto form in `src/whyline/console/tui.py` and their tests only.
   1. `AutoRunRequest.research_depth: str = ""` (`""`, `quick`, `standard`, `deep`). It is part of the fingerprint document. Old saved checkpoints without it read as `""`.
   2. `auto_run.run` gets a phase `facts` before the existing brainstorm phase (`_research_phase`, whose name stays). With a depth set it runs a job with `review_plan=False`, stores the report as an artifact like the other phases, and passes it to the brainstorm as an attachment. A matching stored artifact is not run again on resume.
