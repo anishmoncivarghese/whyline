@@ -50092,3 +50092,108 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: c1124cbb4fd340318bad02b22be28c9b -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T10:22:20.364Z"} -->
+
+## 2026-11-29 — make() leaves non-review jobs in their state; edit() moves plan_review to running only
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-4
+
+**Because:** create() already sets plan_review when review_plan=True, so make only has to not change it; the runner owns planning->running
+
+**Rejected:**
+
+- make sets running for non-review jobs — runner task owns that transition
+
+**Files:** src/whyline/research/plan.py
+
+<!-- whyline-event: c7544c957ada4dd8816014e7d74f387a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T10:23:04.160Z"} -->
+
+## 2026-11-29 — RSR-4 plan/edit behaviour matches the spec; pass
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-4
+
+**Because:** Task tests 13 passed, uv run pytest -q exited 0, and probes confirmed parse, the fewer-than-3 fallback, edit's 1-10/300 limits and plan_review to running, and plan_review only when review_plan=True
+
+**Rejected:**
+
+- fail because make leaves non-review jobs in planning — the runner owns planning to running
+- fail because plan.json is 0644 — 0600 is RSR-2's bar and the job folder is 0700
+
+**Test:** uv run pytest -q tests/research/test_plan.py: 13 passed
+**Test:** uv run pytest -q: exit 0
+
+**Files:** src/whyline/research/plan.py, tests/research/test_plan.py
+
+<!-- whyline-event: 3c79f6b820ba43ed98409514fe2de5ee -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T10:52:08.378Z"} -->
+
+## 2026-11-29 — Request RSR-4 changes because fallback truncates the original question
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-4
+
+**Because:** parse() returns question[:300] when fewer than three sub-questions are parsed, but the task requires the question itself as the sole fallback; the existing short-question test does not cover the allowed 301-to-2000-character range
+
+**Rejected:**
+
+- approve because the full suite passes — the passing suite does not exercise the specified long-question fallback
+
+**Files:** src/whyline/research/plan.py, tests/research/test_plan.py
+
+<!-- whyline-event: 6c42efcda7e1444487013e3102eb4318 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T11:18:43.461Z"} -->
+
+## 2026-11-29 — parse() fallback keeps the full question, not question[:300]
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-4
+
+**Because:** task says the question itself is the only sub-question; questions up to 2000 chars are allowed, so truncating changes what is researched
+
+**Rejected:**
+
+- keep [ — 300]: silently truncates a valid long question
+
+**Files:** src/whyline/research/plan.py
+
+<!-- whyline-event: c47371f957c14ce8aaa9774221a1be11 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T11:19:07.170Z"} -->
+
+## 2026-11-29 — RSR-4 long-question fallback and plan/edit behaviour match the spec; pass
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-4
+
+**Because:** Task tests 14 passed, uv run pytest -q exited 0, and probes confirmed parse, the fewer-than-3 fallback keeping the full question through 2000 characters, edit's 1-10/300 limits and plan_review to running, and plan_review only when review_plan=True
+
+**Rejected:**
+
+- fail because edit rejects an unchanged fallback longer than 300 — edit's 300 cap and make's full-question fallback are both specified
+
+**Test:** uv run pytest -q tests/research/test_plan.py: 14 passed
+**Test:** uv run pytest -q: exit 0
+
+**Files:** src/whyline/research/plan.py, tests/research/test_plan.py
+
+<!-- whyline-event: 1322f95b8f294199948bbe156475cdf6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T11:47:09.271Z"} -->
+
+## 2026-11-29 — Approve RSR-4 research plan implementation
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-4
+
+**Because:** The full question is preserved when parsing yields fewer than three sub-questions; plan creation, persistence, edit validation, and opt-in review state behavior match the task, the focused tests cover the requested cases, and uv run pytest -q exited 0
+
+**Files:** src/whyline/research/plan.py, tests/research/test_plan.py
+
+<!-- whyline-event: c034f43d78314a169835d104e19776df -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T12:13:38.718Z"} -->
