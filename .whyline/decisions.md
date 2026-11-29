@@ -50041,3 +50041,54 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 9889bff56cc24cda9085ae7eaed294e5 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T09:20:26.814Z"} -->
+
+## 2026-11-29 — Research probe leaves the saved search flag unset when the turn itself fails
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-3
+
+**Because:** A usage limit or timeout says nothing about whether the CLI can search, so saving false would hide a working agent
+
+**Rejected:**
+
+- save false on any failure — wrongly disables search for a rate-limited agent
+
+**Files:** src/whyline/research/agents.py
+
+<!-- whyline-event: 131cf20b79584894b41e23c95af391dd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T09:22:45.117Z"} -->
+
+## 2026-11-29 — Pass RSR-3; job.json 0644 inside a 0700 folder is acceptable for this task
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-3
+
+**Because:** Named tests and independent checks of id/state, pack caps, pages, read-only argv, usage-limit fallback, for_idea, and probe-on-failure all hold. The 0700 job directory already keeps job.json private, and file mode 0600 is pinned by RSR-2's tests not RSR-3's.
+
+**Rejected:**
+
+- fail for job.json 0644 — the plan-wide 0600 rule is not in RSR-3's test bar and the folder mode already enforces access
+
+**Files:** src/whyline/research/jobs.py
+
+<!-- whyline-event: 6f3060d762494b37afb48266f1c3217a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T09:55:16.046Z"} -->
+
+## 2026-11-29 — Approve RSR-3 jobs, agents and read-only turns
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-3
+
+**Because:** The diff implements the required job lifecycle, pack copying and page fetches, agent ordering, guarded turns, fallback and search probing; the pinned tests cover those behaviors and the full uv run pytest -q suite exits 0.
+
+**Rejected:**
+
+- Request changes for 0644 metadata files — the plan's complete review bar assigns file-mode enforcement to RSR-2, while RSR-3 keeps each job inside a 0700 directory and passes its pinned read-only test.
+
+**Files:** src/whyline/research/jobs.py, src/whyline/research/agents.py, tests/research/test_jobs.py
+
+<!-- whyline-event: c1124cbb4fd340318bad02b22be28c9b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T10:22:20.364Z"} -->
