@@ -50,7 +50,7 @@ def test_id_and_state_values():
                                 "done", "failed", "cancelled"}
     saved = json.loads((jobs.home() / job.id / "job.json").read_text())
     assert set(saved) == {"id", "question", "depth", "packs", "state", "agents", "rounds",
-                          "started", "finished", "error", "web", "idea_id"}
+                          "started", "finished", "error", "web", "idea_id", "pid"}
     assert jobs.load(job.id) == job
 
 

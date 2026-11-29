@@ -38,6 +38,7 @@ class Job:
     error: str = ""
     web: bool | None = None
     idea_id: int | None = None
+    pid: int = 0  # the detached child running this job; 0 when none
 
     @property
     def path(self) -> Path:

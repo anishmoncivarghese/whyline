@@ -162,6 +162,15 @@ def _record(job_dir: Path, name: str) -> None:
         jobs.save(job)
 
 
+def choose(main: str | None = None, backup: str | None = None) -> None:
+    """Save the main and/or backup agent for research (a name of ``""`` clears it)."""
+    data = _read()
+    for key, name in (("main", main), ("backup", backup)):
+        if name is not None:
+            data[key] = name.strip()
+    _write(data)
+
+
 def can_search(cli: str) -> bool | None:
     value = _read().get("search")
     value = value.get(cli) if isinstance(value, dict) else None

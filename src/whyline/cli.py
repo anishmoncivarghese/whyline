@@ -640,6 +640,12 @@ def _add_ask(subparsers: "argparse._SubParsersAction") -> None:
     add_parser(subparsers)
 
 
+def _add_research(subparsers: "argparse._SubParsersAction") -> None:
+    from whyline.research.cli import add_parser
+
+    add_parser(subparsers)
+
+
 def _add_docs(subparsers: "argparse._SubParsersAction") -> None:
     from whyline.sdlc.cli import add_parser
 
@@ -724,6 +730,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_workflow(subparsers)
     _add_security(subparsers)
     _add_ask(subparsers)
+    _add_research(subparsers)
     _add_docs(subparsers)
     _add_cred(subparsers)
     _add_tools(subparsers)
@@ -1924,6 +1931,12 @@ def cmd_ask(args: argparse.Namespace) -> int:
     return run(args)
 
 
+def cmd_research(args: argparse.Namespace) -> int:
+    from whyline.research.cli import run_command
+
+    return run_command(args)
+
+
 def cmd_docs(args: argparse.Namespace) -> int:
     from whyline.sdlc.cli import run
 
@@ -2325,6 +2338,7 @@ COMMANDS = {
     "workflow": cmd_workflow,
     "security": cmd_security,
     "ask": cmd_ask,
+    "research": cmd_research,
     "docs": cmd_docs,
     "cred": cmd_cred,
     "tools": cmd_tools,

@@ -50453,3 +50453,56 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 7d343033f703483c8444d8f74d3f33b5 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T16:44:02.368Z"} -->
+
+## 2026-11-29 — Added pid to Job and agents.choose; cancel sends SIGTERM to the child's pid, falling back to marking cancelled
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-6
+
+**Because:** job.json must hold the child pid (RSR-6) and Job.save drops unknown keys, so the field is on Job; the child sets its own pid so the parent cannot race the child's saves; a SIGTERM handler sets the cancel_event run() already honours
+
+**Rejected:**
+
+- parent writes pid after Popen — child's later job saves would overwrite it
+- cancel file polled by run — run.py has no such hook
+
+**Files:** src/whyline/research/cli.py, src/whyline/research/jobs.py
+
+<!-- whyline-event: 52edb6de44d4487db70e922bb802f430 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T16:46:18.984Z"} -->
+
+## 2026-11-29 — Pass RSR-6: follow-up ask and the research CLI behave as specified
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-6
+
+**Because:** followup.ask runs one read-only turn on the job folder, marks unknown [n] with ' (source missing)', appends question and ISO time to followups.md, and returns 'This needs new sources. Research it?' for NEEDS NEW SOURCES. Each CLI verb calls the RSR-3 to RSR-6 function; --wait prints the report in-process; a start without --wait spawns python -m whyline research _run <id> with start_new_session and the child writes pid to job.json. uv run pytest -q tests/research tests/test_cli.py: 163 passed; uv run pytest -q: exit 0.
+
+**Rejected:**
+
+- fail for jobs.py pid and agents.choose being outside the listed files — tester judges behavior, and both are how pid-in-job.json and research agents work
+- fail for cancel trusting a stale pid — SIGTERM plus a 15s fallback to marking cancelled is the specified cancel <id>
+
+**Files:** src/whyline/research/followup.py, src/whyline/research/cli.py, tests/research/test_followup.py, tests/research/test_research_cli.py
+
+<!-- whyline-event: 03949b0ce60447d9800c2200ac38f93f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T17:18:34.367Z"} -->
+
+## 2026-11-29 — Approve RSR-6: follow-up questions and research CLI meet the task bar
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-6
+
+**Because:** The diff implements one-turn follow-ups with source validation and logging, registers every specified research command, detaches non-wait jobs with PID tracking, and the submitted coverage exercises the named acceptance cases; uv run pytest -q completed with exit 0.
+
+**Rejected:**
+
+- request changes for the console counterpart — RSR-7 explicitly owns the Research console mode, and the plan says the RSR-6 acceptance list is the complete approval bar
+
+**Files:** src/whyline/research/followup.py, src/whyline/research/cli.py, tests/research/test_followup.py, tests/research/test_research_cli.py
+
+<!-- whyline-event: 4a27d24920c34eb89e4b9ee53c71c1bd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T17:45:31.037Z"} -->
