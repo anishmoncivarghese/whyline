@@ -49828,3 +49828,21 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: aa5d6ac70bfc44fd954a01a917779bb1 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-28T21:43:44.451Z"} -->
+
+## 2026-11-29 — default_run decodes captured bytes itself; conflicts.merge closes the checked file before aborting
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve
+
+**Because:** Second Windows CI run: subprocess on Windows decodes in a reader thread that swallows UnicodeDecodeError and returns empty stdout, so encoding='utf-8' alone did not raise; and merge() called _abort inside 'with open(path)', so Windows refused to let merge --abort or reset --hard rewrite the open file, leaving it staged
+
+**Rejected:**
+
+- Skip the Windows-only tests — both were real product bugs on Windows
+- Drop the reset --hard fallback now that the file is closed — kept as a guard because merge() starts from a clean tree and HEAD hasn't moved
+
+**Files:** src/whyline/release/ready.py, src/whyline/release/conflicts.py
+
+<!-- whyline-event: 5db9cb7bd4ce47249890eee5a76673ef -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T04:22:36.770Z"} -->

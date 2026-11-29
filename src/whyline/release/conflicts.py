@@ -275,8 +275,10 @@ def merge(root: Path | str, cfg: ReleaseConfig, version: str, choices: dict[str,
             return _abort(root, run, _failed(res, "git add"), snap_id)
         for path, text in texts.items():
             with open(root / path, encoding="utf-8", newline="") as fh:
-                if fh.read() != text:
-                    return _abort(root, run, f"{path} is not what was previewed", snap_id)
+                written = fh.read()
+            # closed before aborting: Windows won't let git rewrite a file that is open
+            if written != text:
+                return _abort(root, run, f"{path} is not what was previewed", snap_id)
         left = _git(run, root, "diff", "--name-only", "--diff-filter=U")
         if getattr(left, "returncode", 1) != 0 or (getattr(left, "stdout", "") or "").strip():
             return _abort(root, run, "Some files are still conflicted", snap_id)

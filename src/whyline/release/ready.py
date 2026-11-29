@@ -57,10 +57,17 @@ def register_ready(target: str, fn: TargetCheck) -> None:
 def default_run(args: list[str], *, cwd: Path | str | None = None,
                 env: dict[str, str] | None = None, timeout: float = 30.0) -> Result:
     proc = subprocess.run(
-        args, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
-        timeout=timeout, check=False,
-    )  # git writes UTF-8; the Windows locale codepage would hide non-UTF-8 (binary) output
-    return Result(proc.returncode, proc.stdout or "", proc.stderr or "")
+        args, cwd=cwd, env=env, capture_output=True, timeout=timeout, check=False,
+    )
+    # Decoded here, not by subprocess: on Windows its reader thread drops a decode error
+    # and returns no output, and the locale codepage would read non-UTF-8 bytes as text.
+    # Non-UTF-8 stdout raises UnicodeDecodeError on every platform (conflicts: binary).
+    return Result(proc.returncode, _text(proc.stdout), _text(proc.stderr, errors="replace"))
+
+
+def _text(data: bytes | None, *, errors: str = "strict") -> str:
+    text = (data or b"").decode("utf-8", errors)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def default_fetch(root: Path, branch: str) -> None:
