@@ -91,7 +91,7 @@ Rules every task keeps:
   5. `resume(job_id, …)` continues a job left `running` after a restart from its last saved round.
   Tests: `test_budget_stops_the_job` (each of the three limits), `test_cancel_keeps_findings`, the stop when a round adds nothing checked, the gap round, the writer's unknown citation, the no-web case with and without packs, the progress lines, and `resume`.
 
-- [ ] RSR-6: Follow-up questions and the CLI
+- [x] RSR-6: Follow-up questions and the CLI
   Create `src/whyline/research/followup.py` and `src/whyline/research/cli.py`. Edit `src/whyline/cli.py` (register the `research` command) and the tests.
   1. `followup.ask(job_id, question, *, turn=agents.first) -> str`: one turn on the job folder (report, findings, pages) answering with the job's source numbers only. Lines citing other numbers get ` (source missing)`. The answer is appended to `followups.md` with the question and time. An answer whose only content is `NEEDS NEW SOURCES` returns `This needs new sources. Research it?`.
   2. CLI, each calling one function from RSR-3 to RSR-6:
