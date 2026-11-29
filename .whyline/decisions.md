@@ -49951,3 +49951,93 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5d556f5d817547ec89f43b9d95ef9647 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T07:29:36.013Z"} -->
+
+## 2026-11-29 — Fetched pages saved by source number with ref in index.json; refetch only when absent or ref changed
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-2
+
+**Because:** makes a second fetch_sources call fetch each URL once without a cache dependency
+
+**Rejected:**
+
+- rely on pagefetch cache — expires after 5 minutes and is global
+
+**Files:** src/whyline/research/check.py
+
+<!-- whyline-event: a94fddd3dc6248ba9abbace8d7af566d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T07:31:00.585Z"} -->
+
+## 2026-11-29 — RSR-2 fetch and quote-check behaviour matches the spec; pass
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-2
+
+**Because:** task tests 12 passed, uv run pytest -q exited 0, and probes confirmed missing quotes are not_found, blocked or failed pages are not_checked, parse not_found stays, pages are cleaned and saved 0600, pack files are read only from packs/, each URL is fetched once across two calls, and counts are per-source checked and total
+
+**Rejected:**
+
+- fail because pack copies are also written to pages/ — still read from packs/ as required
+- fail because blocked pages are not retried on the second call — spec requires each URL fetched once
+
+**Test:** uv run pytest -q tests/research/test_check.py: 12 passed
+**Test:** uv run pytest -q: exit 0
+
+**Files:** src/whyline/research/check.py, tests/research/test_check.py
+
+<!-- whyline-event: 70ecef62f9d94c70b0c034c7bc9f36f3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T07:59:22.350Z"} -->
+
+## 2026-11-29 — Request RSR-2 changes for incomplete punctuation removal
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-2
+
+**Because:** normalise uses a negated \w character class, so underscore survives even though it is Unicode connector punctuation; the full test suite passes but has no underscore case
+
+**Rejected:**
+
+- Approve based on passing tests — the explicit punctuation-removal requirement is still violated
+
+**Files:** src/whyline/research/check.py, tests/research/test_check.py
+
+<!-- whyline-event: 871f674a5ab04404a3a1e7a6245928dc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T08:25:45.830Z"} -->
+
+## 2026-11-29 — RSR-2 fetch and quote-check behaviour matches the spec, including underscore punctuation; pass
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-2
+
+**Because:** task tests 12 passed, uv run pytest -q exited 0, and probes confirmed missing quotes are not_found, blocked or failed pages are not_checked, parse not_found stays, pages are cleaned and saved 0600, pack files are read only from packs/, each URL is fetched once across two calls, counts are per-source checked and total, and normalise strips underscore and other punctuation
+
+**Rejected:**
+
+- fail because hello world does not match hello_world — underscore is removed not replaced with a space, which is punctuation removal
+- fail because pack copies are also written to pages/ — still read from packs/ as required
+
+**Files:** src/whyline/research/check.py, tests/research/test_check.py
+
+<!-- whyline-event: 052e1cb779624fffb2abc12b09e4f1d9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T08:52:24.311Z"} -->
+
+## 2026-11-29 — Approve RSR-2 source fetching and quote checking
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-2
+
+**Because:** The implementation matches the specified fetch, cleaning, private persistence, pack confinement, normalization, marking, and count behavior; the focused 12-test suite and full project suite both passed
+
+**Rejected:**
+
+- Request changes — no unsafe or clearly incorrect behavior remained after the underscore punctuation fix
+
+**Files:** src/whyline/research/check.py, tests/research/test_check.py
+
+<!-- whyline-event: 9889bff56cc24cda9085ae7eaed294e5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T09:20:26.814Z"} -->
