@@ -50,7 +50,7 @@ Rules every task keeps:
   5. `chat_text(report_md) -> str`: the Answer section and the Sources lines, cut to 3,900 characters.
   Tests: `test_bad_sources_are_dropped`, a finding with no quote, a quote cut to 25 words, the empty round, each report section, the marks in the Answer, and `chat_text`'s limit.
 
-- [ ] RSR-2: Fetching sources and checking quotes
+- [x] RSR-2: Fetching sources and checking quotes
   Create `src/whyline/research/check.py` and `tests/research/test_check.py` only.
   1. `fetch_sources(sources, job_dir, *, now, fetch=pagefetch.fetch) -> dict[int, PageResult]`: each new URL source fetched once, its text cleaned with `ideas.guard.clean`, saved as `pages/<n>.txt` (0600), with its state (`ok`, `blocked`, `failed`) and reason kept in `pages/index.json`. Pack files are read from the job's `packs/` copy only.
   2. `normalise(text) -> str`: lower case, every run of whitespace one space, punctuation removed, typographic quotes and dashes folded to plain ones.
