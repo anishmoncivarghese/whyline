@@ -5340,6 +5340,21 @@ class WhylineConsoleApp(App):
             self.call_from_thread(self._brainstorm_progress, line, token)
 
         try:
+            depth = choice.pop("research_depth", None)
+            if depth:
+                # Research first: its report goes to the brainstorm as an attachment.
+                from whyline.ideas import brainstorm as idea_brainstorm
+
+                try:
+                    report = idea_brainstorm.run_research(
+                        choice["topic"], depth, progress=progress, cancel_event=cancel_event)
+                except idea_brainstorm.ResearchStopped as stopped:
+                    self.call_from_thread(
+                        self._finish_dispatch,
+                        SessionEvent(kind="error", text=f"Research stopped: {stopped}"),
+                        token, True, cancel_event)
+                    return
+                choice["attachments"] = [*choice.get("attachments", ()), report]
             root = self.session.root
             from whyline import worktrees
             from whyline_relay import running
@@ -5714,7 +5729,11 @@ class WhylineConsoleApp(App):
 
             outcome, error = None, None
             try:
-                outcome = runner.run(root, start.slug, progress=progress, cancel_event=cancel_event)
+                from whyline.ideas import brainstorm as idea_brainstorm
+
+                with idea_brainstorm.with_attachments(getattr(start, "attachments", ())):
+                    outcome = runner.run(
+                        root, start.slug, progress=progress, cancel_event=cancel_event)
             except Exception as caught:
                 error = caught
             self.call_from_thread(self._docs_done, start, outcome, error, token)

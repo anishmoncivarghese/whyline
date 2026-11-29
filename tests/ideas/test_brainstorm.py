@@ -388,6 +388,23 @@ def test_an_assistant_proposal_updates_the_card(conn, monkeypatch):
     assert store.get(conn, idea.id).status == "brainstorm_configuring"
 
 
+def test_a_done_research_report_joins_the_attachments(conn, tmp_path, monkeypatch):
+    from whyline.research import jobs
+
+    monkeypatch.setattr(jobs, "home", lambda: tmp_path / "research")
+    idea = store.add(conn, "Ship a quiet ledger", source="telegram", source_ref=f"{CHAT}:5")
+    job = jobs.create("What makes a ledger quiet?", idea_id=idea.id)
+    (job.path / "report.md").write_text("# findings\n", encoding="utf-8")
+    assert brainstorm._report(conn, idea.id) == []
+    job.state = "done"
+    jobs.save(job)
+    assert brainstorm._report(conn, idea.id) == [job.path / "report.md"]
+    report = paths.reports_dir() / "score.md"
+    report.write_text("# score\n", encoding="utf-8")
+    store.add_analysis(conn, idea.id, agent="claude", report_path=str(report))
+    assert brainstorm._report(conn, idea.id) == [report, job.path / "report.md"]
+
+
 def test_brainstorm_writes_inside_the_workspace_only(conn, monkeypatch):
     _export(monkeypatch)
     _install_detect(monkeypatch, claude=True)

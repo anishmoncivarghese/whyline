@@ -9,6 +9,7 @@ document is copied under the inbox home and queued for Telegram.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -606,6 +607,69 @@ def _topic(conn: sqlite3.Connection, idea: store.Idea) -> str:
     return text or "idea"
 
 
+class ResearchStopped(RuntimeError):
+    """The research job did not finish. The message is the reason."""
+
+
+def run_research(topic: str, depth: str = "standard", *, progress=None,
+                 cancel_event=None) -> Path:
+    """Research ``topic`` and return the job's ``report.md``.
+
+    Raises ``ResearchStopped`` with the reason when the job fails or is
+    cancelled, so the caller can stop before any brainstorm starts.
+    """
+    from whyline.research import jobs, run
+
+    try:
+        job = jobs.create(topic, depth=depth)
+    except ValueError as error:
+        raise ResearchStopped(str(error)) from error
+    done = run.run(job.id, progress=progress, cancel_event=cancel_event)
+    if done.state != "done":
+        raise ResearchStopped(done.error or f"the research {done.state}")
+    report = done.path / "report.md"
+    if not report.is_file():
+        raise ResearchStopped("the research left no report.md")
+    return report
+
+
+@contextlib.contextmanager
+def with_attachments(extra):
+    """Add ``extra`` files to every brainstorm ``adapters.run_brainstorm`` starts.
+
+    The sdlc runner builds its own attachment list, so a file the console
+    wants the brainstorm to read (a research report) joins it here.
+    """
+    from whyline.console import adapters
+
+    paths = [Path(path) for path in extra]
+    if not paths:
+        yield
+        return
+    original = adapters.run_brainstorm
+
+    def run_brainstorm(root, **choice):
+        have = list(choice.get("attachments") or ())
+        choice["attachments"] = have + [path for path in paths if path not in have]
+        return original(root, **choice)
+
+    adapters.run_brainstorm = run_brainstorm
+    try:
+        yield
+    finally:
+        adapters.run_brainstorm = original
+
+
+def _research_report(idea_id: int) -> list[Path]:
+    from whyline.research import jobs
+
+    job = jobs.for_idea(idea_id)
+    if job is None:
+        return []
+    path = job.path / "report.md"
+    return [path] if path.is_file() else []
+
+
 def _report(conn: sqlite3.Connection, idea_id: int) -> list[Path]:
     row = conn.execute(
         """
@@ -616,10 +680,12 @@ def _report(conn: sqlite3.Connection, idea_id: int) -> list[Path]:
         """,
         (idea_id,),
     ).fetchone()
-    if row is None:
-        return []
-    path = Path(row["report_path"])
-    return [path] if path.is_file() else []
+    found: list[Path] = []
+    if row is not None:
+        path = Path(row["report_path"])
+        if path.is_file():
+            found.append(path)
+    return found + _research_report(idea_id)
 
 
 def _has_final(root: Path, topic: str) -> bool:

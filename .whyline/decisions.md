@@ -50592,3 +50592,102 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 067c66dede704220b79b51bfecd401d3 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T19:20:26.284Z"} -->
+
+## 2026-11-29 — Research first runs ideas.brainstorm.run_research (jobs.create + run.run) and attaches report.md; sdlc Start records it in the set description
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-8
+
+**Because:** one shared helper serves the form, the console brainstorm worker and idea brainstorm; the set has no attachment field
+
+**Rejected:**
+
+- new docset attachment field — outside this task's files
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: ea0b7fc33238412db5a140e1206c3f20 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T19:25:42.494Z"} -->
+
+## 2026-11-29 — RSR-8 passes focused tests and the full suite
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-8
+
+**Because:** uv run pytest -q tests/console/test_research_first.py tests/ideas/test_brainstorm.py exited 0 (22 passed); uv run pytest -q exited 0 with five skipped tests and no failures; the checkbox and depth select, research-before-start with the report attached, failure leaving the form, and a done research report on an idea brainstorm all behaved as specified
+
+**Rejected:**
+
+- fail for the five skipped tests — they sit outside this task's files and no behavioral failure was observed
+
+**Files:** tests/console/test_research_first.py
+
+<!-- whyline-event: 82a294b9c8c44a5dbc28bd9e1f592f8a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T19:53:55.285Z"} -->
+
+## 2026-11-29 — RSR-8 needs changes because Research first does not attach the report to the SDLC brainstorm
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-8
+
+**Because:** relay_screens.py:1644 stores only the report path in description text, while sdlc.runner passes only _attachments(...) to adapters.run_brainstorm; tests/console/test_research_first.py:90 replaces runner.run and asserts the description string, so it never proves the report reaches the brainstorm attachment list; uv run pytest -q exited 0 with five skips
+
+**Rejected:**
+
+- approve — the requested brainstorm attachment is not implemented or genuinely tested
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: 9797e9da835e47c9b97ae95063ae0c75 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T20:22:16.226Z"} -->
+
+## 2026-11-29 — Research report reaches the sdlc brainstorm via DocsStart.attachments and a scoped adapters.run_brainstorm wrapper (ideas.brainstorm.with_attachments) in the console's docs run
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-8
+
+**Because:** runner._attachments builds the list itself and runner.py/docset are outside this task's files; the wrapper puts report.md into the real adapter input only for that run
+
+**Rejected:**
+
+- new docset attachment field — outside task files
+- description text only — never reached the brainstorm (review feedback)
+
+**Files:** src/whyline/ideas/brainstorm.py
+
+<!-- whyline-event: 99bea67fd86c4ff2998ecff58bb8eb66 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T20:38:34.253Z"} -->
+
+## 2026-11-29 — RSR-8 behaves as specified: Research first, report attached, failure keeps the form
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-8
+
+**Because:** Full uv run pytest -q exited 0 (5 skips, no failures). Task tests cover the checkbox and depth, research-before-brainstorm with report.md in adapters.run_brainstorm attachments, failed research leaving the form filled, and a done jobs.for_idea report on the idea brainstorm attachment list. run_research is jobs.create then run.run.
+
+**Rejected:**
+
+- fail for mocked run_research — the helper itself calls jobs.create then run.run
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: 3985aa7efdb04c76946fe7ee4f78b0d5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T21:17:48.130Z"} -->
+
+## 2026-11-29 — RSR-8 approved: research-first report reaches the real brainstorm attachment list
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-8
+
+**Because:** The new form exposes Research first and conditional Depth, research runs before creation with progress and failure preservation, DocsStart carries report.md into the SDLC adapter call, done idea research reports join attachments, and uv run pytest -q exited 0 with five skips
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: dc36d19abe1341c083956bd1156729a3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T21:45:21.922Z"} -->

@@ -22,6 +22,9 @@ from whyline.console.chain_editor import OrderedChain, _ChainCheck
 from whyline.console.plan_job import PlanRequest
 from whyline.console.repl import NO_SUBSCRIPTIONS, provider_enabled
 from whyline.console.tui import ConfirmScreen
+from whyline.console.session import SessionEvent
+from whyline.ideas import brainstorm as idea_brainstorm
+from whyline.research import jobs as research_jobs
 from whyline.sdlc.docset import PrdMode
 
 _SOURCES = [
@@ -173,6 +176,7 @@ class DocsStart:
 
     slug: str
     name: str
+    attachments: tuple[Path, ...] = ()
 
 
 class RelayPlanScreen(ModalScreen):
@@ -472,6 +476,17 @@ class RelayPlanScreen(ModalScreen):
             ),
             Static(_SIZE_HINTS["feature"], id="rp-size-hint", markup=False),
             Checkbox("Brainstorm first", value=False, id="rp-brainstorm-first"),
+            Checkbox("Research first", value=False, id="rp-research-first"),
+            Horizontal(
+                Label("Depth:", classes="field-label"),
+                Select(
+                    [(depth.capitalize(), depth) for depth in research_jobs.DEPTHS],
+                    value="standard",
+                    allow_blank=False,
+                    id="rp-research-depth",
+                ),
+                id="rp-research-depth-row",
+            ),
             Vertical(
                 Horizontal(
                     Label("PRD:", classes="field-label"),
@@ -735,6 +750,11 @@ class RelayPlanScreen(ModalScreen):
         self._show("#rp-new-group", auto)
         self._show("#rp-options", new)
         self._show("#rp-brainstorm-first", size == "feature")
+        self._show("#rp-research-first", size == "feature")
+        self._show(
+            "#rp-research-depth-row",
+            size == "feature" and self._checked("#rp-research-first"),
+        )
         self._show("#rp-prd-group", size != "small")
         self._show("#rp-prd-major", size != "small" and prd == "update")
         self._show("#rp-no-prd", size == "small")
@@ -849,6 +869,8 @@ class RelayPlanScreen(ModalScreen):
             "name": self.query_one("#rp-name", Input).value.strip(),
             "size": size,
             "brainstorm_first": size == "feature" and self._checked("#rp-brainstorm-first"),
+            "research_first": size == "feature" and self._checked("#rp-research-first"),
+            "research_depth": self._value("#rp-research-depth", "standard"),
             "prd_mode": prd,
             "prd_major": prd == "update" and self._checked("#rp-prd-major"),
             "mode": mode,
@@ -939,7 +961,7 @@ class RelayPlanScreen(ModalScreen):
         if getattr(self, "_filling", False):
             return
         box_id = event.checkbox.id or ""
-        if box_id == "rp-build":
+        if box_id in ("rp-build", "rp-research-first"):
             self._apply_layout()
         elif box_id.startswith("bs-"):
             self._sync_brainstorm_agents()
@@ -1505,8 +1527,51 @@ class RelayPlanScreen(ModalScreen):
             self._error(_PICKED_FILE_PENDING)
             return
         request = self._draft_request() if start == "description" else self._brainstorm_request()
-        if request is not None:
-            self._submit(request)
+        if request is None:
+            return
+        options = self.new_plan_options()
+        if options["research_first"] and request.description:
+            def submit_with(report: Path) -> None:
+                self._submit(dc_replace(request, attachments=(*request.attachments, report)))
+
+            self._research_then(request.description, options["research_depth"], submit_with)
+            return
+        self._submit(request)
+
+    def _research_then(self, topic: str, depth: str, then) -> None:
+        """Run research on ``topic`` in a worker, then call ``then(report_path)``.
+
+        Progress lines go to the console log. A failed or cancelled research
+        shows its reason here and leaves the form as it is.
+        """
+        if getattr(self, "_researching", False):
+            return
+        self._researching = True
+        self._error("")
+        app = self.app
+
+        def say(text: str) -> None:
+            app.call_from_thread(app.render_event, SessionEvent(kind="output", text=text))
+
+        def work() -> None:
+            try:
+                report = idea_brainstorm.run_research(
+                    topic, depth, progress=lambda line: say(f"· {line}"))
+            except Exception as error:
+                app.call_from_thread(self._research_failed, str(error) or type(error).__name__)
+                return
+            app.call_from_thread(self._research_done, report, then)
+
+        app.render_event(SessionEvent(kind="output", text=f'Researching "{topic[:80]}" first.'))
+        self.run_worker(work, thread=True)
+
+    def _research_failed(self, reason: str) -> None:
+        self._researching = False
+        self._error(f"Research stopped: {reason}")
+
+    def _research_done(self, report: Path, then) -> None:
+        self._researching = False
+        then(report)
 
     def _start_set(self) -> None:
         """Start: refuse while a relay runs in the docs checkout, create the set, close."""
@@ -1549,6 +1614,21 @@ class RelayPlanScreen(ModalScreen):
         if options["build"] and self._value("#rp-release"):
             roles["release"] = self._value("#rp-release")
         roles = {key: value for key, value in roles.items() if value}
+
+        def create(report: Path | None = None) -> None:
+            self._create_set(
+                options, description, source, kind, brainstorm_first, roles, report)
+
+        if options["research_first"] and description:
+            self._research_then(description, options["research_depth"], create)
+            return
+        create()
+
+    def _create_set(self, options, description, source, kind, brainstorm_first, roles,
+                    report: Path | None) -> None:
+        from whyline.sdlc import docset, importer, workspace
+
+        size = options["size"]
         try:
             docs = workspace.docs_root(self._root)
             created = docset.create(
@@ -1562,6 +1642,8 @@ class RelayPlanScreen(ModalScreen):
                 build=options["build"],
                 roles=roles,
             )
+            if report is not None:
+                description = f"{description}\n\nResearch report: {report}"
             if description:
                 created.description = description
                 docset.save(docs, created)
@@ -1570,7 +1652,8 @@ class RelayPlanScreen(ModalScreen):
         except Exception as error:
             self._error(str(error) or error.__class__.__name__)
             return
-        self.dismiss(DocsStart(created.slug, created.name))
+        self.dismiss(DocsStart(
+            created.slug, created.name, (report,) if report is not None else ()))
 
     def _draft_request(self) -> PlanRequest | None:
         description = self.query_one("#rp-description", TextArea).text.strip()
