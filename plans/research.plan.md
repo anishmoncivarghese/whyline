@@ -76,7 +76,7 @@ Rules every task keeps:
   4. A job created with `review_plan=True` stops in `plan_review` after `make`.
   Tests: the parse, the fallback, `edit`'s limits and state change, and `plan_review` reached only when asked.
 
-- [ ] RSR-5: Rounds, the budget, cancel and the report
+- [x] RSR-5: Rounds, the budget, cancel and the report
   Create `src/whyline/research/run.py` and `tests/research/test_run.py` only.
   1. `BUDGETS = {"quick": (1, 10, 8), "standard": (3, 30, 20), "deep": (6, 90, 40)}` (rounds, minutes, sources).
   2. `run(job_id, *, turn=agents.first, fetch=pagefetch.fetch, now=…, progress=None, cancel_event=None) -> Job`:
