@@ -118,7 +118,7 @@ Rules every task keeps:
   3. The idea brainstorm (`ideas/brainstorm.py`): an idea with a `done` job from `jobs.for_idea` gets that report added to its attachments, as `_report` adds the analysis today.
   Tests: the checkbox and depth select, research running before the brainstorm with the report attached, the failure leaving the form, and an idea brainstorm with a research report attached.
 
-- [ ] RSR-9: A research stage in the document set
+- [x] RSR-9: A research stage in the document set
   Edit `src/whyline/sdlc/stages.py`, `src/whyline/sdlc/runner.py`, `src/whyline/sdlc/docset.py` and their tests only.
   1. `research` is a stage before `brainstorm`, labelled `Research`, and `STARTS` gains it first. It runs only when the set was started at `research`, or when its roles hold `research_depth`.
   2. `runner._run_research` creates and runs a job on the set's request, copies `report.md` into the set's docs folder as `research.md`, and finishes the stage with the note `research report`. A `failed` job returns the stage error with the reason.
