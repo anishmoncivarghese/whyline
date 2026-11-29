@@ -27,6 +27,7 @@ EXISTING_PROJECT_REQUEST = (
     "Write the product PRD for this existing project from its README and code, "
     "then cover the feature below."
 )
+_ALWAYS_ATTACHED = ("research", "brainstorm")
 _NOT_CODE = ("docs/", "plans/", ".whyline/")
 _NOT_CODE_FILES = {"README.md", ".gitignore", "LICENSE"}
 
@@ -60,7 +61,7 @@ def _roles_list(value) -> list[str]:
 
 
 def _attachments(docs: Path, docset: DocSet, kind: str) -> list[Path]:
-    """The approved documents before `kind`, plus the brainstorm when there is one."""
+    """The approved documents before `kind`, plus the research and brainstorm when there are some."""
     found: list[Path] = []
     for doc in docset.documents:
         if doc["kind"] == kind:
@@ -69,14 +70,15 @@ def _attachments(docs: Path, docset: DocSet, kind: str) -> list[Path]:
         if doc["kind"] == "plan":
             path = docset_mod.plan_file(docs, docset.slug) or path
         if path.is_file() and (
-            doc["status"] == Status.APPROVED.value or doc["kind"] == "brainstorm"
+            doc["status"] == Status.APPROVED.value or doc["kind"] in _ALWAYS_ATTACHED
         ):
             found.append(path)
-    brainstorm = docset.document("brainstorm")
-    if brainstorm is not None and kind != "brainstorm":
-        path = docs / brainstorm["path"]
-        if path.is_file() and path not in found:
-            found.append(path)
+    for extra in _ALWAYS_ATTACHED:
+        doc = docset.document(extra)
+        if doc is not None and kind != extra:
+            path = docs / doc["path"]
+            if path.is_file() and path not in found:
+                found.append(path)
     return found
 
 
@@ -127,6 +129,25 @@ def _finish(
     docset.pending_questions.pop(kind, None)
     _clear_running(docs, docset)
     return StageResult(done=True, version=number)
+
+
+def _run_research(docs: Path, docset: DocSet, progress) -> StageResult:
+    from whyline.research import jobs, run
+
+    depth = str(docset.roles.get("research_depth") or "standard")
+    try:
+        job = jobs.create(_request(docset), depth=depth)
+    except ValueError as error:
+        return _error(str(error))
+    done = run.run(job.id, progress=progress)
+    if done.state == "failed":
+        return _error(f"The research failed: {done.error or 'no reason given'}")
+    report = done.path / "report.md"
+    try:
+        text = report.read_text(encoding="utf-8")
+    except OSError:
+        return _error(f"The research {done.state} but left no report.md to read.")
+    return _finish(docs, docset, "research", text, note="research report")
 
 
 def _run_brainstorm(docs: Path, docset: DocSet, progress) -> StageResult:
@@ -350,6 +371,8 @@ def run_stage(root: Path, docset: DocSet, stage, *, progress) -> StageResult:
 
 
 def _dispatch(docs: Path, docset: DocSet, kind: str, progress) -> StageResult:
+    if kind == "research":
+        return _run_research(docs, docset, progress)
     if kind == "brainstorm":
         return _run_brainstorm(docs, docset, progress)
     if kind == "prd" and docset.prd_mode == docset_mod.PrdMode.UPDATE.value:

@@ -84,8 +84,15 @@ _PRD_LABELS = {
 }
 
 
-def documents_for(size: Size | str, brainstorm_first: bool, prd_mode: PrdMode | str) -> list[str]:
+def documents_for(
+    size: Size | str, brainstorm_first: bool, prd_mode: PrdMode | str, research_first: bool = False
+) -> list[str]:
     """Document kinds for a size. `plan` stands for the plan and its test plan."""
+    kinds = _kinds_for(size, brainstorm_first, prd_mode)
+    return ["research", *kinds] if research_first else kinds
+
+
+def _kinds_for(size: Size | str, brainstorm_first: bool, prd_mode: PrdMode | str) -> list[str]:
     size = Size(size)
     prd = PrdMode(prd_mode)
     if size is Size.SMALL:
@@ -222,7 +229,10 @@ def create(
         build=build,
         roles=dict(roles),
         created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        documents=[_new_document(slug, k) for k in documents_for(size, brainstorm_first, prd)],
+        documents=[
+            _new_document(slug, k)
+            for k in documents_for(size, brainstorm_first, prd, bool(roles.get("research_depth")))
+        ],
     )
     save(root, docset)
     return docset

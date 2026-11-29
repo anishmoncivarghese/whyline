@@ -346,3 +346,71 @@ def test_revise_plan_reaches_the_relay_with_the_plan_kind(env, plan_env, monkeyp
     result = runner.revise_plan(env.root, made, "add more", progress=print)
     assert result.done and result.version == 2
     assert kinds == [documents.PLAN_KIND, documents.PLAN_KIND]
+
+
+@pytest.fixture
+def research_env(env, monkeypatch):
+    from whyline.research import jobs, run
+
+    env.jobs = []
+    env.job_state = "done"
+    folder = env.root / "job"
+    folder.mkdir()
+
+    def create(question, *, depth="standard", **kw):
+        env.jobs.append((question, depth))
+        return SimpleNamespace(id="j1", path=folder)
+
+    def run_job(job_id, *, progress=None, **kw):
+        if env.job_state == "done":
+            (folder / "report.md").write_text("# Report\n", encoding="utf-8")
+        return SimpleNamespace(id=job_id, path=folder, state=env.job_state, error="no web access")
+
+    monkeypatch.setattr(jobs, "create", create)
+    monkeypatch.setattr(run, "run", run_job)
+    return env
+
+
+def _research_set(env):
+    made = docset.create(
+        env.root, "Login", "feature", "human",
+        brainstorm_first=True, roles={**ROLES, "research_depth": "deep"},
+    )
+    made.description = "Let people log in."
+    return made
+
+
+def test_research_copies_the_report_into_the_docs_folder(research_env):
+    made = _research_set(research_env)
+    result = runner.run_stage(research_env.root, made, Stage("research", "Research"), progress=print)
+    path = research_env.root / made.document("research")["path"]
+    assert result.done
+    assert research_env.jobs == [("Let people log in.", "deep")]
+    assert path.name == "research.md"
+    assert "# Report" in path.read_text(encoding="utf-8")
+    assert made.document("research")["note"] == "research report"
+
+
+def test_research_is_attached_to_brainstorm_spec_and_plan(research_env):
+    made = _research_set(research_env)
+    runner.run_stage(research_env.root, made, Stage("research", "R"), progress=print)
+    for kind in ("brainstorm", "prd", "spec", "plan"):
+        names = [p.name for p in runner._attachments(research_env.root, made, kind)]
+        assert "research.md" in names, kind
+    own = [p.name for p in runner._attachments(research_env.root, made, "research")]
+    assert "research.md" not in own
+
+
+def test_a_failed_research_job_is_the_stage_error(research_env):
+    research_env.job_state = "failed"
+    made = _research_set(research_env)
+    result = runner.run_stage(research_env.root, made, Stage("research", "R"), progress=print)
+    assert not result.done
+    assert "no web access" in result.error
+    assert made.stage == ""
+
+
+def test_attachments_without_research_are_unchanged(env):
+    made = make(env.root, brainstorm_first=True)
+    runner.run_stage(env.root, made, Stage("brainstorm", "B"), progress=print)
+    assert [p.name for p in runner._attachments(env.root, made, "spec")] == ["brainstorm.md"]

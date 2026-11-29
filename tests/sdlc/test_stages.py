@@ -207,3 +207,40 @@ def test_home_follows_brainstorm_and_leads_without_one():
     assert kinds(stages("large"))[:2] == ["brainstorm", "home"]
     assert kinds(stages("feature"))[0] == "home"
     assert not by_kind(stages("feature"), "home").skipped
+
+
+def test_research_stage_is_first_with_its_label():
+    found = plan_stages("feature", "research", brainstorm_first=False, build=False)
+    assert kinds(found)[0] == "research"
+    assert by_kind(found, "research").label == "Research"
+    assert not by_kind(found, "research").skipped
+
+
+def test_starts_lists_research_first():
+    from whyline.sdlc.stages import STARTS
+
+    assert STARTS[0] == "research"
+
+
+def test_research_runs_only_when_started_there_or_depth_is_set():
+    assert "research" not in kinds(stages("feature"))
+    with_depth = plan_stages(
+        "feature", "description", brainstorm_first=True, build=False, research_depth="deep"
+    )
+    assert kinds(with_depth)[:2] == ["research", "brainstorm"]
+    later = plan_stages("feature", "prd", brainstorm_first=True, build=False, research_depth="deep")
+    assert by_kind(later, "research").skipped
+
+
+def test_next_stage_starts_with_research_when_roles_hold_a_depth(tmp_path):
+    made = docset.create(tmp_path, "Login", "feature", "human", roles={"research_depth": "quick"})
+    assert made.documents[0]["kind"] == "research"
+    assert next_stage(made).kind == "research"
+    approve_all(made, "research")
+    assert next_stage(made).kind != "research"
+
+
+def test_a_set_without_research_is_unchanged(tmp_path):
+    made = make(tmp_path)
+    assert [d["kind"] for d in made.documents] == ["prd", "spec", "plan", "build-record"]
+    assert next_stage(made).kind == "home"

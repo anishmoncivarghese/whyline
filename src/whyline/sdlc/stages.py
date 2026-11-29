@@ -6,9 +6,10 @@ from dataclasses import dataclass
 
 from whyline.sdlc.docset import DocSet, PrdMode, Size, Status
 
-STARTS = ("description", "brainstorm", "prd", "spec")
+STARTS = ("research", "description", "brainstorm", "prd", "spec")
 
 _LABELS = {
+    "research": "Research",
     "brainstorm": "Brainstorm",
     "home": "Project home",
     "prd": "PRD",
@@ -26,10 +27,11 @@ _LABELS = {
 _BUILD = ("implement", "test", "review", "release")
 # The stages that come before the one a start point supplies.
 _BEFORE = {
+    "research": (),
     "description": (),
-    "brainstorm": ("brainstorm",),
-    "prd": ("brainstorm",),
-    "spec": ("brainstorm", "prd"),
+    "brainstorm": ("research", "brainstorm"),
+    "prd": ("research", "brainstorm"),
+    "spec": ("research", "brainstorm", "prd"),
 }
 _START_REASON = {
     "brainstorm": "starting from a brainstorm",
@@ -37,6 +39,7 @@ _START_REASON = {
     "spec": "starting from a spec",
 }
 _DRAFTED = ("brainstorm", "prd", "spec", "design", "plan")
+_HAS_DOCUMENT = ("research", *_DRAFTED, "build-record")
 _REVIEWED = ("prd", "spec", "design", "plan")
 _EXECUTION_ROLE = {
     "implement": "implementer",
@@ -61,6 +64,7 @@ def plan_stages(
     brainstorm_first: bool,
     build: bool,
     prd_mode: PrdMode | str = PrdMode.NEW,
+    research_depth: str = "",
 ) -> list[Stage]:
     """Every stage for a size and start point, skipped ones included with their reason."""
     size = Size(size)
@@ -70,6 +74,8 @@ def plan_stages(
     before = _BEFORE[start]
 
     kinds: list[str] = []
+    if start == "research" or research_depth:
+        kinds.append("research")
     if size is Size.LARGE or brainstorm_first or start == "brainstorm":
         kinds.append("brainstorm")
     kinds.append("home")
@@ -126,10 +132,11 @@ def next_stage(docset: DocSet) -> Stage | None:
         brainstorm_first=docset.document("brainstorm") is not None,
         build=docset.build,
         prd_mode=docset.prd_mode,
+        research_depth=str(docset.roles.get("research_depth") or ""),
     )
     for stage in stages:
         document_kind = "design" if stage.kind == "design-review" else stage.kind
-        has_document = document_kind in _DRAFTED + ("build-record",)
+        has_document = document_kind in _HAS_DOCUMENT
         if stage.skipped or (has_document and docset.document(document_kind) is None):
             continue
         if not _approved(docset, stage.kind):

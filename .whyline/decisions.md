@@ -50691,3 +50691,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: dc36d19abe1341c083956bd1156729a3 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T21:45:21.922Z"} -->
+
+## 2026-11-29 — Research is a document kind in the set, added by roles.research_depth
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-9
+
+**Because:** Reuses add_version/_finish and the always-attached list, so research.md reaches every later stage like the brainstorm; lenses_for already gives unlisted kinds none
+
+**Rejected:**
+
+- Storing research outside documents — needs a second path for versions, approval and attachments
+
+**Files:** src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 842443028f1e4a1ba1b5accb11411dd1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T21:47:15.816Z"} -->
+
+## 2026-11-29 — Pass RSR-9: research stage, report copy, attachments, and failed-job error behave as specified
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-9
+
+**Because:** Research is first in STARTS and plan_stages, labelled Research, and is present only when start is research or roles.research_depth; create adds the research document from that role; _run_research creates and runs a job on the set request, copies report.md to research.md with note research report, and a failed job returns the reason; _attachments always includes research.md on later stages like brainstorm; lenses_for already returns none for research. uv run pytest -q exited 0 with 5 skipped.
+
+**Rejected:**
+
+- fail — no specified behavior is broken
+
+**Files:** src/whyline/sdlc/stages.py, src/whyline/sdlc/runner.py, src/whyline/sdlc/docset.py
+
+<!-- whyline-event: 8efb4b46bc994dde9fc1803eda9c9119 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T22:17:20.794Z"} -->
+
+## 2026-11-29 — Approve RSR-9 research stage and document flow
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-9
+
+**Because:** Research is ordered and gated as specified, runs through the research job into versioned research.md with the required note and failed-job reason, attaches to later documents, receives no review lenses, preserves legacy sets, and uv run pytest -q exited 0 with 5 skips.
+
+**Files:** src/whyline/sdlc/stages.py, src/whyline/sdlc/runner.py, src/whyline/sdlc/docset.py
+
+<!-- whyline-event: 5ff33ed90c8c4d08ac0d0da11e28085f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T22:44:53.472Z"} -->
