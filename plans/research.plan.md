@@ -68,7 +68,7 @@ Rules every task keeps:
   6. `agents.can_search(cli) -> bool | None` from `agents.json`; `agents.probe(cli, *, run_fn=None) -> bool` runs one tiny search turn and saves true when its answer holds an `https://` URL.
   Tests: `test_turns_are_read_only` (every argv built went through `read_only_command`, and after a run with fake turns nothing changed under the temporary home outside the job folder), the id and state values, the question and pack checks, the copy caps, the order with a skipped agent, the usage-limit fallback, and the probe's saved result.
 
-- [ ] RSR-4: The research plan, and reviewing it
+- [x] RSR-4: The research plan, and reviewing it
   Create `src/whyline/research/plan.py` and `tests/research/test_plan.py` only.
   1. `plan_prompt(question, packs) -> str` asks for `## Sub-questions` (3 to 8 lines) and `## Look for` (kinds of sources).
   2. `make(job, *, turn=agents.first) -> ResearchPlan` (`questions: tuple[str, ...]`, `look_for: tuple[str, ...]`), saved as `plan.json`. Fewer than 3 sub-questions uses the question itself as the only one.
