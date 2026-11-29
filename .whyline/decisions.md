@@ -49846,3 +49846,108 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5db9cb7bd4ce47249890eee5a76673ef -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T04:22:36.770Z"} -->
+
+## 2026-11-29 — Writer answer lines come from meta['answer_lines']; ✓ only if every cited source has a checked finding
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-1
+
+**Because:** spec gives write_report no other input for writer lines without a source
+
+**Rejected:**
+
+- per-line mark lookup — sources hold several findings, last-wins gave wrong marks
+
+**Files:** src/whyline/research/report.py
+
+<!-- whyline-event: ab151d3ab03042ebb1ec7904d7cdfa7d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T05:40:45.032Z"} -->
+
+## 2026-11-29 — RSR-1 report formats match the spec; pass
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-1
+
+**Because:** task tests 11 passed, full pytest exited 0, and probes confirmed dropped sources, not_found notes, 25-word quote cut, empty rounds, report sections and marks, and chat_text truncation at 3900
+
+**Rejected:**
+
+- fail extra Finding.note — spec asks for the note no usable source
+- fail meta answer_lines — spec gives write_report no other writer-line input
+
+**Files:** src/whyline/research/report.py
+
+<!-- whyline-event: 19c414802608440bbf1829f5f29a37c4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T06:10:16.964Z"} -->
+
+## 2026-11-29 — Request RSR-1 changes for Answer length and file scope
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-1
+
+**Because:** write_report emits as few as one Answer line although the spec requires 5 to 10, the tests do not assert that minimum, and tests/research/__init__.py exceeds the explicit three-file boundary; the full uv run pytest -q suite still passed
+
+**Rejected:**
+
+- approve on green tests — visible tests miss the Answer minimum and do not excuse the extra file
+
+**Files:** src/whyline/research/report.py, tests/research/test_report.py, tests/research/__init__.py
+
+<!-- whyline-event: cf1064c08f54444e830b7b76339b57e7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T06:36:47.118Z"} -->
+
+## 2026-11-29 — Pad Answer to 5 lines with not_found claims, open questions, then a placeholder, all marked (my own reasoning)
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-1
+
+**Because:** spec requires 5 to 10 Answer lines even when few findings are usable; padding keeps the format fixed without faking a source mark
+
+**Rejected:**
+
+- leave short answers — spec violation the reviewer rejected
+- pad with not_found claims marked not checked — would imply a source
+
+**Files:** src/whyline/research/report.py
+
+<!-- whyline-event: 0e3fe2e62444491581071bef2da00dd9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T06:37:21.863Z"} -->
+
+## 2026-11-29 — RSR-1 report formats match the spec after the Answer-length fix; pass
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-1
+
+**Because:** task tests 13 passed, uv run pytest -q exited 0, and probes confirmed 5-to-10 Answer lines with own-reasoning pads, dropped sources, not_found notes, 25-word quote cut, empty rounds, report sections and marks, chat_text cut at 3900, and only the three named files
+
+**Rejected:**
+
+- fail padding that restates not_found or open questions in Answer — spec requires 5 to 10 lines and those pads are marked (my own reasoning), not a source
+- fail leftover tests/research/__pycache__/__init__ pyc — the extra source file is gone
+
+**Files:** src/whyline/research/report.py
+
+<!-- whyline-event: 5414bb1d03b44adf891ec34749bcfbaa -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T07:03:35.278Z"} -->
+
+## 2026-11-29 — Approve RSR-1 finding and report formats after final review
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-1
+
+**Because:** The three-file implementation satisfies parsing, source filtering, quote limits, report sections and marks, five-to-ten Answer lines, chat truncation, and the plain full test suite passed
+
+**Rejected:**
+
+- request more changes — the prior Answer-length and file-scope defects are fixed and covered by tests
+
+**Files:** src/whyline/research/report.py, tests/research/test_report.py
+
+<!-- whyline-event: 5d556f5d817547ec89f43b9d95ef9647 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-29T07:29:36.013Z"} -->
