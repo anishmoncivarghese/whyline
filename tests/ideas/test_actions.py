@@ -31,6 +31,7 @@ EXPECTED = (
     ("forget", False, "instant", "none", "none"),
     ("do_task", True, "long", "tap", "tap"),
     ("stop", True, "instant", "tap", "tap"),
+    ("research", False, "long", "none", "none"),
 )
 
 

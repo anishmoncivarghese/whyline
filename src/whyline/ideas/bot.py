@@ -49,6 +49,10 @@ _CARD_KEY = "telegram_card"
 _OPEN_KEY = "telegram_open"
 _SETTINGS_KEY = "telegram_settings"
 _PROGRESS_KEY = "telegram_progress"
+_RESEARCH_KEY = "telegram_research"
+_RESEARCH_EDIT_SECONDS = 10
+_RESEARCH_MAX_SECONDS = 3 * 3600
+_RESEARCH_KEEP = 50
 _DELIVERY_KEY = "telegram_delivery"
 _MOVED = "Moved to the newer card ↓"
 _ECHO = {
@@ -62,6 +66,7 @@ _ECHO = {
 _STATUS_BUTTONS = {
     "captured": (
         ("Brainstorm", "brainstorm"),
+        ("Research", "research"),
         ("Quick score", "score"),
         ("Cancel", "cancel"),
     ),
@@ -71,6 +76,7 @@ _STATUS_BUTTONS = {
     ),
     "scored": (
         ("Brainstorm", "brainstorm"),
+        ("Research", "research"),
         ("Full report", "report"),
         ("Refine", "refine"),
         ("Excel", "excel"),
@@ -125,6 +131,8 @@ _PLAN_KEYS = frozenset({
 })
 _LABEL_ACTION = {
     "Brainstorm": "brainstorm",
+    "Research": "research",
+    "Researched": "research",
     "Quick score": "score",
     "Cancel": "cancel",
     "Full report": "report",
@@ -176,6 +184,7 @@ _HELP_EXAMPLES = {
     "forget": "/forget 2",
     "do_task": "/do whyline ASST-1",
     "stop": "/stop 3",
+    "research": "/research deep pack:docs how do vector databases index?",
 }
 
 # Commands that are not assistant actions, so the policy cannot turn them off.
@@ -525,6 +534,9 @@ _BRAINSTORM_FROM = frozenset({
 
 
 def _action(conn, row, routed: intent.Intent, run_fn, *, http=None) -> None:
+    if routed.name in _RESEARCH_TAPS:
+        _research_tap(conn, row, routed)
+        return
     if routed.idea_id == 0:
         _unbound(conn, row, routed)
         return
@@ -560,6 +572,8 @@ def _action(conn, row, routed: intent.Intent, run_fn, *, http=None) -> None:
         _edit(conn, row, idea)
     elif name == "brainstorm":
         _open_brainstorm(conn, row, idea)
+    elif name == "research":
+        _research_idea(conn, row, idea)
     elif name == "start_brainstorm":
         _start_brainstorm(conn, row, idea, run_fn)
     elif name == "plan":
@@ -688,6 +702,8 @@ def _command(
         _command_run(conn, row, routed)
     elif name == "ask":
         _command_ask(conn, row, routed)
+    elif name == "research":
+        _command_research(conn, row, routed)
     elif name == "remind":
         _command_remind(conn, row, routed, now=now)
     elif name == "remember":
@@ -864,6 +880,294 @@ def _command_ask(conn, row, routed: intent.Intent) -> None:
         offer_request(conn, created)
     elif created.state == "refused":
         _say(conn, row, created.error or "Ask is turned off in the console.")
+
+
+_RESEARCH_TAPS = frozenset({"rs_ask", "rs_brain", "rs_deeper", "rs_retry"})
+
+
+def _research_all(conn) -> dict:
+    return _map(conn, _RESEARCH_KEY)
+
+
+def _research_put(conn, data: dict) -> None:
+    keys = sorted(data, key=int)
+    for key in keys[:-_RESEARCH_KEEP]:
+        data.pop(key, None)
+    _kv_put(conn, _RESEARCH_KEY, json.dumps(data))
+
+
+def _research_keyboard(key: str, buttons) -> list:
+    """Buttons bound to ``<action>:<record>:0``, which the router already accepts."""
+    return [[
+        {"text": label, "callback_data": f"{action}:{key}:0"} for label, action in buttons
+    ]]
+
+
+def _command_research(conn, row, routed: intent.Intent) -> None:
+    if not actions.policy(conn)["research"]["enabled"]:
+        _say(conn, row, "research is turned off in the console.")
+        return
+    parsed = intent.parse_research(routed.args)
+    if not parsed.question:
+        _say(conn, row, "research needs a question.")
+        return
+    _research_begin(
+        conn, int(_field(row, "chat_id")), parsed.question, parsed.depth, list(parsed.packs)
+    )
+
+
+def _research_begin(
+    conn,
+    chat_id: int,
+    question: str,
+    depth: str,
+    packs: list[str],
+    idea_id: int | None = None,
+) -> None:
+    """``jobs.create`` and the detached child, then one status message to edit."""
+    from whyline.research import cli, jobs
+
+    data = _research_all(conn)
+    key = str(max((int(k) for k in data), default=0) + 1)
+    record = {
+        "chat_id": chat_id,
+        "job_id": None,
+        "outbox_id": None,
+        "question": question,
+        "depth": depth,
+        "packs": list(packs),
+        "idea_id": idea_id,
+        "state": "watching",
+        "started": datetime.now().timestamp(),
+        "edited": datetime.now().timestamp(),
+        "text": "",
+    }
+    data[key] = record
+    try:
+        job = jobs.create(question, depth=depth, packs=packs, idea_id=idea_id)
+    except (ValueError, OSError) as exc:
+        _research_failed(conn, data, key, str(exc))
+        return
+    try:
+        cli.start(job.id)
+    except OSError as exc:
+        job.state, job.error = "failed", str(exc)
+        jobs.save(job)
+        _research_failed(conn, data, key, str(exc))
+        return
+    record["job_id"] = job.id
+    record["text"] = f"Researching ({depth}): {question[:200]}\nStarting…"
+    record["outbox_id"] = _enqueue(conn, chat_id, "message", record["text"])
+    _research_put(conn, data)
+
+
+def _research_failed(conn, data: dict, key: str, reason: str) -> None:
+    record = data[key]
+    record["state"] = "failed"
+    reason = " ".join(str(reason).split())[:500] or "the research did not finish"
+    _research_put(conn, data)
+    _enqueue(
+        conn,
+        int(record["chat_id"]),
+        "message",
+        f"Research failed: {reason}",
+        buttons=_research_keyboard(key, (("Try again", "rs_retry"),)),
+    )
+
+
+def _research_lines(job) -> str:
+    from whyline.research import run
+
+    rounds_max = run.BUDGETS.get(job.depth, run.BUDGETS["standard"])[0]
+    if job.state == "planning":
+        shown = "planning"
+    elif job.state == "running":
+        shown = f"round {min(job.rounds + 1, rounds_max)} of {rounds_max}"
+    else:
+        shown = f"round {job.rounds} of {rounds_max}"
+    saved = run._load_rounds(job)
+    sources = {s.n: s for data in saved for s in data["sources"]}
+    findings = [f for data in saved for f in data["findings"]]
+    read = sum(1 for s in sources.values() if s.read == "read")
+    checked = sum(1 for f in findings if f.mark == "checked")
+    return "\n".join([
+        f"Researching ({job.depth}): {job.question[:200]}",
+        f"State: {job.state}",
+        f"Round: {shown}",
+        f"Sources read: {read} of {len(sources)}",
+        f"Quotes checked: {checked} of {len(findings)}",
+    ])
+
+
+def research_tick(conn, *, now: datetime | None = None, pid_alive=None) -> None:
+    """Edit each watched job's status message, at most once every 10 seconds.
+
+    A finished job sends its report. A failed, cancelled or vanished one
+    sends ``Research failed: <reason>``.
+    """
+    from whyline.research import jobs
+
+    data = _research_all(conn)
+    stamp = (now or datetime.now()).timestamp()
+    for key in sorted((k for k, v in data.items() if v.get("state") == "watching"), key=int):
+        record = data[key]
+        try:
+            job = jobs.load(record["job_id"])
+        except KeyError:
+            _research_failed(conn, data, key, "the research job is gone")
+            continue
+        if job.state == "done":
+            if _research_deliver(conn, key, record, job):
+                record["state"] = "done"
+                _research_put(conn, data)
+            else:
+                _research_failed(conn, data, key, "the report is missing")
+        elif job.state in {"failed", "cancelled"}:
+            _research_failed(conn, data, key, job.error or f"the research was {job.state}")
+        elif job.pid and pid_alive is not None and not pid_alive(job.pid):
+            _research_failed(conn, data, key, "the research stopped")
+        elif stamp - record["started"] > _RESEARCH_MAX_SECONDS:
+            _research_failed(conn, data, key, "it took too long")
+        elif stamp - record["edited"] >= _RESEARCH_EDIT_SECONDS:
+            record["edited"] = stamp
+            text = _research_lines(job)
+            if text != record["text"]:
+                record["text"] = text
+                _research_edit(conn, record, text)
+            _research_put(conn, data)
+
+
+def _research_edit(conn, record: dict, text: str) -> None:
+    if record.get("outbox_id") is None:
+        return
+    outbox = conn.execute(
+        "SELECT * FROM outbox WHERE id = ?", (int(record["outbox_id"]),)
+    ).fetchone()
+    if outbox is not None:
+        _replace_outbox_text(conn, outbox, text[:_MESSAGE_LIMIT])
+
+
+def _research_deliver(conn, key: str, record: dict, job) -> bool:
+    """The reply, the two documents and the three buttons. False without a report."""
+    from whyline.research import report
+
+    chat_id = int(record["chat_id"])
+    try:
+        text = report.chat_text((job.path / "report.md").read_text(encoding="utf-8"))
+    except OSError:
+        return False
+    _research_edit(conn, record, f"Research done ({job.depth}): {job.question[:200]}")
+    _enqueue(
+        conn,
+        chat_id,
+        "message",
+        text,
+        buttons=_research_keyboard(
+            key,
+            (("Ask about it", "rs_ask"), ("Brainstorm it", "rs_brain"), ("Deeper", "rs_deeper")),
+        ),
+    )
+    for name in ("report.md", "report.pdf"):
+        path = job.path / name
+        if path.is_file():
+            _enqueue(conn, chat_id, "document", name, document_path=str(path))
+    return True
+
+
+def _research_tap(conn, row, routed: intent.Intent) -> None:
+    data = _research_all(conn)
+    record = data.get(str(routed.idea_id))
+    if record is None or routed.revision != 0:
+        _say(conn, row, OUT_OF_DATE)
+        return
+    chat_id = int(_field(row, "chat_id"))
+    key = str(routed.idea_id)
+    if routed.name == "rs_ask":
+        _set_open(conn, chat_id, {"kind": "research_ask", "research": key})
+        _say(conn, row, "What do you want to ask about it?")
+    elif routed.name == "rs_brain":
+        _research_brainstorm(conn, row, data, key)
+    elif routed.name == "rs_deeper":
+        _research_begin(
+            conn, chat_id, record["question"], "standard", record["packs"], record["idea_id"]
+        )
+    else:
+        _research_begin(
+            conn, chat_id, record["question"], record["depth"], record["packs"], record["idea_id"]
+        )
+
+
+def _research_brainstorm(conn, row, data: dict, key: str) -> None:
+    from whyline.research import jobs
+
+    record = data[key]
+    idea = store.get(conn, record["idea_id"]) if record["idea_id"] else None
+    if idea is None:
+        chat_id = int(_field(row, "chat_id"))
+        idea = store.add(
+            conn,
+            record["question"],
+            source="telegram",
+            source_ref=f"{chat_id}:research-{key}",
+        )
+        record["idea_id"] = idea.id
+        _research_put(conn, data)
+    try:
+        job = jobs.load(record["job_id"])
+        if job.idea_id != idea.id:
+            job.idea_id = idea.id
+            jobs.save(job)
+    except KeyError:
+        pass
+    _open_brainstorm(conn, row, idea)
+
+
+def _research_idea(conn, row, idea: store.Idea) -> None:
+    from whyline.research import jobs
+
+    if idea.status not in _SCORE_FROM:
+        _say(conn, row, f"This idea can't be researched from {idea.status}.", idea_id=idea.id)
+        return
+    chat_id = int(_field(row, "chat_id"))
+    data = _research_all(conn)
+    done = jobs.for_idea(idea.id)
+    if done is not None:
+        key = next((k for k, v in data.items() if v.get("job_id") == done.id), None)
+        if key is None:
+            key = str(max((int(k) for k in data), default=0) + 1)
+            data[key] = {
+                "chat_id": chat_id, "job_id": done.id, "outbox_id": None,
+                "question": done.question, "depth": done.depth, "packs": list(done.packs),
+                "idea_id": idea.id, "state": "done", "started": 0, "edited": 0, "text": "",
+            }
+            _research_put(conn, data)
+        if not _research_deliver(conn, key, data[key], done):
+            _say(conn, row, "Research failed: the report is missing", idea_id=idea.id)
+        return
+    if any(v.get("idea_id") == idea.id and v.get("state") == "watching" for v in data.values()):
+        _say(conn, row, "Already researching.", idea_id=idea.id)
+        return
+    _research_begin(conn, chat_id, idea.original_text.strip()[:2000], "quick", [], idea.id)
+
+
+def _research_followup(conn, row, routed: intent.Intent, question: dict) -> None:
+    record = _research_all(conn).get(str(question.get("research")))
+    text = routed.text.strip()
+    if record is None or not record.get("job_id") or not text:
+        _say(conn, row, "Nothing is waiting for an answer.")
+        return
+    chat_id = int(_field(row, "chat_id"))
+    created = requests.create(
+        conn,
+        channel="telegram",
+        actor=str(chat_id),
+        chat_id=chat_id,
+        action="research",
+        args={"job_id": record["job_id"], "question": text},
+        proposed_by="keyword",
+    )
+    if created.state == "refused":
+        _say(conn, row, created.error or "Research is turned off in the console.")
 
 
 def _looks_like_task_id(word: str) -> bool:
@@ -1055,6 +1359,9 @@ def _answer(conn, row, routed: intent.Intent) -> None:
         _say(conn, row, "Nothing is waiting for an answer.")
         return
     q_kind = question.get("kind")
+    if q_kind == "research_ask":
+        _research_followup(conn, row, routed, question)
+        return
     if q_kind not in {"refine", "plan_question", "change_plan"}:
         _say(conn, row, "Nothing is waiting for an answer.")
         return
@@ -2662,23 +2969,39 @@ def _request_keyboard(request_id: int, code: str) -> list:
 
 
 def _keyboard(buttons, idea_id: int, revision: int, width: int = 3) -> list:
-    """At most three buttons on a row. Four or more puts the main one alone first."""
+    """At most three buttons on a row. Four or more puts the main one alone first.
+
+    A Research button sits beside Brainstorm, and reads Researched once a
+    finished job belongs to the idea.
+    """
     span = min(int(width) if width else 3, 3)
     cells = [
         {
-            "text": label,
+            "text": _button_label(label, action, idea_id),
             "callback_data": f"{action}:{idea_id}:{revision}",
         }
         for label, action in buttons
     ]
     if len(cells) >= 4:
-        rows = [cells[:1]]
-        rest = cells[1:]
+        pair = cells[1]["callback_data"].startswith("research:")
+        rows = [cells[: 2 if pair else 1]]
+        rest = cells[2 if pair else 1 :]
     else:
         rows = []
         rest = cells
     rows.extend(rest[index:index + span] for index in range(0, len(rest), span))
     return rows
+
+
+def _button_label(label: str, action: str, idea_id: int) -> str:
+    if action != "research":
+        return label
+    try:
+        from whyline.research import jobs
+
+        return "Researched" if jobs.for_idea(int(idea_id)) is not None else label
+    except Exception:
+        return label
 
 
 def _echo(conn, row, name: str, idea_id: int | None) -> None:

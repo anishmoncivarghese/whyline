@@ -159,8 +159,8 @@ def test_a_message_produces_one_idea_and_a_card_with_brainstorm_first(conn, toke
     keyboard = json.loads(cards[0]["buttons_json"])
     assert keyboard[0][0]["text"] == "Brainstorm"
     assert keyboard[0][0]["callback_data"] == f"brainstorm:{idea.id}:0"
-    labels = [cell["text"] for cell in keyboard[0]]
-    assert labels == ["Brainstorm", "Quick score", "Cancel"]
+    labels = [cell["text"] for row in keyboard for cell in row]
+    assert labels == ["Brainstorm", "Research", "Quick score", "Cancel"]
 
     assert bot.flush_outbox(conn, http=_http(calls)) == 1
     assert calls[0][0] == "sendMessage"
@@ -434,10 +434,10 @@ def test_a_landed_score_sends_the_summary_and_its_buttons(conn, token):
     assert "- Gamma" in card["text"]
     assert "Delta" not in card["text"]
     keyboard = json.loads(card["buttons_json"])
-    assert [cell["text"] for cell in keyboard[0]] == ["Brainstorm"]
+    assert [cell["text"] for cell in keyboard[0]] == ["Brainstorm", "Research"]
     assert all(len(line) <= 3 for line in keyboard)
     labels = [cell["text"] for line in keyboard for cell in line]
-    assert labels == ["Brainstorm", "Full report", "Refine", "Excel", "Drop"]
+    assert labels == ["Brainstorm", "Research", "Full report", "Refine", "Excel", "Drop"]
 
 
 def test_help_lists_commands_and_the_settings_template(conn, token):
@@ -920,7 +920,9 @@ def test_cancel_during_scoring_stops_the_job_and_restores_captured(conn, token, 
     assert job["state"] == "cancelled"
     fresh = store.get(conn, idea.id)
     assert fresh.status == "captured"
-    assert _flat(_button_rows(conn)[-1]) == ["Brainstorm", "Quick score", "Cancel"]
+    assert _flat(_button_rows(conn)[-1]) == [
+        "Brainstorm", "Research", "Quick score", "Cancel",
+    ]
 
 
 def _tap_while_scoring(conn, idea, callback_id, label, action):
@@ -959,7 +961,9 @@ def test_cancel_after_scoring_starts_uses_the_new_revision(conn, token, monkeypa
     fresh = store.get(conn, idea.id)
     assert fresh.status == "captured"
     assert fresh.revision == tapped["revision"] + 1
-    assert _flat(_button_rows(conn)[-1]) == ["Brainstorm", "Quick score", "Cancel"]
+    assert _flat(_button_rows(conn)[-1]) == [
+        "Brainstorm", "Research", "Quick score", "Cancel",
+    ]
     assert _button(_button_rows(conn)[-1], "Cancel")["callback_data"].endswith(
         f":{fresh.revision}"
     )
@@ -1043,7 +1047,9 @@ def test_a_failed_score_puts_captured_buttons_on_the_new_revision(conn, token, m
     fresh = store.get(conn, idea.id)
     assert fresh.status == "captured"
     assert fresh.revision > idea.revision
-    assert _flat(_button_rows(conn)[-1]) == ["Brainstorm", "Quick score", "Cancel"]
+    assert _flat(_button_rows(conn)[-1]) == [
+        "Brainstorm", "Research", "Quick score", "Cancel",
+    ]
     assert _button(_button_rows(conn)[-1], "Quick score")["callback_data"] == (
         f"score:{fresh.id}:{fresh.revision}"
     )
@@ -1075,7 +1081,9 @@ def test_cancel_after_brainstorm_starts_uses_the_new_revision(conn, token, monke
     assert job["state"] == "cancelled"
     fresh = store.get(conn, idea.id)
     assert fresh.status == "captured"
-    assert _flat(_button_rows(conn)[-1]) == ["Brainstorm", "Quick score", "Cancel"]
+    assert _flat(_button_rows(conn)[-1]) == [
+        "Brainstorm", "Research", "Quick score", "Cancel",
+    ]
     assert _button(_button_rows(conn)[-1], "Cancel")["callback_data"].endswith(
         f":{fresh.revision}"
     )
@@ -1083,9 +1091,9 @@ def test_cancel_after_brainstorm_starts_uses_the_new_revision(conn, token, monke
 
 def test_every_status_has_the_buttons_for_that_moment():
     expected = {
-        "captured": ["Brainstorm", "Quick score", "Cancel"],
+        "captured": ["Brainstorm", "Research", "Quick score", "Cancel"],
         "scoring": ["Brainstorm", "Cancel"],
-        "scored": ["Brainstorm", "Full report", "Refine", "Excel", "Drop"],
+        "scored": ["Brainstorm", "Research", "Full report", "Refine", "Excel", "Drop"],
         "brainstorm_configuring": ["Start", "Edit", "Cancel"],
         "brainstorming": ["Cancel"],
         "brainstormed": ["Spec and plan", "Again", "Drop"],
@@ -1098,7 +1106,7 @@ def test_every_status_has_the_buttons_for_that_moment():
         assert all(len(row) <= 3 for row in rows)
         assert all(len(cell["text"]) <= 14 for row in rows for cell in row)
     scored = bot._keyboard(bot.buttons_for("scored"), 1, 0)
-    assert [cell["text"] for cell in scored[0]] == ["Brainstorm"]
+    assert [cell["text"] for cell in scored[0]] == ["Brainstorm", "Research"]
     assert [cell["text"] for cell in scored[1]] == ["Full report", "Refine", "Excel"]
     assert [cell["text"] for cell in scored[2]] == ["Drop"]
 

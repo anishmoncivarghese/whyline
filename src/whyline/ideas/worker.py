@@ -45,6 +45,7 @@ LEASE_MARGIN = timedelta(minutes=30)
 # One start, then one retry. The third time a running job is stuck, it fails.
 _MAX_STARTS = 2
 _CARD_KEY = "telegram_card"
+_RESEARCH_KEY = "telegram_research"
 _SETTINGS_PREFIX = "telegram_settings:"
 _TIMEOUTS = frozenset({15, 30, 45, 60})
 _QUIET = timedelta(minutes=10)
@@ -292,6 +293,7 @@ def _poll_while_in_use(
                     conn, moment, request_spawn
                 )
             _watch(conn, watch_fn=watch)
+            _research(conn, moment, pid_alive)
             flush(conn)
             # ``handled`` is rows that ran. A failure is not new activity.
             activity = stored > 0 or handled > 0
@@ -348,7 +350,25 @@ def _job_live(conn) -> bool:
         LIMIT 1
         """
     ).fetchone()
-    return row is not None
+    return row is not None or _research_live(conn)
+
+
+def _research_live(conn) -> bool:
+    """A Telegram research job being watched keeps the tick polling."""
+    data = _json_object(_kv(conn, _RESEARCH_KEY))
+    return isinstance(data, dict) and any(
+        isinstance(item, dict) and item.get("state") == "watching"
+        for item in data.values()
+    )
+
+
+def _research(conn, moment: datetime, pid_alive) -> None:
+    from whyline.ideas import bot
+
+    try:
+        bot.research_tick(conn, now=moment, pid_alive=pid_alive)
+    except Exception:
+        log.exception("research tick failed")
 
 
 def _acquire_poll_lock():
@@ -505,6 +525,8 @@ def request(request_id: int) -> int:
             return _run_ask_request(conn, row)
         if row["action"] == "summarise":
             return _run_summarise_request(conn, row)
+        if row["action"] == "research":
+            return _run_research_request(conn, row)
         if row["action"] == "do_task":
             return _run_do_task_request(conn, row)
         if row["action"] != "run_agent":
@@ -598,6 +620,36 @@ def _run_ask_request(conn: sqlite3.Connection, row) -> int:
     else:
         docx = convert.to_docx(answer.path, answer.path.with_suffix(".docx"))
         _notify_request_document(conn, row, docx or answer.path)
+    _flush(conn)
+    return 0
+
+
+def _run_research_request(conn: sqlite3.Connection, row) -> int:
+    """A follow-up question on a finished research job, answered in this process."""
+    from whyline.research import followup, jobs
+
+    try:
+        args = json.loads(row["args_json"] or "{}")
+    except (json.JSONDecodeError, TypeError):
+        args = {}
+    job_id = args.get("job_id") if isinstance(args, dict) else None
+    question = args.get("question") if isinstance(args, dict) else None
+    try:
+        if not isinstance(job_id, str) or not isinstance(question, str):
+            raise ValueError("research request has no job or question")
+        answer = followup.ask(job_id, question)
+    except Exception as exc:
+        error = " ".join(str(exc).split()) or "the question was not answered"
+        assistant_requests.finish(conn, int(row["id"]), error=error)
+        _notify_request(conn, row, f"Research failed: {error}")
+        _flush(conn)
+        return 1
+    path = jobs.home() / job_id / "followups.md"
+    assistant_requests.finish(conn, int(row["id"]), result_path=str(path))
+    if len(answer) <= 3900:
+        _notify_request(conn, row, answer)
+    else:
+        _notify_request_document(conn, row, path)
     _flush(conn)
     return 0
 
@@ -1111,6 +1163,8 @@ def _request_label(row) -> str:
         return "ask"
     if row["action"] == "summarise":
         return "summarise"
+    if row["action"] == "research":
+        return "research"
     return _request_agent(row)
 
 

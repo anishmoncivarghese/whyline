@@ -49,6 +49,7 @@ REGISTRY: Mapping[str, Action] = MappingProxyType({
     "forget": Action("forget", "forget", False, "instant", "none", "none", "Forget a fact"),
     "do_task": Action("do_task", "do", True, "long", "tap", "tap", "Start a relay task"),
     "stop": Action("stop", "stop", True, "instant", "tap", "tap", "Stop a running job"),
+    "research": Action("research", "research", False, "long", "none", "none", "Research a question"),
 })
 
 

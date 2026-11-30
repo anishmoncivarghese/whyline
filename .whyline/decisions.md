@@ -50786,3 +50786,52 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: e9988bc0555b4e8da69dfe65755a4548 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-29T23:48:35.936Z"} -->
+
+## 2026-11-30 — Telegram research: status edited by a worker-tick watcher (bot.research_tick), buttons bound to a kv record number, follow-up through the requests table
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-11
+
+**Because:** jobs.create plus the detached child already run on their own; the tick only watches the job folder. Callback data must be name:int:int, so rs_* buttons carry a record number instead of an idea id. A follow-up agent turn can take minutes, so it runs as a research request in the detached request process instead of blocking the poll.
+
+**Rejected:**
+
+- thread in the handler — dies with the tick process
+- fuzzy-matching research as a command — Researching... ideas would become commands, so it matches exactly only
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/worker.py
+
+<!-- whyline-event: ae5c60497a7544c28f12e715dd3051b2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T02:18:03.861Z"} -->
+
+## 2026-11-30 — Pass RSR-11: Telegram research command, status edits, end cards, buttons, idea Research, and failure reply behave as specified
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-11
+
+**Because:** The registry, parse (quick/deep/pack:<name>, default quick, exact-match only), jobs.create plus detached cli.start, 10-second status edits, chat_text plus report.md/pdf with Ask about it / Brainstorm it / Deeper, follow-up via the next message, Brainstorm capturing and setting idea_id, Deeper as standard, Research beside Brainstorm on captured/scored with idea_id, Researched when jobs.for_idea is done, and Research failed: reason with Try again all hold. uv run pytest -q exited 0 with five skips.
+
+**Rejected:**
+
+- fail for live idea-card rewrite — the spec pins Researched on the next keyboard via jobs.for_idea, and tapping Research re-delivers
+- fail for follow-up tap policy — default approval is none and the task does not require a confirm card
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/intent.py, src/whyline/ideas/worker.py, tests/ideas/test_research_telegram.py
+
+<!-- whyline-event: b62b7c489e5a4c48bbdef06ad7746f64 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T02:50:36.371Z"} -->
+
+## 2026-11-30 — Approve RSR-11 Round 3: Telegram research satisfies the command, lifecycle, delivery, idea-card, and failure requirements
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-11
+
+**Because:** The registry and exact command parsing default Telegram to Quick; jobs.create plus detached cli.start launch work; one status row is edited on a ten-second progress cadence; completed reports deliver chat_text, Markdown/PDF documents, and all three callbacks; idea research links idea_id and renders Researched for completed jobs; failure replies include Try again; the tests exercise every requested behavior; git diff --check is clean; and uv run pytest -q exited 0 with five skips and no failures.
+
+**Files:** src/whyline/ideas/bot.py
+
+<!-- whyline-event: e5dd14964c12483e8a1e34f54c1dda59 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T03:18:08.063Z"} -->

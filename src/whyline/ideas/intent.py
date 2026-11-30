@@ -31,6 +31,7 @@ COMMANDS = (
     "plan",
     "stop",
     "drop",
+    "research",
     "help",
 )
 AGENTS = ("claude", "codex", "antigravity", "grok")
@@ -265,7 +266,7 @@ def _command(body: str) -> Intent | None:
     # Run is deliberately strict, but all of its trailing text still reaches
     # the command handler so it can give the deterministic refusal instead of
     # sending an ad-hoc prompt through the assistant.
-    if name in {"run", "ask", "remind", "remember", "forget", "do"}:
+    if name in {"run", "ask", "remind", "remember", "forget", "do", "research"}:
         return command(name, tuple(args))
     # Every other command is one line. A newline means prose or settings.
     if "\n" in body or "\r" in body:
@@ -299,7 +300,40 @@ def _command_name(token: str) -> str | None:
     if word in _COMMAND_SET:
         return word
     match = difflib.get_close_matches(word, COMMANDS, n=1, cutoff=_COMMAND_CUTOFF)
-    return match[0] if match else None
+    # "Researching ..." and "search ..." open ideas, so research is exact only.
+    if not match or match[0] == "research":
+        return None
+    return match[0]
+
+
+@dataclass(frozen=True)
+class ResearchArgs:
+    depth: str
+    packs: tuple[str, ...]
+    question: str
+
+
+def parse_research(args: tuple[str, ...] | list[str]) -> ResearchArgs:
+    """Split ``[quick|deep|pack:<name>] ... <question>``. Quick is the default.
+
+    The leading words stop at the first one that is not an option, so a
+    question may itself contain "quick" or "deep" later on.
+    """
+    depth = "quick"
+    packs: list[str] = []
+    index = 0
+    for word in args:
+        lowered = word.lower()
+        if lowered in {"quick", "deep"}:
+            depth = lowered
+        elif lowered.startswith("pack:") and len(word) > len("pack:"):
+            name = word[len("pack:"):]
+            if name not in packs:
+                packs.append(name)
+        else:
+            break
+        index += 1
+    return ResearchArgs(depth, tuple(packs), " ".join(args[index:]).strip())
 
 
 def _settings(body: str) -> Intent | None:
