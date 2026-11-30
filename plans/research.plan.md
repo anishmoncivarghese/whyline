@@ -134,7 +134,7 @@ Rules every task keeps:
   4. The Auto form gets **Research first** and a depth select. Progress lines say `Research`, not `facts`.
   Tests: the fingerprint with and without a depth, an old checkpoint loading, the phase order, the report reaching the brainstorm, resume skipping a finished phase, and the pause on failure.
 
-- [ ] RSR-11: Research from Telegram
+- [x] RSR-11: Research from Telegram
   Edit `src/whyline/ideas/actions.py`, `src/whyline/ideas/intent.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/worker.py` and their tests only.
   1. `actions.REGISTRY["research"] = Action("research", "research", False, "long", "none", "none", "Research a question")`.
   2. The command `research <question>`, with optional leading words `quick`, `deep` and `pack:<name>` (one per pack). The default depth in Telegram is Quick.
