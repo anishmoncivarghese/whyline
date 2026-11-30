@@ -50835,3 +50835,154 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: e5dd14964c12483e8a1e34f54c1dda59 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-30T03:18:08.063Z"} -->
+
+## 2026-11-30 — Research docs: one page docs/research.md, short pointers in assistant.md and README
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RSR-12
+
+**Because:** keeps marks, limits and Telegram flow in one place; other docs link to it
+
+**Rejected:**
+
+- Spread across console.md — Research isn't a console-only feature
+
+**Files:** docs/research.md
+
+<!-- whyline-event: e332c3f90a744f4da4aa4839ede0b214 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T03:40:06.234Z"} -->
+
+## 2026-11-30 — list
+
+**Task:** RSR-12
+
+<!-- whyline-event: ea9263b74c054980af88883c9f70cb46 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T03:49:35.598Z"} -->
+
+## 2026-11-30 — Pass RSR-12: Research docs cover every required topic and match the product
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-12
+
+**Because:** docs/research.md covers what Research does and does not, the depths table (Quick 1/10/8, Standard 3/30/20, Deep 6/90/40) and hard limits with stopped at the limit, Show me the plan first with Add line/Start 1-10/300, the four marks, Couldn't confirm plus Open questions/Sources/How this was made, Ask follow-ups and This needs new sources. Research it?, Check web search yes/no/not checked and Nothing to research with, Research first on the new-plan form, the research document-set stage copying research.md, Auto Research first with Research stopped: <reason>, Telegram research/quick/deep/pack plus Ask about it/Brainstorm it/Deeper and the idea-card Research/Researched button, ~/.whyline/research/<id>/ with Cancel keeping findings, and unread pages (login, robot check, browser). README has a Research section and a Learn more link; assistant.md adds the research verb. Wording matches the console, CLI and Telegram. git diff --check is clean. uv run pytest -q reached 100% with exit code 0 and five skipped tests.
+
+**Rejected:**
+
+- Fail for Cancel drops the job — plan-review Cancel calls the same cancel path and leaves the job cancelled, which Where jobs are kept already says
+- Fail because the source doesn't say this is not printed next to a claim — not_found findings go under Couldn't confirm, which the page also explains, and the task names that phrase as a mark to cover
+
+**Files:** docs/research.md, README.md, docs/assistant.md
+
+<!-- whyline-event: 8e0bb997d96a44a296ac33ec3ac651bf -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T04:19:42.526Z"} -->
+
+## 2026-11-30 — Reject RSR-12 until the Research page matches emitted reports and stored artifacts
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-12
+
+**Because:** docs/research.md says every claim carries one of four literal marks although unmatched quotes are listed untagged under Couldn't confirm; it promises Telegram report.pdf although delivery is conditional on PDF export; and it says all job files are 0600 although job.json, plan.json, rounds, logs, report.md and followups.md are created with default modes (0644 under umask 022). uv run pytest -q exited 0 at 100% with five skipped and no failures, but has no documentation assertions for these claims.
+
+**Files:** docs/research.md
+
+<!-- whyline-event: 392723f243b9470c903c8bc4f052ee61 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T04:46:24.271Z"} -->
+
+## 2026-11-30 — Pass RSR-12: Research docs cover every required topic and match the product after the three review fixes
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-12
+
+**Because:** docs/research.md covers what Research does and does not, the depths table (Quick 1/10/8, Standard 3/30/20, Deep 6/90/40) and hard limits with stopped at the limit, Show me the plan first with Add line/Start 1-10/300, the four marks with unmatched quotes listed untagged under Couldn't confirm, Open questions/Sources/How this was made, Ask follow-ups and This needs new sources. Research it?, Check web search yes/no/not checked and Nothing to research with, Research first on the new-plan form, the research document-set stage copying research.md, Auto Research first with Research stopped: <reason>, Telegram research/quick/deep/pack plus Ask about it/Brainstorm it/Deeper and report.pdf only when PDF export succeeds, the idea-card Research/Researched button, ~/.whyline/research/<id>/ with default file permissions and Cancel keeping findings, and unread pages (login, robot check, browser). README has a Research section and a Learn more link; assistant.md adds the research verb. The three prior review mismatches are gone: marks no longer claim every claim carries a tag, Telegram PDF is conditional, job files no longer claim 0600. Wording matches the console, CLI and Telegram. git diff --check is clean. uv run pytest -q reached 100% with exit code 0 and five skipped tests.
+
+**Rejected:**
+
+- Fail for Cancel drops the job — plan-review Cancel calls the same cancel path and leaves the job cancelled, which Where jobs are kept already says
+- Fail because the source doesn't say this is not printed next to a claim — not_found findings go under Couldn't confirm, which the page now says are listed untagged, and the task names that phrase as a mark to cover
+- Fail because README still says marking every claim — it is a short summary with a See Research link to the page that qualifies unmatched quotes
+
+**Files:** docs/research.md, README.md, docs/assistant.md
+
+<!-- whyline-event: a67793e7fc374e70affa889b4e4df7b3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T05:35:55.398Z"} -->
+
+## 2026-11-30 — Reject RSR-12 until source/mark and cancellation guarantees match actual reports
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** RSR-12
+
+**Because:** docs/research.md says every report claim points at a source although own-reasoning lines do not, README.md says every claim is marked although Couldn't confirm entries are untagged, and docs/research.md says Cancel always writes a report although plan-review and dead-child cancellation paths can only mark the job cancelled; uv run pytest -q exited 0 at 100% with five skipped
+
+**Rejected:**
+
+- Approve as-is — these are central trust and artifact guarantees in a documentation-only task, not cosmetic wording
+
+**Files:** docs/research.md, README.md
+
+<!-- whyline-event: 09ee34d9b394403497fcb6cea0aa6bfb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T06:02:57.609Z"} -->
+
+## 2026-11-30 — list
+
+**Task:** RSR-12
+
+<!-- whyline-event: 05e4a85762d141dab2952e96c2426f95 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T06:27:41.580Z"} -->
+
+## 2026-11-30 — Fail RSR-12: the source-does-not-say-this mark is still documented as a printed tag but never appears in reports
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-12
+
+**Because:** write_report emits [n] check-mark, [n] not checked, (my own reasoning), and untagged Couldnt confirm lines; that phrase is not in src/. README still says sourced claims are marked with it. docs/research.md lists it in the marks table while saying unmatched quotes are untagged. Last-round cancel, PDF, and permission wording matches the code. uv run pytest -q exited 0 at 100% with five skipped.
+
+**Rejected:**
+
+- Pass because the task names that phrase as a mark to cover — covering it as the meaning of Couldnt confirm satisfies the list; presenting it as a tag on claims does not match emitted reports
+
+**Files:** docs/research.md, README.md
+
+<!-- whyline-event: 1df8a912aa954fd29c4e17a560bf99fd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T06:58:37.356Z"} -->
+
+## 2026-11-30 — Pass RSR-12: research docs match emitted reports and stored artifacts
+
+**Actor:** grok
+**Role:** tester
+**Task:** RSR-12
+
+**Because:** write_report emits [n] check-mark, [n] not checked, (my own reasoning), and untagged Couldnt confirm lines; the source-does-not-say-this phrase is covered as the meaning of Couldnt confirm, not as a printed tag. README, cancel, PDF, and permission wording match the code. Depths, plan-first, follow-up, Check web search, Research first, Telegram, and fetch limits match src/. uv run pytest -q exited 0 at 100% with five skipped.
+
+**Rejected:**
+
+- Fail on Answer-and-Findings own-reasoning wording — Findings never get that mark, but the table still lists the marks that reports print
+- Fail because Research first is Feature-only — the form still shows it under Brainstorm first as documented
+
+**Files:** docs/research.md
+
+<!-- whyline-event: 3af2481b46aa45fa808cc6e62ae95661 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T07:29:30.416Z"} -->
+
+## 2026-11-30 — Approve RSR-12: research docs match emitted reports and the required topics
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RSR-12
+
+**Because:** docs/research.md covers what Research does and does not, the depths table and hard limits, plan first, printed marks [n] check-mark / [n] not checked / (my own reasoning), the source-does-not-say-this phrase as the meaning of untagged Couldn't confirm, follow-ups, Check web search, Research first, document-set research.md, Auto, Telegram research plus the idea-card button, job folders and cancel, and unread pages. README and assistant.md are short pointers. write_report, cancel, Telegram PDF, and file modes match. uv run pytest -q exited 0 at 100% with five skipped. Docs-only; no new tests, exemption applies.
+
+**Rejected:**
+
+- Reject because the source-does-not-say-this phrase is not a printed tag — covering it as Couldn't confirm's meaning matches write_report
+- Reject because Findings never get (my own reasoning) — that mark is printed on Answer lines, which the table lists
+
+**Files:** docs/research.md, README.md, docs/assistant.md
+
+<!-- whyline-event: 5e4711cc573942569984755bf48b3e94 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-11-30T08:00:41.263Z"} -->

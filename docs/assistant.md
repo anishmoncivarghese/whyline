@@ -25,6 +25,7 @@ captured.
 | `forget` | `forget 2` | Forgets memory line 2. |
 | `do` | `do agentdock ASST-17` | Starts that unchecked task of the repo's relay plan, after a tap. Free text after `do` is saved as an idea. |
 | `stop` | `stop 12` | Stops a running job. |
+| `research` | `research deep pack:docs how do queues retry` | Researches a question with checked sources. See [Research](research.md#from-telegram). |
 
 Five more verbs are fixed. They are always on, and `/help` lists them:
 

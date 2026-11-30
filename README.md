@@ -140,6 +140,18 @@ The % counts finished tasks out of all tasks in the plan, not how far the
 current task has got. The rerun count needs whyline-relay with RLY-11; without
 it the line simply leaves that part out.
 
+### 🔎 Research with sources whyline checks
+
+The **Research** mode takes a question, a depth (Quick, Standard or Deep) and
+optionally a knowledge pack, and returns a report. whyline fetches each source
+itself and looks for the quoted words on the page, marking sourced claims ✓ or
+`not checked`; lines with no source say `(my own reasoning)`, and quotes the
+source doesn't say are listed under Couldn't confirm. Show the plan first, ask follow-up questions, tick **Research
+first** in the new-plan form, a document set or Auto, or send `research
+<question>` from Telegram. Its agent turns are read-only; jobs are kept in `~/.whyline/research`.
+It can't read pages behind a login, robot checks or pages that need a browser.
+See [Research](docs/research.md).
+
 ### 🔁 Keep going when a plan runs out
 
 Each role can have an **ordered backup chain**. When one agent reports a usage
@@ -429,6 +441,7 @@ start it, and it commits only work that passed review. Releases stay with you.
   `whyline idea --help`
 - [The console](docs/console.md) ·
   [Idea Inbox setup](docs/idea-inbox.md) ·
+  [Research](docs/research.md) ·
   [Job search](docs/job-search.md) ·
   [Attachments](docs/attachments-capabilities.md) ·
   [Security](docs/security.md) ·
