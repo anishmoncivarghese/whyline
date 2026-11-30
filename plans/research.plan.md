@@ -144,7 +144,7 @@ Rules every task keeps:
   6. A failure replies `Research failed: <reason>` with **Try again**.
   Tests: the command parse with each word, the registry entry, the edited status message's rate, the end message and documents, each button, the idea card's Research button and the job's `idea_id`, and the failure reply.
 
-- [ ] RSR-12: Docs
+- [x] RSR-12: Docs
   Create `docs/research.md`. Edit `docs/assistant.md` and `README.md` only.
   Cover: what Research does and doesn't do, the depths and their limits, plan first, the marks (✓, `not checked`, `the source doesn't say this`, `(my own reasoning)`), Couldn't confirm, follow-up questions, Check web search, Research first in the new-plan form, the document set and Auto, Telegram's `research` and the idea card button, where jobs are kept, and what can't be read (logins, robot checks, pages that need a browser).
   Verify with `uv run pytest -q`.
