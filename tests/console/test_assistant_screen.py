@@ -60,9 +60,11 @@ async def test_every_registry_action_is_listed(assistant_home):
     async with app.run_test(size=(80, 24)) as pilot:
         screen = await _open(app)
         await pilot.pause()
-        assert [box.id.removeprefix("as-enabled-") for box in screen.query(tui.Checkbox)] == list(
-            actions.REGISTRY
-        )
+        assert [
+            box.id.removeprefix("as-enabled-")
+            for box in screen.query(tui.Checkbox)
+            if box.id.startswith("as-enabled-")
+        ] == list(actions.REGISTRY)
         for name in actions.REGISTRY:
             assert screen.query_one(f"#as-action-{name}")
             assert screen.query_one(f"#as-approval-{name}", tui.Select)
@@ -1048,3 +1050,35 @@ async def test_scheduled_rows_and_grant_button_share_background_access(assistant
         button.press()
         await pilot.pause(0.3)
         assert brief._test_background_calls == [{"grant": False}, {"grant": True}]
+
+
+async def test_waiting_section_saves_through_set_enabled(assistant_home, monkeypatch):
+    from whyline.ideas import waiting
+
+    conn = store.connect()
+    telegram_in = __import__("whyline.ideas.telegram_in", fromlist=["x"])
+    telegram_in._save_allowed(conn, [7])
+    waiting.sync(
+        conn,
+        [waiting.Waiting("app", __import__("pathlib").Path("/r"),
+                         waiting.RELEASE_STOPPED, "k", "app v1 stopped", ())],
+        enabled=lambda kind: True,
+    )
+    expected = len(waiting.open_cards(conn))
+    conn.close()
+    calls = []
+    real = waiting.set_enabled
+    monkeypatch.setattr(
+        waiting, "set_enabled", lambda c, k, on: (calls.append((k, on)), real(c, k, on))[1]
+    )
+    app = _Host()
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+        assert screen.query_one("#as-waiting-cards", DataTable).row_count == expected == 1
+        screen.query_one(f"#as-waiting-{waiting.RELAY_STOPPED}", tui.Checkbox).value = False
+        screen._save()
+    assert calls == [(waiting.RELAY_STOPPED, False)]
+    conn = store.connect()
+    assert waiting.settings(conn)[waiting.RELAY_STOPPED] is False
+    conn.close()

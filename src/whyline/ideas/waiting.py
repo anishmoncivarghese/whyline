@@ -179,6 +179,66 @@ def kind_enabled(conn: sqlite3.Connection) -> Callable[[str], bool]:
     return lambda kind: kind not in off
 
 
+KINDS = (RELEASE_STOPPED, RELAY_STOPPED, RELAY_FINISHED)
+
+
+def settings(conn: sqlite3.Connection) -> dict[str, bool]:
+    enabled = kind_enabled(conn)
+    return {kind: enabled(kind) for kind in KINDS}
+
+
+def set_enabled(conn: sqlite3.Connection, kind: str, on: bool) -> None:
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind {kind!r}; use one of {', '.join(KINDS)}")
+    current = settings(conn)
+    current[kind] = bool(on)
+    off = ",".join(name for name in KINDS if not current[name])
+    conn.execute(
+        """
+        INSERT INTO kv (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (_OFF_KEY, off),
+    )
+
+
+def open_cards(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM waiting_cards WHERE state = 'open' ORDER BY id"
+    ).fetchall()
+
+
+def card_text(conn: sqlite3.Connection, row) -> str:
+    """First line of the card as sent, or the key when its outbox row is gone."""
+    found = None
+    if row["message_id"] is not None:
+        found = conn.execute(
+            "SELECT text FROM outbox WHERE id = ?", (row["message_id"],)
+        ).fetchone()
+    text = (found["text"] if found else "") or row["key"]
+    return text.strip().splitlines()[0] if text.strip() else row["key"]
+
+
+def age(row, now: datetime | None = None) -> str:
+    try:
+        made = datetime.strptime(row["created"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        )
+    except ValueError:
+        return "?"
+    seconds = int(((now or datetime.now(timezone.utc)) - made).total_seconds())
+    if seconds < 3600:
+        return f"{max(seconds, 0) // 60}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86400}d"
+
+
+def last_card(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute("SELECT MAX(created) AS at FROM waiting_cards").fetchone()
+    return row["at"] if row else None
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

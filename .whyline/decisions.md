@@ -51313,3 +51313,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ce83387bbc94424daa9716bebf0413e9 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T11:47:15.330Z"} -->
+
+## 2026-12-01 — Waiting settings stay in the existing waiting_cards_off kv list; set_enabled rewrites it
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-6
+
+**Because:** kind_enabled already reads that key, so the Telegram sender picks up changes with no migration
+
+**Rejected:**
+
+- one kv key per kind — would need kind_enabled changed and old saved values migrated
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: b15a48e3888346be97c0ec288a0da3bc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T11:49:15.374Z"} -->
+
+## 2026-12-01 — WAIT-6 passes round-2 testing
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-6
+
+**Because:** Verified waiting.settings/set_enabled/open_cards, CLI waiting/set (including unknown kind refusal), AssistantScreen Waiting on you section and table, and assistant doctor line; targeted tests, edge-case checks, and full uv run pytest -q all exited 0
+
+**Files:** src/whyline/ideas/waiting.py, src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: 60db2f13d5714087ac3bd58e177b204c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T12:17:09.798Z"} -->
+
+## 2026-12-01 — Approve WAIT-6 settings, list and doctor
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** WAIT-6
+
+**Because:** waiting.settings/set_enabled/open_cards persist in waiting_cards_off with all three kinds on by default; CLI waiting and waiting set save through set_enabled and refuse unknown kinds; AssistantScreen Waiting on you checkboxes and open-cards table save through set_enabled and match open_cards; doctor prints Waiting on you: on for kinds; last card time or never; uv run pytest -q exited 0
+
+**Files:** src/whyline/ideas/waiting.py, src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: 98f5feb8645f4431915919c2dbc8af71 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T12:47:46.550Z"} -->

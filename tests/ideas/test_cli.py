@@ -1626,3 +1626,53 @@ def test_brief_access_scheduled_reports_a_failed_probe(ideas_home, capsys, monke
     monkeypatch.setattr(brief, "background_access", fail)
     code, _, err = invoke(["idea", "brief", "access", "--scheduled"], capsys)
     assert code != 0 and "launchctl submit failed" in err
+
+
+def test_waiting_lists_cards_and_saves_settings_through_set_enabled(
+    ideas_home, capsys, monkeypatch
+):
+    from whyline.ideas import waiting
+
+    conn = store.connect()
+    telegram_in._save_allowed(conn, [7])
+    waiting.sync(
+        conn,
+        [waiting.Waiting("app", Path("/r"), waiting.RELEASE_STOPPED, "k", "app v1 stopped", ())],
+        enabled=lambda kind: True,
+    )
+    conn.close()
+
+    code, out, _ = invoke(["idea", "waiting"], capsys)
+    assert code == 0
+    assert "app  release_stopped  app v1 stopped" in out
+    assert "relay_finished  on" in out
+
+    calls = []
+    real = waiting.set_enabled
+    monkeypatch.setattr(
+        waiting, "set_enabled", lambda c, k, on: (calls.append((k, on)), real(c, k, on))[1]
+    )
+    code, _, _ = invoke(["idea", "waiting", "set", "relay_finished", "off"], capsys)
+    assert code == 0 and calls == [("relay_finished", False)]
+    _, out, _ = invoke(["idea", "waiting"], capsys)
+    assert "relay_finished  off" in out
+
+
+def test_waiting_set_refuses_an_unknown_kind(ideas_home, capsys):
+    store.connect().close()
+    code, _, err = invoke(["idea", "waiting", "set", "bogus", "on"], capsys)
+    assert code == 2
+    assert "unknown kind" in err
+
+
+def test_doctor_has_a_waiting_line(ideas_home, capsys):
+    from whyline.ideas import waiting
+
+    conn = store.connect()
+    waiting.set_enabled(conn, waiting.RELAY_FINISHED, False)
+    conn.close()
+    _, out, err = invoke(["idea", "doctor"], capsys)
+    assert (
+        "Waiting on you: on for release_stopped, relay_stopped; last card never"
+        in out + err
+    )

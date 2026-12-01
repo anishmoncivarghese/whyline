@@ -19,7 +19,7 @@ from textual.widgets import (
     Static,
 )
 
-from whyline.ideas import actions, brief, memory, reminders, requests, store, telegram_in
+from whyline.ideas import actions, brief, memory, reminders, requests, store, telegram_in, waiting
 
 NO_ALLOWED_CHAT = "No allowed Telegram chat to deliver reminders."
 
@@ -130,6 +130,12 @@ class AssistantScreen(ModalScreen):
             self._history = requests.history(conn, limit=50)
             self._reminders = reminders.pending(conn)
             self._memory = memory.show()
+            self._waiting = waiting.settings(conn)
+            self._waiting_cards = [
+                (row["repo"], row["kind"], waiting.card_text(conn, row),
+                 waiting.age(row))
+                for row in waiting.open_cards(conn)
+            ]
             self._brief_calendars = brief.selected(conn)
             self._brief_mailboxes = brief.mailboxes_selected(conn)
             self._brief_chats = telegram_in.allowed_chats(conn)
@@ -300,11 +306,25 @@ class AssistantScreen(ModalScreen):
                 key=str(request.id),
             )
 
+        waiting_table = DataTable(id="as-waiting-cards", cursor_type="row")
+        waiting_table.add_column("Repo", key="repo")
+        waiting_table.add_column("Kind", key="kind")
+        waiting_table.add_column("Text", key="text")
+        waiting_table.add_column("Age", key="age")
+        for repo, kind, text, age in self._waiting_cards:
+            waiting_table.add_row(_cell(repo), _cell(kind), _cell(text), _cell(age))
+
         yield Vertical(
             Label("Assistant", id="as-title"),
             VerticalScroll(
                 Label("Actions", classes="as-section", id="as-actions-title"),
                 *action_rows,
+                Label("Waiting on you", classes="as-section", id="as-waiting-title"),
+                *[
+                    Checkbox(kind, value=self._waiting[kind], id=f"as-waiting-{kind}")
+                    for kind in waiting.KINDS
+                ],
+                waiting_table,
                 Label("Reminders", classes="as-section", id="as-reminders-title"),
                 Vertical(*reminder_rows, id="as-reminders"),
                 Horizontal(
@@ -922,6 +942,11 @@ class AssistantScreen(ModalScreen):
 
         conn = store.connect()
         try:
+            for kind in waiting.KINDS:
+                on = bool(self.query_one(f"#as-waiting-{kind}", Checkbox).value)
+                if on != self._waiting[kind]:
+                    waiting.set_enabled(conn, kind, on)
+                    self._waiting[kind] = on
             for name, current in changed:
                 actions.set_policy(
                     conn,

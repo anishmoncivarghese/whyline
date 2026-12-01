@@ -481,3 +481,25 @@ def test_resume_relay_calls_watch_without_an_idea(conn, tmp_path, monkeypatch):
                         lambda root, idea_id, c, **kw: calls.append((root, idea_id, c)))
     waiting._resume_relay(conn, tmp_path)
     assert calls == [(tmp_path, None, conn)]
+
+
+def test_settings_default_on_and_set_enabled_round_trips(conn):
+    assert waiting.settings(conn) == {kind: True for kind in waiting.KINDS}
+    waiting.set_enabled(conn, waiting.RELAY_FINISHED, False)
+    assert waiting.settings(conn)[waiting.RELAY_FINISHED] is False
+    assert waiting.kind_enabled(conn)(waiting.RELAY_FINISHED) is False
+    waiting.set_enabled(conn, waiting.RELAY_FINISHED, True)
+    assert all(waiting.settings(conn).values())
+
+
+def test_set_enabled_refuses_an_unknown_kind(conn):
+    with pytest.raises(ValueError):
+        waiting.set_enabled(conn, "bogus", False)
+    assert all(waiting.settings(conn).values())
+
+
+def test_open_cards_lists_only_open(conn):
+    allow(conn, 7)
+    waiting.sync(conn, [item(key="a"), item(key="b")], enabled=lambda kind: True)
+    waiting.sync(conn, [item(key="a")], enabled=lambda kind: True)
+    assert [row["key"] for row in waiting.open_cards(conn)] == ["a"]

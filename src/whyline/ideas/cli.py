@@ -167,6 +167,12 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     handle_e.add_argument("--file", action="append", default=[], help="Path to email file")
     email_sub.add_parser("mail-script", help="Install Mail.app rule script for email intake")
 
+    wait_p = sub.add_parser("waiting", help="Waiting-on-you cards and their settings")
+    wait_sub = wait_p.add_subparsers(dest="idea_waiting_command")
+    set_w = wait_sub.add_parser("set", help="Turn one kind of card on or off")
+    set_w.add_argument("kind")
+    set_w.add_argument("state", choices=("on", "off"))
+
     actions = sub.add_parser(
         "actions",
         help="Assistant actions and their approval policy",
@@ -1452,6 +1458,23 @@ def _worktrees_check(now: datetime | None) -> _Check:
     return _Check("worktrees", True, f"{len(items)} worktree(s)")
 
 
+def _waiting_check(conn) -> _Check:
+    from whyline.ideas import waiting
+
+    if conn is None:
+        return _Check("waiting", True, "Waiting on you: no ledger yet", level="warn")
+    try:
+        on = [kind for kind, value in waiting.settings(conn).items() if value]
+        last = waiting.last_card(conn)
+    except sqlite3.Error:
+        return _Check("waiting", True, "Waiting on you: not readable", level="warn")
+    kinds = ", ".join(on) if on else "nothing"
+    return _Check(
+        "waiting", True,
+        f"Waiting on you: on for {kinds}; last card {last.replace('T', ' ') if last else 'never'}",
+    )
+
+
 def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
     """The assistant checks. ``whyline idea doctor`` and the console share this.
 
@@ -1469,6 +1492,7 @@ def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
         _overdue_reminders_check(conn, now),
         _memory_check(),
         _worktrees_check(now),
+        _waiting_check(conn),
         *brief.check(),
     ]
 
@@ -1738,6 +1762,36 @@ def _brief_setup(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_waiting(args: argparse.Namespace) -> int:
+    from whyline.ideas import waiting
+
+    conn = _connect()
+    if conn is None:
+        return EXIT_ERROR
+    try:
+        if getattr(args, "idea_waiting_command", None) == "set":
+            try:
+                waiting.set_enabled(conn, args.kind, args.state == "on")
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return EXIT_USAGE
+            print(f"{args.kind} {args.state}")
+            return EXIT_OK
+        cards = waiting.open_cards(conn)
+        if not cards:
+            print("No open cards.")
+        for row in cards:
+            print(
+                f"{row['repo']}  {row['kind']}  {waiting.card_text(conn, row)}"
+                f"  {waiting.age(row)}"
+            )
+        for kind, on in waiting.settings(conn).items():
+            print(f"{kind}  {'on' if on else 'off'}")
+        return EXIT_OK
+    finally:
+        conn.close()
+
+
 def cmd_actions(args: argparse.Namespace) -> int:
     from whyline.ideas import actions
 
@@ -1835,6 +1889,7 @@ _COMMANDS = {
     "worktrees": cmd_worktrees,
     "email": cmd_email,
     "actions": cmd_actions,
+    "waiting": cmd_waiting,
     "memory": cmd_memory,
     "brief": cmd_brief,
 }
