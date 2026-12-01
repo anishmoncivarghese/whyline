@@ -266,7 +266,7 @@ Rules every task keeps:
   5. The assistant doctor adds the line `Waiting on you: on for <kinds>; last card <time or never>`.
   Tests: CLI and console both save through `set_enabled`, the list matches `open_cards`, the doctor line, and an unknown kind refused.
 
-- [ ] WAIT-7: Docs
+- [x] WAIT-7: Docs
   Edit `docs/assistant.md`, `docs/release.md` and `README.md` only.
   Cover:
   - the three cards and their buttons
