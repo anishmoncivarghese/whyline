@@ -28,6 +28,15 @@ VERBS = ("check", "run", "status", "resume", "why", "rerun", "ask", "setup", "se
          "notes", "resolve")
 
 
+CONFIRM_VIA = ("terminal", "telegram")
+
+
+def _add_confirm_via(parser: argparse.ArgumentParser) -> None:
+    """Where a question is asked. Telegram is accepted and acts like terminal for now."""
+    parser.add_argument("--confirm-via", choices=CONFIRM_VIA, default="terminal",
+                        help=argparse.SUPPRESS)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="whyline release", description="Release this project")
     sub = parser.add_subparsers(dest="release_command", required=True)
@@ -51,9 +60,11 @@ def build_parser() -> argparse.ArgumentParser:
     github.add_argument("--public", action="store_true", help="make the new repository public")
     resume = sub.add_parser("resume", help="Continue a stopped release")
     resume.add_argument("--yes", action="store_true", help="do not ask")
+    _add_confirm_via(resume)
     sub.add_parser("why", help="Why the stopped release failed")
     rerun = sub.add_parser("rerun", help="Rerun the failed CI jobs and continue the release")
     rerun.add_argument("--yes", action="store_true", help="do not ask")
+    _add_confirm_via(rerun)
     settings = sub.add_parser("settings", help="Show or change Release settings")
     settings.add_argument("--on-no-runner", choices=release_config.NO_RUNNER_CHOICES,
                           help="what to do when GitHub had no runner for a job")

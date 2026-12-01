@@ -51223,3 +51223,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: aa155cc8100348408f794dbbdadc6d89 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T09:39:47.557Z"} -->
+
+## 2026-12-01 — A waiting-card Resume/Rerun tap is the tap approval: _audited moves waiting_tap to queued itself
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-4
+
+**Because:** the card button already consumed a bound one-time code, so a second confirm tap would be redundant; the requests row still records approval=tap and confirmed_at
+
+**Rejected:**
+
+- requests.confirm with a request-scope code — needs a second card per action
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 1c7495a7e24a4944a638ef7ae765b011 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T09:44:33.413Z"} -->
+
+## 2026-12-01 — Pass WAIT-4 Resume and Rerun taps after spec verification and full pytest
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-4
+
+**Because:** release_resume, release_rerun, and relay_resume are registered as card-only writes=True tap actions; live release/relay checks refuse taps with 'Already running (started in the console).' without spawning or auditing; release Resume/Rerun spawn detached whyline release commands with --confirm-via telegram (and --yes after tests-failed confirmation); tests-failed Rerun prompts with Rerun anyway / Cancel; relay Resume calls watch.resume_relay and replies 'Resuming the <repo> relay.'; --confirm-via is added hidden from help on resume and rerun; full uv run pytest -q and targeted WAIT-4 tests exited 0
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 6a5e45e76d1b494aa12adac15ca0ae78 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T10:12:18.338Z"} -->
+
+## 2026-12-01 — Approve WAIT-4 Resume and Rerun taps
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** WAIT-4
+
+**Because:** release_resume, release_rerun, and relay_resume are card-only writes=True tap actions; live release pid and whyline_relay.running.live refuse with Already running (started in the console). and spawn or audit nothing; release taps spawn detached whyline release resume/rerun --confirm-via telegram (plus --yes after tests-failed confirmation); tests-failed Rerun asks Rerun anyway / Cancel; relay Resume calls watch.resume_relay and replies Resuming the <repo> relay.; --confirm-via is hidden on resume and rerun and telegram is accepted like terminal; required tests cover refusal, argv, second question, audit rows, and parsing; uv run pytest -q exited 0
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: cc97da0e0b70453cb35ad06ff0845966 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T10:43:53.168Z"} -->

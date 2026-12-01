@@ -36,6 +36,9 @@ EXPECTED = (
     ("release_ask", False, "turn", "none", "none"),
     ("relay_why", False, "instant", "none", "none"),
     ("relay_ask", False, "turn", "none", "none"),
+    ("release_resume", True, "instant", "tap", "tap"),
+    ("release_rerun", True, "instant", "tap", "tap"),
+    ("relay_resume", True, "instant", "tap", "tap"),
 )
 
 

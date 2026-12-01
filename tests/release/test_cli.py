@@ -478,3 +478,19 @@ def test_notes_check_exit_codes_and_prints_problems(root, capsys):
     clean.write_text("# v1.2.3\n\n- I fixed a bug\n")
     assert release_cli.main(["notes", "--check", str(clean)]) == 1
     assert "line 3: first person" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("verb", ["resume", "rerun"])
+def test_confirm_via_parses_and_defaults_to_terminal(verb):
+    parser = release_cli.build_parser()
+    assert parser.parse_args([verb]).confirm_via == "terminal"
+    assert parser.parse_args([verb, "--confirm-via", "telegram"]).confirm_via == "telegram"
+    with pytest.raises(SystemExit):
+        parser.parse_args([verb, "--confirm-via", "email"])
+
+
+@pytest.mark.parametrize("verb", ["resume", "rerun"])
+def test_confirm_via_is_hidden_from_help(verb, capsys):
+    with pytest.raises(SystemExit):
+        release_cli.build_parser().parse_args([verb, "--help"])
+    assert "confirm-via" not in capsys.readouterr().out

@@ -254,7 +254,11 @@ def handle(
     from whyline.ideas import waiting
 
     if waiting.is_tap(callback):
-        _say(conn, inbound, waiting.handle_tap(conn, callback, int(chat_id)))
+        reply = waiting.handle_tap(conn, callback, int(chat_id))
+        if isinstance(reply, tuple):
+            _say(conn, inbound, reply[0], reply[1])
+        else:
+            _say(conn, inbound, reply)
         _mark_handled(conn, inbound)
         return
     if not callback and not question and text.strip().lower().lstrip("/") == "why":

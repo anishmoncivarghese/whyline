@@ -350,7 +350,11 @@ def _audited(conn: sqlite3.Connection, chat_id: int, action: str, args: dict,
         conn, channel="telegram", actor=str(chat_id), chat_id=chat_id,
         action=action, args=args, proposed_by="keyword",
     )
-    if created.state != "queued":
+    if created.state == "waiting_tap":  # the card tap was the approval
+        with store._txn(conn):
+            requests._move(conn, requests._require(conn, created.id), "queued",
+                           confirmed_at=store._now())
+    elif created.state != "queued":
         return created.error or "That is turned off in the console."
     with store._txn(conn):
         requests._move(conn, requests._require(conn, created.id), "running",
@@ -364,15 +368,76 @@ def _audited(conn: sqlite3.Connection, chat_id: int, action: str, args: dict,
     return text
 
 
-def handle_tap(conn: sqlite3.Connection, data: str, chat_id: int) -> str:
-    """The reply to a ``wt:<action>:<row>:<code>`` tap. Only Why and Ask run here."""
+ALREADY_RUNNING = "Already running (started in the console)."
+RERUN_QUESTION = "Tests failed. Rerunning won't fix a real failure. Rerun anyway?"
+_TAP_NAMES = ("why", "ask", "resume", "rerun", "rerun_yes", "cancel")
+
+
+def _release_running(root: Path) -> bool:
+    saved = release_state.load(root)
+    return saved is not None and saved.running and _pid_alive(saved.pid)
+
+
+def spawn_release(root: Path, argv: list[str]) -> int:
+    """Start ``whyline release <argv>`` detached in ``root``, like a relay launch."""
+    import os
+    import subprocess
+    import sys
+
+    options: dict = {
+        "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL, "cwd": str(root),
+    }
+    if os.name == "nt":
+        options["creationflags"] = (
+            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    else:
+        options["start_new_session"] = True
+    return subprocess.Popen([sys.executable, "-m", "whyline", "release", *argv],
+                            **options).pid
+
+
+def _resume_relay(conn: sqlite3.Connection, root: Path) -> None:
+    from whyline.ideas import watch
+
+    watch.resume_relay(root, None, conn)
+
+
+def _release_verb(root: Path, verb: str, yes: bool) -> str:
+    saved = release_state.load(root)
+    argv = [verb, "--confirm-via", "telegram"] + (["--yes"] if yes else [])
+    spawn_release(root, argv)
+    return f"Resuming v{saved.version}." if saved is not None else "Resuming the release."
+
+
+def _rerun_question(conn: sqlite3.Connection, row, chat_id: int):
+    from whyline.ideas import confirm
+
+    cells = []
+    for name, text in (("rerun_yes", "Rerun anyway"), ("cancel", "Cancel")):
+        code = confirm.issue(
+            conn, scope="waiting", subject=f"waiting:{row['id']}:{row['nonce']}:{name}",
+            actor=str(chat_id),
+        )
+        cells.append({"text": text, "callback_data": f"wt:{name}:{row['id']}:{code}"})
+    return RERUN_QUESTION, [cells]
+
+
+def _tests_failed(root: Path) -> bool:
+    saved = release_state.load(root)
+    failure = ci_failure.Failure.from_dict(saved.failure) if saved is not None else None
+    return failure is not None and failure.cause == ci_failure.TESTS
+
+
+def handle_tap(conn: sqlite3.Connection, data: str, chat_id: int):
+    """The reply to a ``wt:<action>:<row>:<code>`` tap: text, or ``(text, buttons)``."""
     from whyline.ideas import bot, confirm, setup
 
     parts = data.split(":")
     if len(parts) != 4 or not parts[2].isdigit():
         return OUT_OF_DATE
     _, name, row_s, code = parts
-    if name not in ("why", "ask"):
+    if name not in _TAP_NAMES:
         return "Not available yet."
     row = conn.execute(
         "SELECT * FROM waiting_cards WHERE id = ?", (int(row_s),)
@@ -391,6 +456,27 @@ def handle_tap(conn: sqlite3.Connection, data: str, chat_id: int) -> str:
     is_release = row["kind"] == RELEASE_STOPPED
     action = f"{'release' if is_release else 'relay'}_{name}"
     args = {"repo": row["repo"]}
+    if name == "cancel":
+        return "Cancelled."
+    if name in ("resume", "rerun", "rerun_yes"):
+        if name != "resume" and not is_release:
+            return OUT_OF_DATE
+        if name == "rerun_yes":
+            action = "release_rerun"
+        busy = _release_running(root) if is_release else _relay_live(root) is not None
+        if busy:
+            return ALREADY_RUNNING
+        if name == "rerun" and _tests_failed(root):
+            return _rerun_question(conn, row, chat_id)
+        if not is_release:
+            def resume_work() -> str:
+                _resume_relay(conn, root)
+                return f"Resuming the {row['repo']} relay."
+
+            return _audited(conn, chat_id, action, args, resume_work)
+        verb = "resume" if name == "resume" else "rerun"
+        return _audited(conn, chat_id, action, args,
+                        lambda: _release_verb(root, verb, name == "rerun_yes"))
     if name == "why":
         work = (lambda: release_why(root)) if is_release else (lambda: relay_why(root))
         # The relay's header lines come before its 20 log lines; keep them all.

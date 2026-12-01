@@ -366,3 +366,118 @@ def test_typed_why_without_card_gets_help(conn, monkeypatch):
     assert say(conn, "why") == waiting.WHY_HELP
     assert conn.execute("SELECT COUNT(*) FROM ideas").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
+
+
+# --- Resume and Rerun taps -----------------------------------------------------
+
+def seed_buttons(conn, kind, tmp_path, buttons):
+    from whyline.ideas import setup
+
+    conn.execute(
+        "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (setup.REPOS_KEY, json.dumps({"app": str(tmp_path)})),
+    )
+    allow(conn, CHAT)
+    waiting.sync(conn, [item(kind, buttons=buttons)], enabled=ON)
+    cells = json.loads(outbox(conn)[0]["buttons_json"])[0]
+    return {c["text"]: c["callback_data"] for c in cells}
+
+
+def stopped_release(tests=False, running=False):
+    failure = {"cause": "tests", "run_id": "9"} if tests else {}
+    return release(failed_id="push", reason="x", failure=failure, running=running, pid=42)
+
+
+@pytest.fixture
+def spawned(monkeypatch):
+    calls = []
+    monkeypatch.setattr(waiting, "spawn_release", lambda root, argv: calls.append((root, argv)) or 1)
+    return calls
+
+
+def test_resume_and_rerun_are_tap_write_actions():
+    from whyline.ideas import actions
+
+    for name in ("release_resume", "release_rerun", "relay_resume"):
+        spec = actions.REGISTRY[name]
+        assert (spec.writes, spec.default_approval, spec.min_approval) == (True, "tap", "tap")
+        assert name in actions.CARD_ONLY
+
+
+def test_release_resume_spawns_detached_resume_and_audits(conn, tmp_path, monkeypatch, spawned):
+    monkeypatch.setattr(waiting.release_state, "load", lambda root: stopped_release())
+    taps = seed_buttons(conn, waiting.RELEASE_STOPPED, tmp_path, ("resume",))
+    assert press(conn, taps["Resume"]) == "Resuming v1.2.3."
+    assert spawned == [(tmp_path, ["resume", "--confirm-via", "telegram"])]
+    rows = requests_for(conn, "release_resume")
+    assert len(rows) == 1 and rows[0]["state"] == "done" and rows[0]["approval"] == "tap"
+    assert rows[0]["confirmed_at"]
+
+
+def test_release_rerun_spawns_rerun(conn, tmp_path, monkeypatch, spawned):
+    monkeypatch.setattr(waiting.release_state, "load", lambda root: stopped_release())
+    taps = seed_buttons(conn, waiting.RELEASE_STOPPED, tmp_path, ("rerun",))
+    assert press(conn, taps["Rerun"]) == "Resuming v1.2.3."
+    assert spawned == [(tmp_path, ["rerun", "--confirm-via", "telegram"])]
+    assert requests_for(conn, "release_rerun")[0]["state"] == "done"
+
+
+def test_rerun_after_tests_failed_asks_first(conn, tmp_path, monkeypatch, spawned):
+    monkeypatch.setattr(waiting.release_state, "load", lambda root: stopped_release(tests=True))
+    taps = seed_buttons(conn, waiting.RELEASE_STOPPED, tmp_path, ("rerun",))
+    assert press(conn, taps["Rerun"]) == waiting.RERUN_QUESTION
+    assert spawned == [] and requests_for(conn, "release_rerun") == []
+    cells = json.loads(outbox(conn)[-1]["buttons_json"])[0]
+    answers = {c["text"]: c["callback_data"] for c in cells}
+    assert list(answers) == ["Rerun anyway", "Cancel"]
+    assert press(conn, answers["Rerun anyway"]) == "Resuming v1.2.3."
+    assert spawned == [(tmp_path, ["rerun", "--confirm-via", "telegram", "--yes"])]
+    assert len(requests_for(conn, "release_rerun")) == 1
+
+
+def test_rerun_cancel_does_nothing(conn, tmp_path, monkeypatch, spawned):
+    monkeypatch.setattr(waiting.release_state, "load", lambda root: stopped_release(tests=True))
+    taps = seed_buttons(conn, waiting.RELEASE_STOPPED, tmp_path, ("rerun",))
+    press(conn, taps["Rerun"])
+    cells = json.loads(outbox(conn)[-1]["buttons_json"])[0]
+    cancel = {c["text"]: c["callback_data"] for c in cells}["Cancel"]
+    assert press(conn, cancel) == "Cancelled."
+    assert spawned == [] and requests_for(conn, "release_rerun") == []
+
+
+def test_tap_refused_while_running_release(conn, tmp_path, monkeypatch, spawned):
+    monkeypatch.setattr(waiting.release_state, "load", lambda root: stopped_release(running=True))
+    monkeypatch.setattr(waiting, "_pid_alive", lambda pid: True)
+    taps = seed_buttons(conn, waiting.RELEASE_STOPPED, tmp_path, ("resume", "rerun"))
+    assert press(conn, taps["Resume"]) == "Already running (started in the console)."
+    assert press(conn, taps["Rerun"]) == "Already running (started in the console)."
+    assert spawned == []
+    assert requests_for(conn, "release_resume") == [] and requests_for(conn, "release_rerun") == []
+
+
+def test_tap_refused_while_running_relay(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(waiting, "_relay_live", lambda root: object())
+    monkeypatch.setattr(waiting, "_resume_relay", lambda c, root: pytest.fail("ran"))
+    taps = seed_buttons(conn, waiting.RELAY_STOPPED, tmp_path, ("resume",))
+    assert press(conn, taps["Resume"]) == "Already running (started in the console)."
+    assert requests_for(conn, "relay_resume") == []
+
+
+def test_relay_resume_uses_resume_relay_and_audits(conn, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(waiting, "_relay_live", lambda root: None)
+    monkeypatch.setattr(waiting, "_resume_relay", lambda c, root: seen.append(root))
+    taps = seed_buttons(conn, waiting.RELAY_STOPPED, tmp_path, ("resume",))
+    assert press(conn, taps["Resume"]) == "Resuming the app relay."
+    assert seen == [tmp_path]
+    assert requests_for(conn, "relay_resume")[0]["state"] == "done"
+
+
+def test_resume_relay_calls_watch_without_an_idea(conn, tmp_path, monkeypatch):
+    from whyline.ideas import watch
+
+    calls = []
+    monkeypatch.setattr(watch, "resume_relay",
+                        lambda root, idea_id, c, **kw: calls.append((root, idea_id, c)))
+    waiting._resume_relay(conn, tmp_path)
+    assert calls == [(tmp_path, None, conn)]
