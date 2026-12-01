@@ -199,6 +199,11 @@ def configured_plan(root: Path) -> Path | None:
         return None
 
 
+def start_args(root: Path, plan: Path) -> list[str]:
+    """The relay arguments Start uses: the plan is already selected in config."""
+    return ["start"]
+
+
 def select_plan(root: Path, path: Path) -> None:
     from whyline_relay import setup
 

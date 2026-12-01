@@ -6996,7 +6996,8 @@ class WhylineConsoleApp(App):
             return
         if choice == "start":
             self._run_flow = False
-            self._launch_relay(["start"])
+            root = self.session.root
+            self._launch_relay(relay_ops.start_args(root, relay_ops.configured_plan(root) or root))
         elif choice == "resume" or (isinstance(choice, tuple) and choice and choice[0] == "resume"):
             self._run_flow = False
             cleared_lines = choice[1] if isinstance(choice, tuple) and len(choice) > 1 else []

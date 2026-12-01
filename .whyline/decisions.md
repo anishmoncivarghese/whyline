@@ -51519,3 +51519,63 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 00ca5ebb900b414487023e0c540b2355 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T16:19:59.048Z"} -->
+
+## 2026-12-01 — start_args returns ["start"]; plan is already selected in config
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-3
+
+**Because:** console Start launches plain start after select_plan; tui had no other inline args
+
+**Rejected:**
+
+- adding --plan — console does not pass it today
+
+**Files:** src/whyline/console/relay_ops.py
+
+<!-- whyline-event: ca77cb08108a498e9e41148a45e7574d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T16:23:57.026Z"} -->
+
+## 2026-12-01 — Fail QUE-3: stages.bring_in uses HEAD branch instead of cfg.branch in merge message and missing-plan hold
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-3
+
+**Because:** stages.bring_in reads git rev-parse --abbrev-ref HEAD and formats 'merge: bring <branch> in before <plan name>' and '<plan> is missing after bringing in <branch>' with the current branch (e.g. feature) instead of cfg.branch (e.g. main, the branch being merged in). All existing and new tests passed (uv run pytest -q exit 0), because tests/queue/test_stages.py asserted 'feature' instead of 'main'.
+
+**Files:** src/whyline/queue/stages.py, tests/queue/test_stages.py
+
+<!-- whyline-event: c78d1a3c0687463eaf3a90b157eae232 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T16:51:16.685Z"} -->
+
+## 2026-12-01 — Pass QUE-3: bring-in and relay stages meet all requirements and full test suite passes
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-3
+
+**Because:** Verified source.merge_main, bring_in_main delegation, relay_ops.start_args and tui.py usage, Outcome, stages.bring_in (including cfg.branch fix for merge message and missing-plan hold), stages.start_relay, and stages.relay_outcome. All 11 tests in tests/queue/test_stages.py, all 22 untouched tests in tests/release/test_source.py, and the full test suite (uv run pytest -q) passed with exit code 0.
+
+**Files:** src/whyline/queue/stages.py, src/whyline/release/source.py, src/whyline/console/relay_ops.py, src/whyline/console/tui.py, tests/queue/test_stages.py
+
+<!-- whyline-event: 089718e38c67429b880c032a18dadd40 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T17:19:07.942Z"} -->
+
+## 2026-12-01 — Approve QUE-3: bring-in and relay stages match the spec and the full suite passes
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-3
+
+**Because:** merge_main holds fetch, behind count, and merge --no-ff with abort-on-conflict; bring_in_main still emits the same messages; start_args returns the console Start argv and tui calls it; bring_in uses cfg.branch, the same dirty test as bring_in_main, source conflict holds, missing/unparsable plan holds, and nothing-left; start_relay runs select_plan and checks, records HEAD, and launches start_args; relay_outcome covers live/done/paused. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- requesting changes for tui passing configured_plan or root — start_args ignores the plan and still launches [start]
+
+**Files:** src/whyline/queue/stages.py, src/whyline/release/source.py, src/whyline/console/relay_ops.py, src/whyline/console/tui.py, tests/queue/test_stages.py
+
+<!-- whyline-event: f9bea29e7c4144fabf6db54dacdbe2c5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T21:16:20.540Z"} -->

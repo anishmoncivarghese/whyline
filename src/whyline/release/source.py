@@ -83,6 +83,29 @@ def confirmation(src: Source, root: Path) -> str:
     return text
 
 
+def merge_main(root: Path, cfg: ReleaseConfig, message: str, *, run: Run, fetch: Fetch) -> int:
+    """Fetch, then merge origin/<main> into HEAD with `--no-ff`; returns the commits merged.
+
+    A conflict aborts the merge and raises StepError naming the files.
+    """
+    from whyline.release.github import StepError
+
+    root = Path(root)
+    src = source(root, cfg, run=run, fetch=fetch)
+    if src.behind <= 0:
+        return 0
+    res = _git(run, root, "merge", "--no-ff", f"origin/{cfg.branch}", "-m", message)
+    if getattr(res, "returncode", 1) != 0:
+        files = _git(run, root, "diff", "--name-only", "--diff-filter=U")
+        names = (getattr(files, "stdout", "") or "").split()
+        _git(run, root, "merge", "--abort")
+        raise StepError(
+            f"Merge {cfg.branch} into {src.branch} yourself (or ask an agent), "
+            f"then resume the release. Conflicts: {', '.join(names)}",
+            kind="merge-conflict", data={"files": names})
+    return src.behind
+
+
 def bring_in_main(
     root: Path,
     cfg: ReleaseConfig,
@@ -109,20 +132,12 @@ def bring_in_main(
     if dirty:
         raise StepError("Commit or stash these first: " + ", ".join(dirty),
                         kind="dirty", data={"files": dirty})
-    src = source(root, cfg, run=run, fetch=fetch)
     parts: list[str] = []
-    if src.behind > 0:
-        res = _git(run, root, "merge", "--no-ff", f"origin/{cfg.branch}", "-m",
-                   f"merge: bring {cfg.branch} into {src.branch} for v{version}")
-        if getattr(res, "returncode", 1) != 0:
-            files = _git(run, root, "diff", "--name-only", "--diff-filter=U")
-            names = (getattr(files, "stdout", "") or "").split()
-            _git(run, root, "merge", "--abort")
-            raise StepError(
-                f"Merge {cfg.branch} into {src.branch} yourself (or ask an agent), "
-                f"then resume the release. Conflicts: {', '.join(names)}",
-                kind="merge-conflict", data={"files": names})
-        parts.append(f"merged {src.behind} commits from {cfg.branch}")
+    merged = merge_main(root, cfg, f"merge: bring {cfg.branch} into "
+                        f"{_out(root, run, 'rev-parse', '--abbrev-ref', 'HEAD')} for v{version}",
+                        run=run, fetch=fetch)
+    if merged:
+        parts.append(f"merged {merged} commits from {cfg.branch}")
     moved: list[str] = []
     done_dir = root / relay_ops.PLANS_DIR / "done"
     for plan in _finished_plans(root):
