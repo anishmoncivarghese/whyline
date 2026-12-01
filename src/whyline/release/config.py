@@ -69,6 +69,7 @@ class ReleaseConfig:
     notes_reviewer: str = ""
     version_files: tuple[str, ...] = ()
     after: tuple[str, ...] = ()
+    install_check: str = ""
     targets: Targets = field(default_factory=Targets)
     security: SecuritySettings = field(default_factory=SecuritySettings)
 
@@ -163,6 +164,8 @@ def parse(data: dict) -> ReleaseConfig:
         ),
         version_files=_strs(release, "version_files", base.version_files, "release.version_files"),
         after=_strs(release, "after", base.after, "release.after"),
+        install_check=_str(release, "install_check", base.install_check,
+                           "release.install_check"),
         targets=Targets(
             **flags,
             docker_options=DockerTarget(
@@ -238,6 +241,7 @@ def render(cfg: ReleaseConfig) -> str:
         f"notes_reviewer = {_quote(cfg.notes_reviewer)}",
         f"version_files = {_list(cfg.version_files)}",
         f"after = {_list(cfg.after)}",
+        f"install_check = {_quote(cfg.install_check)}",
         "",
         "[targets]",
         f"github = {_flag(t.github)}",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from whyline.release import ci_failure
@@ -265,6 +265,25 @@ def _plan(root: Path, cfg, version: str, args):
                               on_progress=lambda text: print(f"  {text}"))
 
 
+@dataclass(frozen=True)
+class AutoResult(engine.Result):
+    version: str = ""
+
+
+def run_auto(root: Path, cfg, *, bump: str, say, on_progress=None,
+             version: str | None = None) -> engine.Result:
+    """One unattended release: the same plan `--mode auto --yes` builds."""
+    args = argparse.Namespace(version=None, bump=bump, release_command="run", yes=True,
+                              confirm_via="terminal")
+    cfg = replace(cfg, mode="auto")
+    if version is None:
+        version = _next_version(root, cfg, args)
+    plan = _plan(root, cfg, version, args)
+    result = engine.run(root, plan, mode="auto", confirm=lambda step: True,
+                        on_progress=on_progress, say=say)
+    return AutoResult(result.status, result.message, result.failed_id, version)
+
+
 def _run(args, root: Path, cfg) -> int:
     mode = args.mode or cfg.mode
     if not _may_ask(args, mode):
@@ -282,6 +301,9 @@ def _run(args, root: Path, cfg) -> int:
             pass
         if bring_text:
             print(bring_text)
+    if mode == "auto" and args.yes and getattr(args, "confirm_via", "terminal") != "telegram":
+        return _finish(run_auto(root, cfg, bump=getattr(args, "bump", None) or "patch",
+                                say=print, on_progress=_progress_printer(), version=version))
     plan = _plan(root, cfg, version, args)
     confirm, _ = _confirmers(args, bring_text, root=root, version=version)
     result = engine.run(root, plan, mode=mode, confirm=confirm,

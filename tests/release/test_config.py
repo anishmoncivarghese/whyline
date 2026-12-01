@@ -50,6 +50,7 @@ def full() -> ReleaseConfig:
         notes_reviewer="grok",
         version_files=("VERSION", "docs/v.txt"),
         after=("uv tool upgrade whyline",),
+        install_check="mytool --version {version}",
         security=SecuritySettings(
             secrets="warn",
             dependencies="off",

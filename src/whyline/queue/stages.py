@@ -12,6 +12,7 @@ from whyline.queue.state import Item
 from whyline.release import config as release_config
 from whyline.release import ready as release_ready
 from whyline.release import source as release_source
+from whyline.release import state as release_state
 from whyline.release.config import ReleaseConfig
 
 
@@ -106,3 +107,31 @@ def relay_outcome(root: Path, item: Item, *, live: Callable | None = None,
     state = (paused or status.pause_state)(root)
     line = status.pause_line(state) if state is not None else None
     return _hold(line or f"The relay stopped at {left[0].task_id} with {len(left)} tasks left")
+
+
+def release(root: Path, cfg: ReleaseConfig, item: Item, *, run_auto: Callable | None = None) -> Outcome:
+    from whyline.release import engine
+
+    root = Path(root)
+    saved = release_state.load(root)
+    if saved is not None and (saved.failed_id or "You stopped before" in saved.reason):
+        return _hold(f"The release of v{saved.version} is stopped; "
+                     "resume it, then resume the queue")
+    if run_auto is None:
+        from whyline.release.cli import run_auto
+    result = run_auto(root, cfg, bump=item.bump, say=lambda text: None)
+    version = getattr(result, "version", "")
+    if version:
+        item.version = version  # kept on a hold too: release_done needs it after a hand finish
+    if result.status != engine.DONE:
+        return _hold(result.message or f"The release {result.status}")
+    return Outcome(True)
+
+
+def release_done(root: Path, item: Item, *, run: Callable | None = None) -> bool:
+    root = Path(root)
+    if release_state.load(root) is not None or not item.version:
+        return False
+    res = release_ready._git(run or release_ready.default_run, root,
+                             "ls-remote", "--tags", "origin", f"refs/tags/v{item.version}")
+    return getattr(res, "returncode", 1) == 0 and bool((getattr(res, "stdout", "") or "").strip())

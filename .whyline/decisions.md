@@ -51579,3 +51579,77 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f9bea29e7c4144fabf6db54dacdbe2c5 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T21:16:20.540Z"} -->
+
+## 2026-12-01 — run_auto returns an AutoResult (Result + version) and takes an optional version kw; _run reuses it for --mode auto --yes
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-4
+
+**Because:** stages.release needs the version a bump produced to store item.version, and Result has no version field; _run already computed version (with its current-version rule)
+
+**Rejected:**
+
+- add version to engine.Result — engine.py is outside this task
+- recompute the bump in stages — would duplicate _next_version
+
+**Files:** src/whyline/release/cli.py
+
+<!-- whyline-event: 049a79fa24174b47b0debba7e0f7f7d5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T21:24:21.219Z"} -->
+
+## 2026-12-01 — Fail QUE-4 round 2: stages.release drops item.version on failure (breaking release_done on resume) and test_release_stage_runs_every_step never exercises a branch release
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-4
+
+**Because:** In stages.release, item.version is only assigned after checking result.status != engine.DONE, so a release that fails partway leaves item.version empty and stages.release_done returns False after the user finishes it by hand. In tests/release/test_cli.py, test_release_stage_runs_every_step uses a fake .git dir where plan.build falls back to head=cfg.branch in both cases and main() loads default ReleaseConfig from disk, so bring-in-main is never tested.
+
+**Files:** src/whyline/queue/stages.py, tests/release/test_cli.py
+
+<!-- whyline-event: e3e05195d6754af0bddc48166ac1ff76 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T21:29:09.182Z"} -->
+
+## 2026-12-01 — stages.release stores item.version before returning a hold; run_auto forces mode auto
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-4
+
+**Because:** release_done needs the version after the user finishes a failed release by hand; plan.build should see the same mode as _run
+
+**Rejected:**
+
+- store version only on success — breaks resume after hand finish
+
+**Files:** src/whyline/queue/stages.py
+
+<!-- whyline-event: a75d4b5c817c4dd3a0ce154591c2ce00 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T21:32:29.492Z"} -->
+
+## 2026-12-01 — Pass QUE-4 round 4: release stage, run_auto, install_check config, and installcheck all match spec and pass full test suite
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-4
+
+**Because:** Both round 2 defects are fixed (stages.release preserves item.version on hold so release_done works on resume; test_release_stage_runs_every_step exercises both feature-branch bring-in-main and release-branch plans with mode=auto). Targeted QUE-4 tests (100 passed) and full pytest suite (6131 passed, 5 skipped) are green.
+
+**Files:** src/whyline/queue/installcheck.py, src/whyline/queue/stages.py, src/whyline/release/cli.py, src/whyline/release/config.py, tests/queue/test_installcheck.py, tests/queue/test_stages.py, tests/release/test_cli.py, tests/release/test_config.py
+
+<!-- whyline-event: 8518dc2a932141aba523b939611b0e80 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T22:01:57.882Z"} -->
+
+## 2026-12-01 — Approve QUE-4: release stage, run_auto, and install check match spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-4
+
+**Because:** All six spec items are implemented, the named tests cover them, and uv run pytest -q exited 0 with a full green suite (5 skipped). Round-2 defects are fixed: item.version is stored before a hold, and test_release_stage_runs_every_step parametrizes feature vs main so bring-in-main is actually exercised.
+
+**Files:** src/whyline/queue/stages.py, src/whyline/queue/installcheck.py, src/whyline/release/cli.py, src/whyline/release/config.py
+
+<!-- whyline-event: 5afaef2e25a042c59f7a5e31a6c05945 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T22:33:15.773Z"} -->

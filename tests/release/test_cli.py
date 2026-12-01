@@ -494,3 +494,27 @@ def test_confirm_via_is_hidden_from_help(verb, capsys):
     with pytest.raises(SystemExit):
         release_cli.build_parser().parse_args([verb, "--help"])
     assert "confirm-via" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("head,bring", [("feature", True), ("main", False)])
+def test_release_stage_runs_every_step(root, monkeypatch, head, bring):
+    tty(monkeypatch, False)
+    cfg = ReleaseConfig()
+    ids = []
+    real_out = release_plan.source_mod._out
+
+    def fake_out(r, run, *args):
+        return head if "--abbrev-ref" in args else real_out(r, run, *args)
+
+    def run(r, plan, **kwargs):
+        ids.append([s.id for s in plan.steps])
+        assert kwargs["mode"] == "auto"
+        return engine.Result(engine.DONE, "The release finished.")
+
+    monkeypatch.setattr(release_plan.source_mod, "_out", fake_out)
+    monkeypatch.setattr(release_cli.release_config, "load", lambda r: cfg)
+    monkeypatch.setattr(engine, "run", run)
+    assert release_cli.run_auto(root, cfg, bump="patch", say=print).status == engine.DONE
+    assert release_cli.main(["run", "--mode", "auto", "--yes"]) == 0
+    assert ids[0] == ids[1] and ids[0]
+    assert ("bring-in-main" in ids[0]) is bring

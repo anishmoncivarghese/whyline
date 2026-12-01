@@ -138,3 +138,57 @@ def test_relay_stopped(repo, monkeypatch):
     assert out.hold == "The relay stopped at T-1 with 1 tasks left"
     monkeypatch.setattr(status, "pause_line", lambda state: "Paused by you at T-1, round 1.")
     assert outcome(repo, OPEN).hold == "Paused by you at T-1, round 1."
+
+
+# --- release stage ---------------------------------------------------------
+
+from whyline.release import engine as release_engine
+from whyline.release import state as release_state
+
+
+def test_release_finished_stores_version(repo):
+    item = Item(PLAN, bump="minor")
+    seen = {}
+
+    def auto(root, c, *, bump, say, on_progress=None):
+        seen["bump"] = bump
+        return NS(status=release_engine.DONE, message="ok", version="1.3.0")
+
+    assert stages.release(repo, cfg(), item, run_auto=auto) == stages.Outcome(True)
+    assert item.version == "1.3.0" and seen["bump"] == "minor"
+
+
+def test_release_failed_holds_with_message(repo):
+    out = stages.release(repo, cfg(), Item(PLAN), run_auto=lambda *a, **k: NS(
+        status=release_engine.FAILED, message="CI failed", version=""))
+    assert out == stages.Outcome(False, hold="CI failed")
+
+
+def test_release_failed_keeps_version_so_release_done_works(repo):
+    item = Item(PLAN)
+    out = stages.release(repo, cfg(), item, run_auto=lambda *a, **k: NS(
+        status=release_engine.FAILED, message="CI failed", version="1.3.0"))
+    assert out.hold == "CI failed" and item.version == "1.3.0"
+    tagged = NS(returncode=0, stdout="abc\trefs/tags/v1.3.0\n", stderr="")
+    assert stages.release_done(repo, item, run=lambda a, **k: tagged)
+
+
+def test_release_stopped_is_not_restarted(repo, monkeypatch):
+    monkeypatch.setattr(release_state, "load", lambda r: release_state.State(
+        version="1.3.0", step_ids=["a"], failed_id="a"))
+    out = stages.release(repo, cfg(), Item(PLAN), run_auto=lambda *a, **k: 1 / 0)
+    assert out.hold == "The release of v1.3.0 is stopped; resume it, then resume the queue"
+    monkeypatch.setattr(release_state, "load", lambda r: release_state.State(
+        version="1.3.0", step_ids=["a"], reason="You stopped before Publish."))
+    assert not stages.release(repo, cfg(), Item(PLAN), run_auto=lambda *a, **k: 1 / 0).ok
+
+
+def test_release_done(repo, monkeypatch):
+    item = Item(PLAN, version="1.3.0")
+    tagged = NS(returncode=0, stdout="abc\trefs/tags/v1.3.0\n", stderr="")
+    untagged = NS(returncode=0, stdout="", stderr="")
+    assert stages.release_done(repo, item, run=lambda a, **k: tagged)
+    assert not stages.release_done(repo, item, run=lambda a, **k: untagged)
+    monkeypatch.setattr(release_state, "load",
+                        lambda r: release_state.State(version="1.3.0", step_ids=[]))
+    assert not stages.release_done(repo, item, run=lambda a, **k: tagged)
