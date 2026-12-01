@@ -233,6 +233,14 @@ to your Mac:
 Reply in plain words instead of tapping a button, and an assistant proposes
 the matching card. Nothing changes until you tap **Confirm**.
 
+When a release or relay stops, or a relay finishes, a card arrives with
+**Why**, **Resume** or **Rerun**, and **Ask** buttons that do what the console
+does. A push or publish from Telegram takes two taps (**Go on**, then **Yes**)
+and pauses after 30 minutes with no answer. Turn each kind of card on or off in
+the console (Assistant, **Waiting on you**) or with `whyline idea waiting set`.
+The security Allow stays in the console. See
+[Waiting on you](docs/assistant.md#waiting-on-you).
+
 ### 📝 Remember why the code is the way it is
 
 Agents don't share their private conversations. Whyline keeps a small,

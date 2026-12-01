@@ -526,6 +526,16 @@ skips every step already done. Choosing **Stop** on the notes stops the
 release; Resume continues with the notes file as it is on disk (including any
 edits you made with **Edit**).
 
+### From Telegram
+
+When a release stops, the assistant can send a card to Telegram with **Why**,
+**Rerun** or **Resume**, and **Ask agent**. The buttons do what the console
+does and answer `Already running (started in the console).` if the release is
+running. A release resumed this way asks for **Go on** and then **Yes** before
+a push or publish, and pauses if there is no answer in 30 minutes; Resume
+continues it. The security **Allow** stays in the console. See
+[Waiting on you](assistant.md#waiting-on-you).
+
 ## From a plan
 
 - **A release task in a plan.** When Relay pauses on one, the **Release

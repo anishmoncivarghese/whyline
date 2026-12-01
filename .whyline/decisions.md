@@ -51356,3 +51356,37 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 98f5feb8645f4431915919c2dbc8af71 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T12:47:46.550Z"} -->
+
+## 2026-12-01 — Pass WAIT-7: waiting-on-you docs match implementation and full pytest suite passes
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-7
+
+**Because:** Only README.md, docs/assistant.md, and docs/release.md were modified. Verified all three cards and button labels (Why, Rerun/Resume, Ask agent; Why, Resume, Ask; none), console parity and exact messages (Done ✓, Already running (started in the console)., Rerun anyway?, This card is out of date.), two-tap go-ahead (Go on -> Yes, <verb> / Stop, Approve notes / Stop) and 30-minute pause, console/CLI toggles (release_stopped, relay_stopped, relay_finished; whyline idea waiting / set / doctor), and security Allow staying in console against waiting.py, goahead.py, cli.py, and assistant_screen.py. uv run pytest -q exited 0 at 100%.
+
+**Files:** README.md, docs/assistant.md, docs/release.md
+
+<!-- whyline-event: cf26e9aae9174fef85cfcea258c456d9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T13:35:50.946Z"} -->
+
+## 2026-12-01 — Approve WAIT-7: waiting-on-you docs match the implementation
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** WAIT-7
+
+**Because:** Only README.md, docs/assistant.md, and docs/release.md were modified. assistant.md covers the three cards and button labels (Why, Rerun or Resume, Ask agent; Why, Resume, Ask; none), console parity and the refusal messages, two-tap go-ahead (Go on then Yes, verb) with the 30-minute pause and Approve notes, console and CLI toggles (release_stopped, relay_stopped, relay_finished; whyline idea waiting / set / doctor), and security Allow staying in the console. README and release.md are short pointers to that page. Claims match waiting.py, goahead.py, cli.py, and assistant_screen.py. Docs-only; no new tests, exemption applies. uv run pytest -q exited 0 at 100% with five skipped.
+
+**Rejected:**
+
+- Request changes for quoting the full Tests failed. Rerunning won't fix a real failure. Rerun anyway? string — the docs quote Rerun anyway? and then give the rest of that sentence as the reason
+- Request changes because a typed word never acts overstates relay Ask — Ask is a tap first, then the next message is the question; the sentence is the anti-goal that typing resume does not run
+
+**Verdict:** approved
+**Test:** uv run pytest -q: exited 0 (100%)
+
+**Files:** README.md, docs/assistant.md, docs/release.md
+
+<!-- whyline-event: 1b2b276efb05475ba8537aa522e8af3a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T14:05:53.784Z"} -->

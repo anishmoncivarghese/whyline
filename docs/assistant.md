@@ -225,6 +225,53 @@ Mac has to be on and awake. See
 [Watching a web page](agents-capabilities.md#watching-a-web-page) and
 [Schedules](agents-capabilities.md#schedules).
 
+## Waiting on you
+
+When a release or a relay stops and needs you, the assistant sends a card to
+your allowed Telegram chats. One card is sent for each stop. When the stop
+clears, the card is edited to end with `Done ✓` and its buttons go away. A
+different stop in the same repository sends a new card. Text in a card is
+cleaned of anything that looks like a secret and cut to at most 20 lines.
+
+| Card | Sent when | Buttons |
+|------|-----------|---------|
+| Release stopped | a release failed, or you stopped it, and it is not running | **Why**, then **Rerun** (when a CI check failed) or **Resume**, then **Ask agent** |
+| Relay stopped | a relay is paused or stopped before its plan is done | **Why**, **Resume**, **Ask** |
+| Relay finished | every task in a plan is ticked | none |
+
+**Buttons do what the console does.** They call the same functions, so Why
+shows what `whyline release why` prints, Ask is the same agent as Ask in the
+console, and Resume and Rerun start the same detached run. If the release or
+relay is already running (started in the console), the tap does nothing and
+answers `Already running (started in the console).` Rerun on a failed test
+first asks `Rerun anyway?`, because rerunning won't fix a real failure. A tap
+on an old card answers `This card is out of date.` A typed word never acts;
+only a tap on a current card does.
+
+**A push or publish takes two taps.** A release resumed from Telegram asks
+before each step that can't be undone. The first card says the release is
+ready to push, tag, release or publish (a push shows the commit count), with
+**Go on** and **Stop**. **Go on** brings a second card, `… This can't be
+undone.`, with **Yes, <verb>** and **Stop**. Only **Yes** goes ahead. If you
+don't answer within 30 minutes the release pauses and the card says so; press
+Resume on the stopped card to go on. The release notes come the same way, with
+**Approve notes** and **Stop**.
+
+**Turning cards on and off.** All three kinds are on by default.
+
+- Console: Assistant, **Waiting on you**: one checkbox per kind, and a table
+  of the cards that are open now.
+- Command line: `whyline idea waiting` lists open cards and the settings, and
+  `whyline idea waiting set <kind> on|off` changes one. The kinds are
+  `release_stopped`, `relay_stopped` and `relay_finished`.
+
+Both save the same setting. `whyline idea doctor` shows which kinds are on and
+when the last card was sent.
+
+**The security Allow stays in the console.** A security finding that needs
+your Allow is never sent to Telegram and can't be answered from it. Decide it
+in the console before the release starts.
+
 ## Limits
 
 - The Mac must be on and awake. A brief or reminder due while it sleeps runs
