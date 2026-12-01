@@ -128,3 +128,131 @@ def test_keys_differ_when_reason_or_task_changes():
     d = scan(relay_saved=relay(task_id="WAIT-2", paused_reason="x"), tasks=[task("A", False)])[0].key
     e = scan(relay_saved=relay(paused_reason="y"), tasks=[task("A", False)])[0].key
     assert len({c, d, e}) == 3
+
+
+# --- cards --------------------------------------------------------------------
+
+import json  # noqa: E402
+
+import pytest  # noqa: E402
+
+from whyline.ideas import bot, store, telegram_in, worker  # noqa: E402
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHYLINE_IDEAS_HOME", str(tmp_path / "ideas"))
+    return store.connect()
+
+
+def item(kind=waiting.RELEASE_STOPPED, key="k1", text="app v1 stopped", buttons=None):
+    if buttons is None:
+        buttons = ("why", "rerun", "ask") if kind == waiting.RELEASE_STOPPED else ("why", "resume", "ask")
+    return waiting.Waiting("app", ROOT, kind, key, text, buttons)
+
+
+def allow(conn, *chats):
+    for chat in chats:
+        telegram_in._save_allowed(conn, [*telegram_in.allowed_chats(conn), chat])
+
+
+def outbox(conn):
+    return conn.execute("SELECT * FROM outbox ORDER BY id").fetchall()
+
+
+ON = lambda kind: True  # noqa: E731
+
+
+def test_one_card_per_stop(conn):
+    allow(conn, 5)
+    waiting.sync(conn, [item()], enabled=ON)
+    waiting.sync(conn, [item()], enabled=ON)
+    rows = outbox(conn)
+    assert len(rows) == 1
+    cells = json.loads(rows[0]["buttons_json"])[0]
+    assert [c["text"] for c in cells] == ["Why", "Rerun", "Ask agent"]
+    assert all(len(c["callback_data"].encode()) <= bot.CALLBACK_DATA_LIMIT for c in cells)
+    assert conn.execute("SELECT COUNT(*) FROM waiting_cards").fetchone()[0] == 1
+
+
+def test_relay_button_is_ask(conn):
+    allow(conn, 5)
+    waiting.sync(conn, [item(waiting.RELAY_STOPPED)], enabled=ON)
+    cells = json.loads(outbox(conn)[0]["buttons_json"])[0]
+    assert [c["text"] for c in cells] == ["Why", "Resume", "Ask"]
+
+
+def test_cleared_stop_edits_card(conn):
+    allow(conn, 5)
+    waiting.sync(conn, [item()], enabled=ON)
+    waiting.sync(conn, [], enabled=ON)
+    row = outbox(conn)[0]
+    assert row["text"] == "app v1 stopped\nDone ✓"
+    assert row["buttons_json"] is None
+    state = conn.execute("SELECT state FROM waiting_cards").fetchone()[0]
+    assert state == "done"
+
+
+def test_card_text_is_redacted(conn):
+    allow(conn, 5)
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    waiting.sync(conn, [item(text=f"app stopped: token {token} rejected")], enabled=ON)
+    text = outbox(conn)[0]["text"]
+    assert token not in text
+    assert "•••" in text
+
+
+def test_safe_text_hides_context_secret_beside_token():
+    from whyline.security import secrets as secret_scan
+
+    line = ('secret_key = "9f8e7d6c5b4a3210fedcba9876543210" '
+            "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8")
+    out = waiting.safe_text(line)
+    assert "9f8e7d6c5b4a3210fedcba9876543210" not in out
+    assert not secret_scan.scan_text(out, "waiting.txt", secret_scan._default_rules())
+
+
+def test_safe_text_hides_multiline_private_key():
+    from whyline.security import secrets as secret_scan
+
+    body = "MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn8" * 3
+    text = (f"app stopped\n-----BEGIN RSA PRIVATE KEY-----\n{body}\n"
+            "-----END RSA PRIVATE KEY-----")
+    out = waiting.safe_text(text)
+    assert body not in out
+    assert out.startswith("app stopped")
+    assert "•••" in out
+    assert not secret_scan.scan_text(out, "waiting.txt", secret_scan._default_rules())
+
+
+def test_safe_text_cuts_lines():
+    assert waiting.safe_text("a\nb\nc", lines=2) == "a\nb"
+
+
+def test_disabled_kind_sends_nothing(conn):
+    allow(conn, 5)
+    waiting.sync(conn, [item()], enabled=lambda kind: False)
+    assert outbox(conn) == []
+
+
+def test_no_allowed_chat_records_nothing(conn):
+    waiting.sync(conn, [item()], enabled=ON)
+    assert outbox(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM waiting_cards").fetchone()[0] == 0
+
+
+def test_sync_error_does_not_stop_worker_tick(conn, caplog):
+    def boom(_conn):
+        raise RuntimeError("nope")
+
+    worker._watch(conn, watch_fn=lambda c: None, waiting_fn=boom)
+    assert "watch tick failed" in caplog.text
+
+
+def test_safe_text_hides_private_key_running_past_line_cut():
+    body = "\n".join("MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn8" for _ in range(25))
+    text = ("error: \n-----BEGIN RSA PRIVATE KEY-----\n" + body
+            + "\n-----END RSA PRIVATE KEY-----")
+    out = waiting.safe_text(text)
+    assert "MIIEowIBAAKCAQEA" not in out
+    assert "BEGIN RSA" not in out

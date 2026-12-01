@@ -173,6 +173,7 @@ def run_once(
     stop=None,
     clock=None,
     watch=None,
+    waiting_sync=None,
     request_spawn=None,
 ) -> None:
     """One scheduler pass. Returns immediately when the inbox is off.
@@ -219,6 +220,7 @@ def run_once(
             pid_alive=pid_alive,
             stop=stop,
             watch=watch,
+            waiting_sync=waiting_sync,
         )
     finally:
         _release_poll_lock(lock)
@@ -237,6 +239,7 @@ def _poll_while_in_use(
     pid_alive,
     stop,
     watch=None,
+    waiting_sync=None,
 ) -> None:
     from whyline.agents import telegram
     from whyline.ideas import bot, telegram_in
@@ -292,7 +295,7 @@ def _poll_while_in_use(
                 request_claimed = _start_one_request(
                     conn, moment, request_spawn
                 )
-            _watch(conn, watch_fn=watch)
+            _watch(conn, watch_fn=watch, waiting_fn=waiting_sync)
             _research(conn, moment, pid_alive)
             flush(conn)
             # ``handled`` is rows that ran. A failure is not new activity.
@@ -1269,7 +1272,7 @@ def _notify_summarise(
             log.exception("could not email summary for request %s", row["id"])
 
 
-def _watch(conn: sqlite3.Connection, watch_fn=None) -> None:
+def _watch(conn: sqlite3.Connection, watch_fn=None, waiting_fn=None) -> None:
     try:
         if watch_fn is not None:
             watch_fn(conn)
@@ -1277,6 +1280,17 @@ def _watch(conn: sqlite3.Connection, watch_fn=None) -> None:
             from whyline.ideas import watch
 
             watch.tick(conn)
+        if waiting_fn is not None:
+            waiting_fn(conn)
+        else:
+            from pathlib import Path
+
+            from whyline.ideas import setup, waiting
+
+            repos = [(name, Path(path)) for name, path in setup.list_repos(conn).items()]
+            waiting.sync(
+                conn, waiting.scan(repos), enabled=waiting.kind_enabled(conn)
+            )
     except Exception:
         log.exception("watch tick failed")
 

@@ -51029,3 +51029,119 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 70a87bb8c81d4b09b39af2382d428859 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T06:45:42.613Z"} -->
+
+## 2026-12-01 — Waiting cards: one waiting_cards row per stop, outbox id kept in message_id; redaction rescans each token, hides whole line if only context matches
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-2
+
+**Because:** scan_text gives line numbers and masked previews, not spans, so tokens are rescanned individually
+
+**Rejected:**
+
+- Redact whole flagged line always — hides the whole reason for a one-line card
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 16641e60af6744efa6b259c7a34e0c02 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T06:50:35.806Z"} -->
+
+## 2026-12-01 — Fail WAIT-2: waiting._redact_line leaks context-dependent secrets when a standalone secret is on the same line
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-2
+
+**Because:** When a line contains both a context-dependent secret (e.g. secret_key = "9f8e7d6c5b4a3210fedcba9876543210", matched by generic-api-key) and a standalone token (e.g. ghp_..., matched by github-pat), _redact_line sets hit=True on the token and returns the joined line without re-scanning it, leaving the context-dependent secret unredacted and violating WAIT-2 requirement 2 (replace every secret found by scan_text with •••).
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 9ba7c8e363a54d1da6d27854385ccf9c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T06:54:59.526Z"} -->
+
+## 2026-12-01 — Fail WAIT-2: waiting.safe_text fails to redact multiline secrets found by scan_text
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-2
+
+**Because:** safe_text only calls scan_text line-by-line via _redact_line and never re-scans the joined multiline text. Multiline secrets matched by whyline.security.secrets.scan_text (e.g. private-key PEM blocks like -----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----, or multiline curl-auth-header/curl-auth-user) are returned completely unredacted, violating WAIT-2 requirement 2 (replace every secret found by scan_text with •••).
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 32b75a085bf04b1884f4ed7513aa3852 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T07:00:44.763Z"} -->
+
+## 2026-12-01 — safe_text rescans the joined text and hides from the first multiline finding to the end
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-2
+
+**Because:** scan_text reports only a finding's start line, so the block's end is unknown; hiding to the end is the safe choice
+
+**Rejected:**
+
+- Find the END marker — only fits PEM, not wrapped curl
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 7544a5bca4e344dca690696ef124ff34 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T07:01:56.209Z"} -->
+
+## 2026-12-01 — Fail WAIT-2: safe_text leaks multiline secrets that extend past the lines cutoff
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-2
+
+**Because:** safe_text slices text.splitlines()[:max(lines, 0)] before calling scan_text on the joined text. Any multiline secret whose closing boundary falls past the line limit (including a standard 27-line RSA PEM private key with the default lines=20, or any PEM key starting near line 20) is truncated before scanning, so scan_text no longer matches it and safe_text returns the raw key material unredacted, violating WAIT-2 requirement 2 (replace every secret found by scan_text with •••, then cut to lines and Telegram limit).
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: b8586b017f3f4302b49f2195147a0895 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T07:07:11.364Z"} -->
+
+## 2026-12-01 — safe_text redacts the full text before cutting to lines
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-2
+
+**Because:** a multiline secret ending past the cut lost its END marker and leaked
+
+**Rejected:**
+
+- Scan only the cut text — misses blocks running past the cut
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 8922f845885d4560bf5aad7374d78107 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T07:07:54.263Z"} -->
+
+## 2026-12-01 — Pass WAIT-2: waiting_cards schema, safe_text redaction/truncation, sync dedupe/clear, and worker tick hook all pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-2
+
+**Because:** Verified schema version 7 waiting_cards table and unique (repo, kind, key) constraint, safe_text full-text redaction before line/length cuts (including multiline PEM keys running past line 20, multi-secret lines, context secrets, and wrapped curl), sync dedupe/multi-chat/confirm.issue callbacks/labels/Done clearing, worker tick error isolation, and full pytest suite pass (exit code 0).
+
+**Files:** src/whyline/ideas/waiting.py, src/whyline/ideas/store.py, src/whyline/ideas/worker.py
+
+<!-- whyline-event: 2ab9786b08f54aafa690884e18f6636c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T07:35:33.217Z"} -->
+
+## 2026-12-01 — Approve WAIT-2: waiting_cards, safe_text, sync, and worker tick meet the task
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** WAIT-2
+
+**Because:** Diff matches schema v7 unique (repo, kind, key), full-text redaction before line and Telegram cuts, one card per stop with confirm.issue callbacks and required labels, Done-clearing, and waiting.sync after watch.tick in the same try/except. Named tests cover the review bar. uv run pytest -q exited 0.
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 265f2bd6222e4709b2482169afe79634 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T08:07:07.365Z"} -->

@@ -56,11 +56,11 @@ def test_home_uses_env_and_is_private(ideas_home):
     assert paths.workbook() == ideas_home / "ideas.xlsx"
 
 
-def test_connect_creates_schema_6(conn, ideas_home):
+def test_connect_creates_schema_7(conn, ideas_home):
     version = conn.execute(
         "SELECT value FROM kv WHERE key = 'schema_version'"
     ).fetchone()[0]
-    assert version == "6"
+    assert version == "7"
     tables = {
         row[0]
         for row in conn.execute(
@@ -199,9 +199,9 @@ def test_events_are_appended_in_order(conn):
 
 def test_newer_schema_version_is_refused(ideas_home):
     conn = store.connect()
-    conn.execute("UPDATE kv SET value = '7' WHERE key = 'schema_version'")
+    conn.execute("UPDATE kv SET value = '8' WHERE key = 'schema_version'")
     conn.close()
-    with pytest.raises(store.SchemaError, match="schema version 7"):
+    with pytest.raises(store.SchemaError, match="schema version 8"):
         store.connect()
 
 
@@ -250,7 +250,7 @@ def test_schema_5_migrates_to_6_keeping_ideas_jobs_and_outbox(ideas_home):
         version = conn.execute(
             "SELECT value FROM kv WHERE key = 'schema_version'"
         ).fetchone()[0]
-        assert version == "6"
+        assert version == "7"
         idea = conn.execute("SELECT original_text, status FROM ideas").fetchone()
         assert tuple(idea) == ("keep this idea", "captured")
         job = conn.execute(

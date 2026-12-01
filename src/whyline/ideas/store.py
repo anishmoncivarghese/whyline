@@ -9,7 +9,7 @@ from pathlib import Path
 
 from whyline.ideas import paths
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 STATUSES = (
     "captured",
@@ -213,6 +213,26 @@ _SCHEMA_6 = (
     """,
 )
 
+# Schema 7: one Telegram card per thing waiting on the user. The unique key
+# is what keeps a stop from being announced twice.
+_SCHEMA_7 = (
+    """
+    CREATE TABLE IF NOT EXISTS waiting_cards (
+      id INTEGER PRIMARY KEY,
+      repo TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      key TEXT NOT NULL,
+      chat_id INTEGER,
+      message_id INTEGER,
+      nonce TEXT NOT NULL,
+      state TEXT NOT NULL,
+      created TEXT NOT NULL,
+      updated TEXT NOT NULL,
+      UNIQUE (repo, kind, key)
+    )
+    """,
+)
+
 
 class IllegalMove(Exception):
     pass
@@ -338,6 +358,11 @@ def _apply_schema_6(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _apply_schema_7(conn: sqlite3.Connection) -> None:
+    for statement in _SCHEMA_7:
+        conn.execute(statement)
+
+
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
     found = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if column not in found:
@@ -375,6 +400,8 @@ def _check_schema(conn: sqlite3.Connection) -> None:
             _apply_schema_5(conn)
         if version < 6:
             _apply_schema_6(conn)
+        if version < 7:
+            _apply_schema_7(conn)
         if version == 0:
             conn.execute(
                 "INSERT INTO kv (key, value) VALUES ('schema_version', ?)",
