@@ -305,7 +305,7 @@ Rules every task keeps:
   6. `releases(queue) -> int`: how many items not yet done have `after == "release"`.
   Tests: the order from a RUN-ORDER fixture, from `Runs after` lines and by name, a cycle, each edit and each refusal, the last item forced to release with its notice, `asks` in the four combinations, each warning and its absence, and `releases`.
 
-- [ ] QUE-3: The bring-in and relay stages
+- [x] QUE-3: The bring-in and relay stages
   Create `src/whyline/queue/stages.py` and `tests/queue/test_stages.py`. Edit `src/whyline/release/source.py`, `src/whyline/console/relay_ops.py`, `src/whyline/console/tui.py` and their tests.
   1. `source.merge_main(root, cfg, message, *, run, fetch) -> int` holds the fetch, the behind count and the `merge --no-ff` with its abort-on-conflict that `bring_in_main` has today, and returns the number of commits merged. `bring_in_main` calls it, with no change in its behaviour or messages.
   2. `relay_ops.start_args(root, plan: Path) -> list[str]`: the relay arguments the console's Start uses for a plan. Where `tui.py` builds them inline today, it calls this function.
