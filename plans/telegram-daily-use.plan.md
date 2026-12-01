@@ -241,7 +241,7 @@ Rules every task keeps:
   5. Add the `--confirm-via` option (choices `terminal` (the default) and `telegram`) to `resume` and `rerun` in `release/cli.py`, hidden from help. In this task, `telegram` is accepted and behaves like `terminal`. WAIT-5 makes it real.
   Tests: `test_tap_refused_while_running` (release and relay), the spawned argv for resume and rerun, the tests-failed second question, the audit rows, and `--confirm-via` parsing.
 
-- [ ] WAIT-5: Go-ahead from Telegram for a resumed release
+- [x] WAIT-5: Go-ahead from Telegram for a resumed release
   Create `src/whyline/ideas/goahead.py` and `tests/ideas/test_goahead.py`. Edit `src/whyline/release/cli.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/actions.py` and their tests.
   1. `goahead.confirm_step(root, version, step, *, wait_minutes=30, clock=..., poll=...) -> bool`.
      - Queues a card: `<repo> v<version> is ready to: <step title>.` For a push, the text adds `<n> commits` (from `git rev-list --count origin/<branch>..HEAD`). The card has **Go on** and **Stop**.
