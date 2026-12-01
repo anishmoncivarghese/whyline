@@ -23,7 +23,7 @@ command = ["grok", "--output-format", "json", "--permission-mode", "dontAsk", "-
 [roles]
 implementer = "claude"
 tester = "grok"
-reviewer = "codex"
+reviewer = "claude"
 release = "claude"
 
 [pipeline]
