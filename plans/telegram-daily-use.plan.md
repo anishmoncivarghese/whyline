@@ -253,7 +253,7 @@ Rules every task keeps:
   4. Register `release_go`, with `writes=True` and approval `tap`.
   Tests: `test_go_ahead_needs_two_taps_and_times_out` (Go on then Yes gives True; Go on alone, then the timeout, gives False and the paused text; Stop gives False), the notes as a message and as a file, the commit count in a push card, and the terminal confirmer unchanged without the option.
 
-- [ ] WAIT-6: Settings, list and doctor in the console and CLI
+- [x] WAIT-6: Settings, list and doctor in the console and CLI
   Edit `src/whyline/ideas/waiting.py`, `src/whyline/ideas/cli.py`, `src/whyline/console/assistant_screen.py`, the assistant doctor (`ideas/cli.py` doctor) and their tests only.
   1. `waiting.settings(conn) -> dict[str, bool]` and `waiting.set_enabled(conn, kind, on: bool)`, stored in kv. All three kinds are on by default.
   2. `waiting.open_cards(conn) -> list[row]`.
