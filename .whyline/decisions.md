@@ -50986,3 +50986,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5e4711cc573942569984755bf48b3e94 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-11-30T08:00:41.263Z"} -->
+
+## 2026-12-01 — waiting.scan uses failed_id as the release step title and offers rerun only when the failure has a run_id
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-1
+
+**Because:** release state stores no step titles, and 'release rerun' refuses a failure without run_id, so a rerun button would dead-end
+
+**Rejected:**
+
+- rerun for any failure with a cause — CLI rerun errors with Nothing to rerun when run_id is empty
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 283ae9787bf04232bd3acef1de5a5f5e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T05:40:46.834Z"} -->
+
+## 2026-12-01 — Pass WAIT-1: waiting.scan and tests/ideas/test_waiting.py meet all functional requirements
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-1
+
+**Because:** All 13 unit tests in tests/ideas/test_waiting.py pass, default scan integration with whyline_relay and whyline.release.state works cleanly, and the full test suite passes (with the 2 PATH-dependent tests/release/test_github.py cases verified passing under PATH=.venv/bin:$PATH)
+
+**Files:** src/whyline/ideas/waiting.py, tests/ideas/test_waiting.py
+
+<!-- whyline-event: ef473c5cad1643938c10d572a6692759 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T06:15:31.174Z"} -->
+
+## 2026-12-01 — Approve WAIT-1: waiting.scan and its tests meet the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** WAIT-1
+
+**Because:** Waiting fields, kinds, keys, injectable scan, skip-on-error, release_stopped including live and dead pid and CI rerun versus resume, relay_stopped, and relay_finished match WAIT-1; the 13 tests cover the required cases; uv run pytest -q exited 0
+
+**Files:** src/whyline/ideas/waiting.py, tests/ideas/test_waiting.py
+
+<!-- whyline-event: 70a87bb8c81d4b09b39af2382d428859 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T06:45:42.613Z"} -->
