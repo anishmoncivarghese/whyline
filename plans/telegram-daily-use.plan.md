@@ -323,7 +323,7 @@ Rules every task keeps:
   6. `stages.relay_outcome(root, item, *, live, paused, plan_tasks) -> Outcome | None`: None while `whyline_relay.running.live(root)` is set. Otherwise ok when every task of the plan is ticked, else a hold with the relay's pause line (`whyline_relay.status.pause_line`) or `The relay stopped at <task> with <n> tasks left`.
   Tests: `bring_in_main` unchanged (its existing tests pass untouched), a merge, a conflict hold with the merge aborted, a dirty checkout, the plan missing after the merge, nothing left, a preflight FAIL holding without a launch, the launch argv equal to `start_args`, `base_commit` recorded, and the three relay outcomes.
 
-- [ ] QUE-4: The release stage and the install check
+- [x] QUE-4: The release stage and the install check
   Create `src/whyline/queue/installcheck.py` and `tests/queue/test_installcheck.py`. Edit `src/whyline/queue/stages.py`, `src/whyline/release/cli.py`, `src/whyline/release/config.py` and their tests.
   1. `release/cli.py` gets `run_auto(root, cfg, *, bump: str, say, on_progress=None) -> engine.Result`: the version from the existing next-version function for `bump`, the plan from the existing plan builder, then `engine.run(mode="auto")`. `_run` calls it for `--mode auto --yes`, so both paths build one plan.
   2. `stages.release(root, cfg, item, *, run_auto=…) -> Outcome`: calls `run_auto`, stores `item.version`, and returns ok for a finished release. Any other result gives a hold with the result's message. A release already stopped for this checkout (`release.state.load` with `failed_id` or a `You stopped before` reason) is never restarted here: it gives a hold `The release of v<version> is stopped; resume it, then resume the queue`.
