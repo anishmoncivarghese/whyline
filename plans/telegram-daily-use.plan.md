@@ -180,7 +180,7 @@ Rules every task keeps:
 
 ## Tasks
 
-- [ ] WAIT-1: Find what is waiting
+- [x] WAIT-1: Find what is waiting
   Create `src/whyline/ideas/waiting.py` and `tests/ideas/test_waiting.py` only.
   1. `@dataclass(frozen=True) class Waiting`: `repo: str`, `root: Path`, `kind: str`, `key: str`, `text: str`, `buttons: tuple[str, ...]`.
      - `kind` is one of `release_stopped`, `relay_stopped`, `relay_finished`.
