@@ -202,7 +202,7 @@ Rules every task keeps:
        - No buttons.
   Tests: one per kind, a running release (live pid) gives nothing, a dead pid with `running` true counts as stopped, a CI failure offers `rerun` not `resume`, an unreadable repo is skipped and the others still scanned, and keys differ when the reason or task changes.
 
-- [ ] WAIT-2: Send, dedupe, redact and clear cards
+- [x] WAIT-2: Send, dedupe, redact and clear cards
   Edit `src/whyline/ideas/waiting.py`, `src/whyline/ideas/worker.py`, `src/whyline/ideas/store.py` (schema), `src/whyline/ideas/bot.py` and their tests only.
   1. A `waiting_cards` table, as the next schema version in `store.py`'s migration list.
      - Columns: `id`, `repo`, `kind`, `key`, `chat_id`, `message_id`, `nonce`, `state` (`open`/`done`), `created`, `updated`.
