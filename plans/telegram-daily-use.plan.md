@@ -231,7 +231,7 @@ Rules every task keeps:
   4. A tap whose code is stale, or whose row is `done`, answers `This card is out of date.`
   Tests: each action calls its function with the card's root and audits one request, a relay Ask takes the next message as the question, a stale tap is refused, and a typed `why` without a card is answered with help text, not run.
 
-- [ ] WAIT-4: Resume and Rerun taps
+- [x] WAIT-4: Resume and Rerun taps
   Edit `src/whyline/ideas/actions.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/waiting.py`, `src/whyline/release/cli.py` and their tests only.
   1. Register `release_resume`, `release_rerun` and `relay_resume`. Each has `writes=True` and approval `tap`.
   2. Before acting, check whether the release state is `running` with a live pid, or `whyline_relay.running.live(root)` for a relay. If it is, answer `Already running (started in the console).` and do nothing.
