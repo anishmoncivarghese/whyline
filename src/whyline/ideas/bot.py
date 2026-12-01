@@ -251,10 +251,18 @@ def handle(
     text = _field(inbound, "text") or ""
     callback = _field(inbound, "callback_data")
     question = _open_for(conn, int(chat_id))
-    from whyline.ideas import waiting
+    from whyline.ideas import goahead, waiting
 
     if waiting.is_tap(callback):
         reply = waiting.handle_tap(conn, callback, int(chat_id))
+        if isinstance(reply, tuple):
+            _say(conn, inbound, reply[0], reply[1])
+        else:
+            _say(conn, inbound, reply)
+        _mark_handled(conn, inbound)
+        return
+    if goahead.is_tap(callback):
+        reply = goahead.handle_tap(conn, callback, int(chat_id))
         if isinstance(reply, tuple):
             _say(conn, inbound, reply[0], reply[1])
         else:

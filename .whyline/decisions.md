@@ -51266,3 +51266,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: cc97da0e0b70453cb35ad06ff0845966 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T10:43:53.168Z"} -->
+
+## 2026-12-01 — Go-ahead taps move one release_go request row that the release process polls
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-5
+
+**Because:** the release runs detached from the bot, so the row in the shared DB is the only channel; Yes moves it to queued, Stop to cancelled, timeout cancels it
+
+**Rejected:**
+
+- fixed sleep or an in-memory event — the bot is another process, and tests must not sleep
+
+**Files:** src/whyline/ideas/goahead.py
+
+<!-- whyline-event: 8c459115cc504f4b8b991718be5e1dcf -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T10:47:53.629Z"} -->
+
+## 2026-12-01 — Pass WAIT-5: Telegram go-ahead flow, notes approval, CLI wiring, and release_go action all verified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-5
+
+**Because:** confirm_step queues the ready card (with commit count on push), requires Go on then Yes/<short verb>, edits cards on 30-minute timeout without real sleep, returns False on Stop or timeout; confirm_notes redacts via safe_text and sends as message or document with Approve notes/Stop; release/cli.py _confirmers routes --confirm-via telegram to goahead while leaving terminal unchanged; release_go is registered writes=True approval=tap in CARD_ONLY; full uv run pytest -q exited 0 and targeted goahead/actions tests passed 22/22
+
+**Files:** src/whyline/ideas/goahead.py
+
+<!-- whyline-event: 7b66a0b3279e45479d842bd8971f360a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T11:15:07.262Z"} -->
+
+## 2026-12-01 — Approve WAIT-5: Telegram go-ahead two-tap flow, notes, and CLI wiring match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** WAIT-5
+
+**Because:** confirm_step queues the ready card (commit count on push), requires Go on then Yes/<verb>, returns False on Stop or 30-minute timeout and rewrites cards without real sleep; confirm_notes redacts via safe_text as message or document; _confirmers routes --confirm-via telegram to these functions and leaves the terminal confirmer unchanged; release_go is writes=True approval=tap in CARD_ONLY; uv run pytest -q exited 0
+
+**Rejected:**
+
+- block on timeout/stop living in extra tests rather than the named one — the required cases are covered
+
+**Files:** src/whyline/ideas/goahead.py
+
+<!-- whyline-event: ce83387bbc94424daa9716bebf0413e9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T11:47:15.330Z"} -->

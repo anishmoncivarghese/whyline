@@ -32,7 +32,7 @@ CONFIRM_VIA = ("terminal", "telegram")
 
 
 def _add_confirm_via(parser: argparse.ArgumentParser) -> None:
-    """Where a question is asked. Telegram is accepted and acts like terminal for now."""
+    """Where a question is asked: the terminal, or a Telegram card."""
     parser.add_argument("--confirm-via", choices=CONFIRM_VIA, default="terminal",
                         help=argparse.SUPPRESS)
 
@@ -158,7 +158,8 @@ def _check(args, root: Path, cfg) -> int:
 
 def _may_ask(args, mode: str) -> bool:
     """Whether the run may go ahead: asking needs a terminal unless --yes or auto."""
-    return args.yes or mode == "auto" or _interactive()
+    return (args.yes or mode == "auto" or _interactive()
+            or getattr(args, "confirm_via", "terminal") == "telegram")
 
 
 def _notes_version(path: Path) -> str:
@@ -175,7 +176,16 @@ def _fallback_notes(path: Path) -> str:
     return release_notes.fallback(_notes_version(path), commits)
 
 
-def _confirmers(args, bring_text: str = ""):
+def _confirmers(args, bring_text: str = "", *, root: Path | None = None,
+                version: str = ""):
+    if getattr(args, "confirm_via", "terminal") == "telegram" and root is not None:
+        from whyline.ideas import goahead
+
+        return (
+            lambda step: goahead.confirm_step(root, version, step),
+            lambda path, checked=None: goahead.confirm_notes(root, version, path),
+        )
+
     def confirm(step) -> bool:
         if args.yes:
             return True
@@ -250,7 +260,7 @@ def _finish(result: engine.Result) -> int:
 
 
 def _plan(root: Path, cfg, version: str, args):
-    _, confirm_notes = _confirmers(args)
+    _, confirm_notes = _confirmers(args, root=root, version=version)
     return release_plan.build(root, cfg, version, confirm_notes=confirm_notes,
                               on_progress=lambda text: print(f"  {text}"))
 
@@ -273,7 +283,7 @@ def _run(args, root: Path, cfg) -> int:
         if bring_text:
             print(bring_text)
     plan = _plan(root, cfg, version, args)
-    confirm, _ = _confirmers(args, bring_text)
+    confirm, _ = _confirmers(args, bring_text, root=root, version=version)
     result = engine.run(root, plan, mode=mode, confirm=confirm,
                         on_progress=_progress_printer(), say=print)
     return _finish(result)
@@ -306,7 +316,7 @@ def _resume(args, root: Path, cfg) -> int:
         return EXIT_ERROR
     cfg = release_config.ReleaseConfig(**{**cfg.__dict__, "mode": saved.mode})
     plan = _plan(root, cfg, saved.version, args)
-    confirm, _ = _confirmers(args)
+    confirm, _ = _confirmers(args, root=root, version=saved.version)
     result = engine.resume(root, {s.id: s for s in plan.steps}, version=saved.version,
                            confirm=confirm, on_progress=_progress_printer(), say=print)
     return _finish(result)
@@ -336,7 +346,7 @@ def _rerun(args, root: Path, cfg) -> int:
             return EXIT_ERROR
     cfg = release_config.ReleaseConfig(**{**cfg.__dict__, "mode": saved.mode})
     plan = _plan(root, cfg, saved.version, args)
-    confirm, _ = _confirmers(args)
+    confirm, _ = _confirmers(args, root=root, version=saved.version)
     try:
         result = engine.rerun_and_resume(
             root, {s.id: s for s in plan.steps}, run=release_ready.default_run,

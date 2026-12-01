@@ -39,6 +39,7 @@ EXPECTED = (
     ("release_resume", True, "instant", "tap", "tap"),
     ("release_rerun", True, "instant", "tap", "tap"),
     ("relay_resume", True, "instant", "tap", "tap"),
+    ("release_go", True, "instant", "tap", "tap"),
 )
 
 

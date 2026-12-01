@@ -64,12 +64,14 @@ REGISTRY: Mapping[str, Action] = MappingProxyType({
         "release_rerun", "release rerun", True, "instant", "tap", "tap", "Rerun a release's failed CI jobs"),
     "relay_resume": Action(
         "relay_resume", "relay resume", True, "instant", "tap", "tap", "Resume a stopped relay"),
+    "release_go": Action(
+        "release_go", "release go", True, "instant", "tap", "tap", "Go ahead with a release step"),
 })
 
 # Reached only from a waiting card's buttons, so help does not list them.
 CARD_ONLY = frozenset({
     "release_why", "release_ask", "relay_why", "relay_ask",
-    "release_resume", "release_rerun", "relay_resume",
+    "release_resume", "release_rerun", "relay_resume", "release_go",
 })
 
 

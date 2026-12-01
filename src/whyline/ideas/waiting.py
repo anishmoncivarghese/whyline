@@ -150,7 +150,7 @@ def _redact_line(line: str, rules) -> str:
     return joined
 
 
-def safe_text(text: str, *, lines: int = 20, rules=None) -> str:
+def safe_text(text: str, *, lines: int = 20, rules=None, limit: int | None = None) -> str:
     """``text`` with every secret replaced by \u2022\u2022\u2022, cut for Telegram."""
     from whyline.ideas import bot
     from whyline.security import secrets as secret_scan
@@ -168,7 +168,8 @@ def safe_text(text: str, *, lines: int = 20, rules=None) -> str:
         kept = kept[:start] + [_MASK]
     else:
         kept = [_MASK]
-    return "\n".join(kept[: max(lines, 0)])[: bot._MESSAGE_LIMIT - len(_DONE)]
+    cut = bot._MESSAGE_LIMIT - len(_DONE) if limit is None else limit
+    return "\n".join(kept[: max(lines, 0)])[:cut]
 
 
 def kind_enabled(conn: sqlite3.Connection) -> Callable[[str], bool]:
