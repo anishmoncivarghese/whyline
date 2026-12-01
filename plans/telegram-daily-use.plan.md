@@ -276,7 +276,7 @@ Rules every task keeps:
   - that the security Allow stays in the console
   Verify with `uv run pytest -q`.
 
-- [ ] QUE-1: Queue state, lock and log
+- [x] QUE-1: Queue state, lock and log
   Create `src/whyline/queue/__init__.py`, `src/whyline/queue/state.py` and `tests/queue/test_state.py` only.
   1. `@dataclass class Item`: `plan: str` (path relative to the repository), `after: str = "release"` (`release` or `carry-on`), `bump: str = "patch"` (`patch` or `minor`), `ask: bool = False`, `state: str = "waiting"`, `stage: str = ""`, `version: str = ""`, `base_commit: str = ""` (HEAD when its relay started), `started: str = ""`, `finished: str = ""`, `hold_reason: str = ""`.
      - `state` is one of `waiting`, `running`, `releasing`, `waiting-for-you`, `held`, `done`, `skipped`.
