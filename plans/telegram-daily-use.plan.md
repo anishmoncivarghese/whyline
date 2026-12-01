@@ -287,7 +287,7 @@ Rules every task keeps:
   6. `log(root, line)` appends `<ISO time> <line>` to `.git/whyline-queue/queue.log`, after redaction, and keeps the last 2000 lines.
   Tests: round trip, unknown keys kept, a newer schema refused with its sentence, `current` and `active`, the lock taken over from a dead pid and refused for a live one, the log redacting a secret and a home path, and the log trimmed.
 
-- [ ] QUE-2: Order, edits and warnings
+- [x] QUE-2: Order, edits and warnings
   Create `src/whyline/queue/edit.py` and `tests/queue/test_edit.py` only.
   1. `candidates(root) -> list[PlanInfo]`: plans from `console.relay_ops.list_plans` that are in `plans/` itself (not `plans/done/`) and have unticked tasks.
   2. `suggest_order(root, plans) -> list[str]`: the order of the plan names in `plans/RUN-ORDER.md`'s table when that file exists; plans not in it follow, ordered by each one's `Runs after \`plans/<name>\`` line where it names another candidate, then by name. A cycle in the `Runs after` lines falls back to by name.
