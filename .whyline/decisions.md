@@ -51145,3 +51145,81 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 265f2bd6222e4709b2482169afe79634 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T08:07:07.365Z"} -->
+
+## 2026-12-01 — Why/Ask taps run release.cli._why/_ask_agent with captured output, audited as inline requests
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-3
+
+**Because:** same function the CLI calls, no subprocess; request moved queued->running->done inline so the worker never claims these card-only actions
+
+**Rejected:**
+
+- Reimplement Failure.text() — drifts from the CLI
+- Leave request queued — worker would claim an action it cannot run
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 7006afd5a7084391bdd33fe55da52c44 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T08:10:38.799Z"} -->
+
+## 2026-12-01 — Fail WAIT-3: relay_why loses the last 2 lines of the 20-line log tail after safe_text
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-3
+
+**Because:** relay_why returns pause_line + blank line + last 20 log lines (22 lines), and _audited passes it through safe_text(work()) with default lines=20, which slices kept[:20] and drops the final 2 lines of the relay log (the most recent lines). Verified directly with a 30-line relay log: relay_why ended at 'log line 30' while safe_text(relay_why) ended at 'log line 28'. All other WAIT-3 requirements and full pytest suite (uv run pytest -q, exit 0) passed.
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 6409e67ed6c44dd3ab2670a719891bda -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T08:37:38.648Z"} -->
+
+## 2026-12-01 — relay Why passes lines=_LOG_LINES+10 to safe_text so header plus all 20 log lines survive
+
+**Actor:** claude
+**Role:** implementer
+**Task:** WAIT-3
+
+**Because:** safe_text default of 20 lines cut the newest 2 log lines of the 22-line reply
+
+**Rejected:**
+
+- Raising safe_text's default — would loosen every other card
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 8aabc5e30efd40599741fff5dc567647 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T08:38:29.401Z"} -->
+
+## 2026-12-01 — Pass WAIT-3: all Why/Ask tap behaviors, relay_why log tail fix, and full pytest suite pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** WAIT-3
+
+**Because:** Verified relay_why now preserves pause_line plus all 20 log lines through safe_text via lines=_LOG_LINES+10, all four actions are registered read-only with approval none and audited inline, relay_ask uses the pending-question mechanism, stale/done taps return out-of-date, typed why returns help text, and both targeted tests (131 passed) and full pytest suite (uv run pytest -q, exit 0) passed.
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 8a165aba81064081a0142703ba27d465 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T09:05:15.972Z"} -->
+
+## 2026-12-01 — Approve WAIT-3 Why and Ask taps after spec, tests, and full pytest
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** WAIT-3
+
+**Because:** Four card-only actions are writes=False with approval none; release Why/Ask call the CLI functions in-process; relay Why sends pause_line plus the last 20 log lines through safe_text with lines=_LOG_LINES+10 so the tail survives; relay Ask uses the Refine pending-question path and whyline.relaychat.ask.ask; stale and done taps return This card is out of date; typed why is help; tests cover each required case; uv run pytest -q exited 0
+
+**Rejected:**
+
+- Request changes for the queued-to-running race before work runs — the window is tiny and turn actions already occupy the single runner
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: aa155cc8100348408f794dbbdadc6d89 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T09:39:47.557Z"} -->

@@ -256,3 +256,113 @@ def test_safe_text_hides_private_key_running_past_line_cut():
     out = waiting.safe_text(text)
     assert "MIIEowIBAAKCAQEA" not in out
     assert "BEGIN RSA" not in out
+
+
+# --- Why and Ask taps -----------------------------------------------------------
+
+CHAT = 5
+
+
+def seed(conn, kind, tmp_path):
+    """One card for repo ``app`` rooted at tmp_path; returns {button text: data}."""
+    from whyline.ideas import setup
+
+    conn.execute(
+        "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (setup.REPOS_KEY, json.dumps({"app": str(tmp_path)})),
+    )
+    allow(conn, CHAT)
+    waiting.sync(conn, [item(kind)], enabled=ON)
+    cells = json.loads(outbox(conn)[0]["buttons_json"])[0]
+    return {c["text"]: c["callback_data"] for c in cells}
+
+
+def press(conn, data):
+    row = {"update_id": 1, "chat_id": CHAT, "message_id": 5, "text": "",
+           "callback_data": data, "callback_id": "cb", "kind": "callback_query", "handled": 0}
+    bot.handle(conn, row)
+    return outbox(conn)[-1]["text"]
+
+
+def say(conn, text):
+    row = {"update_id": 2, "chat_id": CHAT, "message_id": 6, "text": text,
+           "callback_data": None, "callback_id": None, "kind": "message", "handled": 0}
+    bot.handle(conn, row)
+    return outbox(conn)[-1]["text"]
+
+
+def requests_for(conn, action):
+    return conn.execute("SELECT * FROM requests WHERE action = ?", (action,)).fetchall()
+
+
+@pytest.mark.parametrize("name,kind,button,data", [
+    ("release_why", waiting.RELEASE_STOPPED, "Why", "why text"),
+    ("release_ask", waiting.RELEASE_STOPPED, "Ask agent", "agent answer"),
+    ("relay_why", waiting.RELAY_STOPPED, "Why", "Paused at WAIT-3"),
+])
+def test_read_only_tap_calls_function_with_card_root_and_audits(
+        conn, tmp_path, monkeypatch, name, kind, button, data):
+    seen = []
+    monkeypatch.setattr(waiting, name, lambda root: seen.append(root) or data)
+    taps = seed(conn, kind, tmp_path)
+    assert press(conn, taps[button]) == data
+    assert seen == [tmp_path]
+    rows = requests_for(conn, name)
+    assert len(rows) == 1 and rows[0]["state"] == "done"
+
+
+def test_tap_reply_goes_through_safe_text(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(waiting, "release_why", lambda root: "token ghp_a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 leaked")
+    taps = seed(conn, waiting.RELEASE_STOPPED, tmp_path)
+    assert "ghp_" not in press(conn, taps["Why"])
+
+
+def test_relay_why_keeps_pause_line_and_all_twenty_log_lines(conn, tmp_path, monkeypatch):
+    from whyline_relay import state as relay_state
+    from whyline_relay import status
+
+    log = tmp_path / "relay.log"
+    log.write_text("\n".join(f"log line {n}" for n in range(1, 31)), encoding="utf-8")
+    monkeypatch.setattr(status, "pause_state", lambda root: None)
+    monkeypatch.setattr(status, "pause_line", lambda state: "Paused at WAIT-3")
+    monkeypatch.setattr(relay_state, "load", lambda root: type("S", (), {"log_path": str(log)})())
+    taps = seed(conn, waiting.RELAY_STOPPED, tmp_path)
+    lines = press(conn, taps["Why"]).splitlines()
+    assert lines[0] == "Paused at WAIT-3"
+    assert lines[-1] == "log line 30"
+    assert lines[2:] == [f"log line {n}" for n in range(11, 31)]
+
+
+def test_relay_ask_takes_next_message_as_question(conn, tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(waiting, "relay_ask", lambda root, q: asked.append((root, q)) or "because")
+    taps = seed(conn, waiting.RELAY_STOPPED, tmp_path)
+    assert press(conn, taps["Ask"]) == "What do you want to ask about the app relay?"
+    assert requests_for(conn, "relay_ask") == []
+    assert say(conn, "why did it stop?") == "because"
+    assert asked == [(tmp_path, "why did it stop?")]
+    assert len(requests_for(conn, "relay_ask")) == 1
+    assert conn.execute("SELECT COUNT(*) FROM ideas").fetchone()[0] == 0
+
+
+def test_stale_tap_is_refused(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(waiting, "release_why", lambda root: pytest.fail("ran"))
+    taps = seed(conn, waiting.RELEASE_STOPPED, tmp_path)
+    bad = taps["Why"][:-1] + ("a" if taps["Why"][-1] != "a" else "b")
+    assert press(conn, bad) == waiting.OUT_OF_DATE
+    assert requests_for(conn, "release_why") == []
+
+
+def test_tap_on_done_row_is_refused(conn, tmp_path, monkeypatch):
+    monkeypatch.setattr(waiting, "release_why", lambda root: pytest.fail("ran"))
+    taps = seed(conn, waiting.RELEASE_STOPPED, tmp_path)
+    waiting.sync(conn, [], enabled=ON)
+    assert press(conn, taps["Why"]) == waiting.OUT_OF_DATE
+
+
+def test_typed_why_without_card_gets_help(conn, monkeypatch):
+    monkeypatch.setattr(waiting, "release_why", lambda root: pytest.fail("ran"))
+    monkeypatch.setattr(waiting, "relay_why", lambda root: pytest.fail("ran"))
+    assert say(conn, "why") == waiting.WHY_HELP
+    assert conn.execute("SELECT COUNT(*) FROM ideas").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0

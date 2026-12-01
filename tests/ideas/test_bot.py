@@ -2423,6 +2423,9 @@ def test_help_lists_each_enabled_verb_with_an_example(conn, token):
     bot.handle(conn, _message("/help", message_id=9))
     text = _outbox(conn, "message")[0]["text"]
     for name, spec in actions.REGISTRY.items():
+        if name in actions.CARD_ONLY:
+            assert f"{spec.verb}:" not in text
+            continue
         assert f"{spec.verb}: {spec.summary}. Example: " in text
 
 

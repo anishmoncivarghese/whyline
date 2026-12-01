@@ -50,7 +50,18 @@ REGISTRY: Mapping[str, Action] = MappingProxyType({
     "do_task": Action("do_task", "do", True, "long", "tap", "tap", "Start a relay task"),
     "stop": Action("stop", "stop", True, "instant", "tap", "tap", "Stop a running job"),
     "research": Action("research", "research", False, "long", "none", "none", "Research a question"),
+    "release_why": Action(
+        "release_why", "release why", False, "instant", "none", "none", "Why a release stopped"),
+    "release_ask": Action(
+        "release_ask", "release ask", False, "turn", "none", "none", "Ask an agent about a stopped release"),
+    "relay_why": Action(
+        "relay_why", "relay why", False, "instant", "none", "none", "Why a relay stopped"),
+    "relay_ask": Action(
+        "relay_ask", "relay ask", False, "turn", "none", "none", "Ask about a relay"),
 })
+
+# Reached only from a waiting card's buttons, so help does not list them.
+CARD_ONLY = frozenset({"release_why", "release_ask", "relay_why", "relay_ask"})
 
 
 def _kv(conn: sqlite3.Connection, key: str) -> str | None:

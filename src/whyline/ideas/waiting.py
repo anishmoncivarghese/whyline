@@ -277,3 +277,138 @@ def sync(
     ).fetchall():
         if (row["repo"], row["kind"], row["key"]) not in live:
             _clear(conn, row)
+
+
+# --- Why and Ask taps (read-only) ---------------------------------------------
+
+OUT_OF_DATE = "This card is out of date."
+WHY_HELP = "Tap Why on a waiting card to see why it stopped."
+_LOG_LINES = 20
+
+
+def is_tap(data: str | None) -> bool:
+    return bool(data) and data.startswith("wt:")
+
+
+def _call_release_cli(call: Callable) -> str:
+    """Run a ``whyline release`` command function and return what it printed."""
+    import contextlib
+    import io
+
+    from whyline.release import cli as release_cli
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = call(release_cli)
+    if code == release_cli.EXIT_OK:
+        return out.getvalue().strip()
+    return err.getvalue().strip() or out.getvalue().strip() or "That did not work."
+
+
+def release_why(root: Path) -> str:
+    """The text ``whyline release why`` prints."""
+    return _call_release_cli(lambda cli: cli._why(None, root, None))
+
+
+def release_ask(root: Path) -> str:
+    """The answer ``whyline release ask`` prints."""
+    return _call_release_cli(lambda cli: cli._ask_agent(None, root, None))
+
+
+def relay_why(root: Path) -> str:
+    """The relay's pause line, then the last lines of its log."""
+    from whyline_relay import state as relay_state
+    from whyline_relay import status
+
+    line = status.pause_line(status.pause_state(root)) or "The relay is not paused."
+    saved = relay_state.load(root)
+    tail = ""
+    if saved is not None and saved.log_path:
+        try:
+            lines = Path(saved.log_path).read_text(
+                encoding="utf-8", errors="replace").splitlines()
+            tail = "\n".join(lines[-_LOG_LINES:])
+        except OSError:
+            tail = ""
+    return line + ("\n\n" + tail if tail else "")
+
+
+def relay_ask(root: Path, question: str) -> str:
+    from whyline.relaychat import ask
+
+    return ask.ask(root, question).text
+
+
+def _audited(conn: sqlite3.Connection, chat_id: int, action: str, args: dict,
+             work: Callable[[], str], lines: int = 20) -> str:
+    """Record one request, run ``work`` and send its text through ``safe_text``."""
+    import os
+
+    from whyline.ideas import requests, store
+
+    created = requests.create(
+        conn, channel="telegram", actor=str(chat_id), chat_id=chat_id,
+        action=action, args=args, proposed_by="keyword",
+    )
+    if created.state != "queued":
+        return created.error or "That is turned off in the console."
+    with store._txn(conn):
+        requests._move(conn, requests._require(conn, created.id), "running",
+                       started_at=store._now(), pid=os.getpid())
+    try:
+        text = safe_text(work(), lines=lines)
+    except Exception as error:  # noqa: BLE001 - a failed lookup is told, not raised
+        requests.finish(conn, created.id, error=str(error))
+        return safe_text(f"That did not work: {error}")
+    requests.finish(conn, created.id)
+    return text
+
+
+def handle_tap(conn: sqlite3.Connection, data: str, chat_id: int) -> str:
+    """The reply to a ``wt:<action>:<row>:<code>`` tap. Only Why and Ask run here."""
+    from whyline.ideas import bot, confirm, setup
+
+    parts = data.split(":")
+    if len(parts) != 4 or not parts[2].isdigit():
+        return OUT_OF_DATE
+    _, name, row_s, code = parts
+    if name not in ("why", "ask"):
+        return "Not available yet."
+    row = conn.execute(
+        "SELECT * FROM waiting_cards WHERE id = ?", (int(row_s),)
+    ).fetchone()
+    if row is None or row["state"] != "open":
+        return OUT_OF_DATE
+    if not confirm.consume(
+        conn, code, scope="waiting",
+        subject=f"waiting:{row['id']}:{row['nonce']}:{name}", actor=str(chat_id),
+    ):
+        return OUT_OF_DATE
+    path = setup.list_repos(conn).get(row["repo"])
+    if not path:
+        return OUT_OF_DATE
+    root = Path(path)
+    is_release = row["kind"] == RELEASE_STOPPED
+    action = f"{'release' if is_release else 'relay'}_{name}"
+    args = {"repo": row["repo"]}
+    if name == "why":
+        work = (lambda: release_why(root)) if is_release else (lambda: relay_why(root))
+        # The relay's header lines come before its 20 log lines; keep them all.
+        return _audited(conn, chat_id, action, args, work,
+                        lines=_LOG_LINES + 10 if not is_release else 20)
+    if is_release:
+        return _audited(conn, chat_id, action, args, lambda: release_ask(root))
+    bot._set_open(conn, chat_id,
+                  {"kind": "relay_ask", "repo": row["repo"], "root": str(root)})
+    return f"What do you want to ask about the {row['repo']} relay?"
+
+
+def answer_relay_ask(conn: sqlite3.Connection, chat_id: int, question: dict, text: str) -> str:
+    """The chat's next message is the question; answer it with the relay chat."""
+    root = str(question.get("root") or "")
+    asked = text.strip()
+    if not asked or not root:
+        return OUT_OF_DATE
+    return _audited(conn, chat_id, "relay_ask",
+                    {"repo": question.get("repo"), "question": asked},
+                    lambda: relay_ask(Path(root), asked))

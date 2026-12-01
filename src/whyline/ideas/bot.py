@@ -202,7 +202,7 @@ def help_text(conn: sqlite3.Connection) -> str:
     current = actions.policy(conn)
     lines = ["Commands:"]
     for name, spec in actions.REGISTRY.items():
-        if not current[name]["enabled"]:
+        if not current[name]["enabled"] or name in actions.CARD_ONLY:
             continue
         example = _HELP_EXAMPLES.get(name, f"/{spec.verb}")
         lines.append(f"{spec.verb}: {spec.summary}. Example: {example}")
@@ -251,6 +251,16 @@ def handle(
     text = _field(inbound, "text") or ""
     callback = _field(inbound, "callback_data")
     question = _open_for(conn, int(chat_id))
+    from whyline.ideas import waiting
+
+    if waiting.is_tap(callback):
+        _say(conn, inbound, waiting.handle_tap(conn, callback, int(chat_id)))
+        _mark_handled(conn, inbound)
+        return
+    if not callback and not question and text.strip().lower().lstrip("/") == "why":
+        _say(conn, inbound, waiting.WHY_HELP)
+        _mark_handled(conn, inbound)
+        return
     routed = intent.route(text, callback, open_question=question)
     _dispatch(conn, inbound, routed, run_fn, http=http, now=now)
     _mark_handled(conn, inbound)
@@ -1361,6 +1371,11 @@ def _answer(conn, row, routed: intent.Intent) -> None:
     q_kind = question.get("kind")
     if q_kind == "research_ask":
         _research_followup(conn, row, routed, question)
+        return
+    if q_kind == "relay_ask":
+        from whyline.ideas import waiting
+
+        _say(conn, row, waiting.answer_relay_ask(conn, chat_id, question, routed.text))
         return
     if q_kind not in {"refine", "plan_question", "change_plan"}:
         _say(conn, row, "Nothing is waiting for an answer.")
