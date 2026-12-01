@@ -218,7 +218,7 @@ Rules every task keeps:
   4. The worker tick calls `waiting.sync(conn, waiting.scan(setup.list_repos(conn)), enabled=…)` after `watch.tick`, inside the same try/except, so a failure is logged and never stops the worker.
   Tests: `test_one_card_per_stop`, `test_cleared_stop_edits_card`, `test_card_text_is_redacted` (a `ghp_` token in a reason), a disabled kind sends nothing, no allowed chat sends nothing and records nothing, and a sync error does not stop the worker tick.
 
-- [ ] WAIT-3: Why and Ask taps (read-only)
+- [x] WAIT-3: Why and Ask taps (read-only)
   Edit `src/whyline/ideas/actions.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/waiting.py` and their tests only.
   1. Register actions `release_why`, `release_ask`, `relay_why` and `relay_ask` in `actions.py`. Each has `writes=False` and approval `none`.
   2. **Why.**
