@@ -51446,3 +51446,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 78080b7d5cc5461698e9902b379f8539 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T15:13:00.058Z"} -->
+
+## 2026-12-01 — Queue.notice is set as a plain instance attribute by edits, not a dataclass field
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-2
+
+**Because:** state.py is outside QUE-2's files; a field would be saved via _QUEUE_KEYS, but notice must not be saved
+
+**Rejected:**
+
+- add a notice field to Queue — edits state.py and would be persisted
+
+**Files:** src/whyline/queue/edit.py
+
+<!-- whyline-event: d9151c49bd7d4b469581409c03bfc4d1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T15:14:33.945Z"} -->
+
+## 2026-12-01 — Fail QUE-2 testing: edit.warnings misses Runs-after warnings for repo-relative Item.plan paths and skipped dependencies
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-2
+
+**Because:** QUE-1 defines Item.plan as a repo-relative path (e.g. plans/b.plan.md), but warnings() keys unfinished by info.name and looks up item.plan verbatim, silently returning [] for plans/b.plan.md; it also adds skipped items to earlier, suppressing warnings when a dependency was skipped
+
+**Files:** src/whyline/queue/edit.py
+
+<!-- whyline-event: 5d511b63e5f1475991472dd3ab482d03 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T15:20:06.574Z"} -->
+
+## 2026-12-01 — warnings() normalizes Item.plan to its stem; skipped items don't count as earlier
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-2
+
+**Because:** Item.plan is a repo-relative path per QUE-1 while candidates are keyed by stem; a skipped dependency never runs so it must not suppress the warning
+
+**Files:** src/whyline/queue/edit.py
+
+<!-- whyline-event: 1ff185183ce64c1887bb4a8a76320383 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T15:20:44.568Z"} -->
+
+## 2026-12-01 — Pass QUE-2 testing: edit.warnings fixes verified and full suite passes
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-2
+
+**Because:** warnings() now normalizes repo-relative Item.plan paths to their stem and excludes skipped items from earlier; all 26 queue/edit tests and the full test suite pass
+
+**Files:** src/whyline/queue/edit.py, tests/queue/test_edit.py
+
+<!-- whyline-event: c1e0b788e6184d398dbba9f00195d66c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T15:48:58.612Z"} -->
+
+## 2026-12-01 — Approve QUE-2: queue order, edits and warnings match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-2
+
+**Because:** edit.py implements candidates, suggest_order, edits, asks, warnings and releases as specified; tests cover each case including repo-relative Item.plan stems and skipped dependencies; uv run pytest -q exited 0
+
+**Rejected:**
+
+- request changes for .whyline/decisions.md — those rows are required whyline notes, not out-of-scope implementation
+
+**Files:** src/whyline/queue/edit.py
+
+<!-- whyline-event: 00ca5ebb900b414487023e0c540b2355 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T16:19:59.048Z"} -->
