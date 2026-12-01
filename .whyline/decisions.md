@@ -51390,3 +51390,59 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 1b2b276efb05475ba8537aa522e8af3a -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T14:05:53.784Z"} -->
+
+## 2026-12-01 — Queue Item/Queue keep unknown JSON keys in a non-compared extra dict; lock uses O_EXCL create
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-1
+
+**Because:** future schema-1 additions must survive a save by an older writer; O_EXCL avoids two runners both taking a missing lock
+
+**Rejected:**
+
+- plain dataclass(**data) — drops or crashes on unknown keys
+
+**Files:** src/whyline/queue/state.py
+
+<!-- whyline-event: 038ace596b5c4348a1e894365b936ca4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T14:07:08.202Z"} -->
+
+## 2026-12-01 — Fail QUE-1 testing: tests/queue/__init__.py shadows stdlib queue and breaks the full test suite; running()/acquire() also pass pid 0 to pid_alive
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-1
+
+**Because:** Running .venv/bin/pytest -x --reruns 0 fails with ImportError: cannot import name 'Queue' from 'queue' (/Users/anish/agentdock/tests/queue/__init__.py) in textual console tests because tests/queue/__init__.py shadows stdlib queue on sys.path; also running() returns True when no lock file exists if pid_alive returns True for 0
+
+**Files:** tests/queue/__init__.py, src/whyline/queue/state.py
+
+<!-- whyline-event: 7e4b6e0e3aac46df89e3f79f2d76f904 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T14:15:18.546Z"} -->
+
+## 2026-12-01 — Pass QUE-1 testing: full test suite and all queue state, lock, and log checks pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-1
+
+**Because:** Removed tests/queue/__init__.py resolves stdlib queue shadowing across the full pytest suite (0 failures), running()/acquire() no longer pass pid 0 to pid_alive on missing or corrupt locks, and all 10 tests in tests/queue/test_state.py pass
+
+**Files:** src/whyline/queue/state.py, tests/queue/test_state.py
+
+<!-- whyline-event: 5c2fd9a345f147ddbc776a3f1c80cf03 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T14:43:57.981Z"} -->
+
+## 2026-12-01 — Approve QUE-1 queue state, lock, and log
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-1
+
+**Because:** Item/Queue, atomic load/save with unknown keys kept, current/active, O_EXCL lock takeover of a dead pid, and a redacted 2000-line log match the spec; the tests cover every required case; uv run pytest -q exits 0 with no failures
+
+**Files:** src/whyline/queue/state.py, src/whyline/queue/__init__.py, tests/queue/test_state.py
+
+<!-- whyline-event: 78080b7d5cc5461698e9902b379f8539 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T15:13:00.058Z"} -->
