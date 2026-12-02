@@ -1044,3 +1044,12 @@ def test_handoff_help_lists_issue(capsys):
     with pytest.raises(SystemExit):
         cli.main(["handoff", "--help"])
     assert "--issue" in capsys.readouterr().out
+
+
+def test_queue_is_registered_and_dispatches(monkeypatch):
+    from whyline.queue import cli as queue_cli
+
+    seen = []
+    monkeypatch.setattr(queue_cli, "run", lambda args: seen.append(args.queue_command) or 0)
+    assert cli.main(["queue", "status"]) == 0
+    assert seen == ["status"]

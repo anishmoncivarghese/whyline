@@ -51787,3 +51787,87 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 404429f1867c454296bedd2f8f004385 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-02T01:03:42.764Z"} -->
+
+## 2026-12-02 — Queue CLI start refusals call release_ready._clean/_gh_auth/_origin directly, not the full Ready check
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-7
+
+**Because:** Start only needs dirty, sign-in and remote; the full check runs slow security and sync items and needs a version
+
+**Rejected:**
+
+- release_ready.check filtered by key — slow, needs a next version just to start
+
+**Files:** src/whyline/queue/cli.py
+
+<!-- whyline-event: 24520eaccd074eae9f248918e6395bc6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T01:07:56.944Z"} -->
+
+## 2026-12-02 — Pass QUE-7: queue CLI commands, plan resolution, start refusals, hidden runner commands, and full test suite verified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-7
+
+**Because:** All QUE-7 requirements behave as specified: queue subcommands dispatch to edit/runner/goahead/stages, plan resolution rejects paths outside plans/ and non-candidates, start prompts/refusals/detached spawn work, run and stage are hidden from --help, and both targeted tests (tests/queue, tests/test_cli.py, tests/test_perf.py) and the full pytest suite (uv run pytest -q) passed with exit code 0
+
+**Files:** src/whyline/queue/cli.py, src/whyline/cli.py, tests/queue/test_cli.py, tests/test_cli.py
+
+<!-- whyline-event: 05d8bea89c8648139b33771e2272d61c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T01:35:33.100Z"} -->
+
+## 2026-12-02 — Start must not refuse an active queue whose runner is not live
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-7
+
+**Because:** QUE-7 refuses start only when a queue is running, meaning the lock/pid. resume does not spawn, so hold then resume then start is the CLI path to continue, and QUE-9 has to call this same start function after a dead runner. state.active is true in all of those cases, so the extra check blocks the only user-facing spawn.
+
+**Rejected:**
+
+- keeping state.active as a second-start guard — it also blocks restart after hold/resume and after a crash
+
+**Files:** src/whyline/queue/cli.py, tests/queue/test_cli.py
+
+<!-- whyline-event: ccc541fbaa754324b22826bd363a2baf -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T02:07:43.604Z"} -->
+
+## 2026-12-02 — Pass QUE-7 (round 5): start allows restarting an active queue without a live runner, and full test suite passes
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-7
+
+**Because:** Verified _start_refusal checks state.running(root) only (not state.active), allowing start to spawn for a started unfinished queue when no runner is live, alongside all QUE-7 CLI subcommands, plan resolution, start refusals, hidden runner commands, and full pytest suite (uv run pytest -q exited 0)
+
+**Files:** src/whyline/queue/cli.py, tests/queue/test_cli.py, src/whyline/cli.py, tests/test_cli.py
+
+<!-- whyline-event: e97294b3772445c6bb1286ee2ecbc615 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T02:37:21.335Z"} -->
+
+## 2026-12-02 — list
+
+**Task:** QUE-7
+
+<!-- whyline-event: 3e66ad4c877448b681632ec67fcae51c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T02:37:52.501Z"} -->
+
+## 2026-12-02 — Approve QUE-7: queue CLI, start refusals, hidden runner commands, and tests match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-7
+
+**Because:** uv run pytest -q exited 0; start refuses only a live runner so hold/resume/start and a dead runner can spawn; commands dispatch to edit/runner/goahead/stages; plans resolve against candidates and queue items; run and stage stay hidden
+
+**Rejected:**
+
+- requesting an install-check stage test — the spec asks for each command, start refusals, outside-plan names, status states, and hidden help, which the tests already cover
+
+**Files:** src/whyline/queue/cli.py, tests/queue/test_cli.py, src/whyline/cli.py, tests/test_cli.py
+
+<!-- whyline-event: ba910bea94d04a86a2f65438f01032db -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T03:09:42.190Z"} -->
