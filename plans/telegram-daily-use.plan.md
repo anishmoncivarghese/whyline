@@ -378,7 +378,7 @@ Rules every task keeps:
   3. Exit code 0 on success, 1 for a refusal, with the sentence on stderr.
   Tests: each command calling its function, the start question and `--yes`, each start refusal, a plan name outside the candidates refused, the status lines for every state, and the hidden commands absent from `--help`.
 
-- [ ] QUE-8: The Queue screen: setting up
+- [x] QUE-8: The Queue screen: setting up
   Create `src/whyline/console/queue_screen.py` and `tests/console/test_queue_screen.py`. Edit `src/whyline/console/tui.py` (open it from the Relay screen's buttons and the command list) and its test.
   1. `QueueScreen` lists `edit.candidates` in `edit.suggest_order`, one row each:
      - a checkbox
