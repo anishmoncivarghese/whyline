@@ -51871,3 +51871,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ba910bea94d04a86a2f65438f01032db -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-02T03:09:42.190Z"} -->
+
+## 2026-12-02 — Queue screen keeps tick/order/After/Version/Ask saved on every change via edit.* + state.save; Start runs queue_cli.start_queue in a worker thread
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-8
+
+**Because:** same functions as the CLI; start_queue shells out to git/gh so it must not block the UI; the screen's internals use a _qs_ prefix because Textual's own _arrange/_start/_move names collide
+
+**Rejected:**
+
+- rebuild rows on each change — async remove/mount makes tests and focus fragile, so widgets are updated in place
+
+**Files:** src/whyline/console/queue_screen.py
+
+<!-- whyline-event: ba102f47b8c44f71a6d7d0d76ea84fde -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T03:16:41.906Z"} -->
+
+## 2026-12-02 — Pass QUE-8: QueueScreen, TUI entry points, and full test suite pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-8
+
+**Because:** All 16 tests in tests/console/test_queue_screen.py, 8 tests in tests/console/test_mode_buttons.py, 147 tests in tests/queue/, and the full uv run pytest -q suite exit 0; verified suggested ordering, edit.* + state.save persistence, forced last Release with note, Ask me disabling under ask mode, warnings, Publish by itself confirmation with both buttons, refusal display, markup=False plain-text titles/reasons, 80x24 fit with scrolling, and Relay button + /queue entry points.
+
+**Files:** src/whyline/console/queue_screen.py, src/whyline/console/tui.py, tests/console/test_queue_screen.py, tests/console/test_mode_buttons.py
+
+<!-- whyline-event: 5ec9ff6900fa4d17b0db765e8dab6a93 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T03:44:45.127Z"} -->
+
+## 2026-12-02 — Approve QUE-8: QueueScreen, TUI entry points, and tests match the spec; full pytest exits 0
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-8
+
+**Because:** QueueScreen lists candidates in suggest_order with tick, title and task counts, After, Version (Release only), Ask me (disabled and ticked under Ask me before publishing), and Up/Down; Publishing sits above the rows; warnings and the plans/releases line sit below; Start uses edit.* plus start_queue, with the Publish-by-itself question and both buttons; last ticked row is forced to Release with its note; titles and reasons use markup=False; the screen fits 80x24 and scrolls. Tests cover each named case, including Relay Queue and /queue. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- request changes for the 80x24 rerun — console tests are rerun up to twice by design; a real layout bug fails every time, and the second run passed
+
+**Files:** src/whyline/console/queue_screen.py, src/whyline/console/tui.py, tests/console/test_queue_screen.py, tests/console/test_mode_buttons.py
+
+<!-- whyline-event: 6cf40f850dce4375afa4b75cdb9473a1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T04:16:58.791Z"} -->

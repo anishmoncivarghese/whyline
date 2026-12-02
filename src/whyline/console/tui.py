@@ -102,7 +102,7 @@ _MODES = ("chat", "relay", "agents", "assistant", "workflows", "research")
 _MODE_BUTTONS = {
     "chat": ("model", "brainstorm", "history"),
     "relay": ("relay-run", "relay-plan", "relay-setup", "relay-resume", "relay-issues", "relay-check",
-              "relay-release", "relay-docs"),
+              "relay-release", "relay-queue", "relay-docs"),
     "agents": (
         "agents-new",
         "agents-list",
@@ -4254,6 +4254,7 @@ class WhylineConsoleApp(App):
                 Button("Retry stage", id="relay-retry-stage", disabled=True),
                 Button("Resolve", id="relay-resolve", disabled=True),
                 Button("Release", id="relay-release", disabled=True),
+                Button("Queue", id="relay-queue"),
                 Button("Docs", id="relay-docs"),
                 Button("New", id="agents-new"),
                 Button("Agents", id="agents-list"),
@@ -4544,6 +4545,8 @@ class WhylineConsoleApp(App):
             self._launch_relay(retry_args)
         elif button_id == "relay-release":
             self._open_release()
+        elif button_id == "relay-queue":
+            self._open_queue()
         elif button_id == "relay-docs":
             self.open_docs()
         elif button_id == "relay-resolve":
@@ -5180,6 +5183,9 @@ class WhylineConsoleApp(App):
                 self._set_awake({"": None, "on": True, "off": False}[arg])
             else:
                 self.render_event(SessionEvent(kind="error", text="Use /awake, /awake on, or /awake off."))
+            return True
+        if command == "/queue":
+            self._open_queue()
             return True
         if command == "/reset-backup" and self._cb_chain_busy():
             self.render_event(SessionEvent(kind="error", text=RESET_BUSY_TEXT))
@@ -6423,6 +6429,13 @@ class WhylineConsoleApp(App):
 
         self.push_screen(DocsScreen(self.session.root, set_slug=set_slug, kind=kind),
                          self._docs_closed)
+
+    def _open_queue(self) -> None:
+        if self._refuse_in_home():
+            return
+        from whyline.console.queue_screen import QueueScreen
+
+        self.push_screen(QueueScreen(self.session.root))
 
     def _open_release(self) -> None:
         if self._refuse_in_home():
