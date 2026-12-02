@@ -406,7 +406,7 @@ Rules every task keeps:
   6. When the queue's runner is not alive but the queue is active and not held (the Mac restarted), the screen says `The queue isn't running` with **Start it again**, which calls the same start function.
   Tests: each state's row text, the 2-second refresh with fakes, controls only on waiting rows, each button calling its function, Publish needing the second yes, a refused resume shown, the three title forms, and **Start it again**.
 
-- [ ] QUE-10: Telegram cards for the queue
+- [x] QUE-10: Telegram cards for the queue
   Edit `src/whyline/ideas/waiting.py`, `src/whyline/ideas/actions.py`, `src/whyline/ideas/bot.py` and their tests only.
   1. `waiting.scan` gains three kinds, read from each repo's queue file:
      - `queue_held`: text `<repo> queue is holding at <plan stem>: <reason>. <n> plans are waiting behind this.` Buttons: `queue_resume`. When the hold comes from a stopped relay or release, that stop's own card (WAIT-1) is still sent, and this card follows it.
