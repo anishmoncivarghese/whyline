@@ -393,7 +393,7 @@ Rules every task keeps:
   5. All plan titles and reasons are shown with `markup=False`. The screen fits 80x24 and scrolls its rows.
   Tests: the rows in suggested order, ticking and reordering saved through `edit`, the last row forced to Release with its note, **Ask me** disabled under the queue setting, the warnings shown, the publish question and both its buttons, a refusal shown, a title with square brackets shown as plain text, and the fit at 80x24.
 
-- [ ] QUE-9: The Queue screen: while it runs
+- [x] QUE-9: The Queue screen: while it runs
   Edit `src/whyline/console/queue_screen.py`, `src/whyline/console/tui.py` and their tests only.
   1. While `queue.state.active`, the screen shows one row per item with its state in words: `waiting`, `running · <task>, <done> of <total> tasks`, `releasing · <step title>`, `waiting for you`, `held`, `done · v<version>`, `done · carried on`, `skipped`. It refreshes every 2 seconds from the queue file, the relay's live status (`relay_ops.live_status`) and the release state.
   2. Waiting rows keep their controls from QUE-8, plus **Remove**. **Add a plan** lists the candidates not in the queue. The running row has no controls.
