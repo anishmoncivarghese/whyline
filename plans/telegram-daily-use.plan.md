@@ -354,7 +354,7 @@ Rules every task keeps:
   7. The console's `_plan_release_due` returns False while `queue.state.active` is true for the checkout, so `Release when a plan completes` does not start a second release.
   Tests: `test_hold_never_skips_ahead` (a hold injected at each of the five stages, then ten more `step` calls: the position and every later item's state are unchanged), `test_release_is_not_started_twice`, `test_skip_refused_after_a_commit`, a three-item queue with one carry-on run to `finished` with fakes, the summary line, hold after current, resume refused while the relay is paused, resume skipping a release finished by hand, stop refused during a release, an exception becoming a hold with the lock released, and each stage spawned as its own process.
 
-- [ ] QUE-6: The go-ahead
+- [x] QUE-6: The go-ahead
   Create `src/whyline/queue/goahead.py` and `tests/queue/test_goahead.py`. Edit `src/whyline/queue/runner.py` and its tests.
   1. `goahead.prepare(root, cfg, item, *, ready, run) -> Ask`: runs the release's Ready check for the next version and returns `version`, `commit` (HEAD), `tasks` and `commits` (since the last release tag), `ready_ok`, and `text`: `<repo>: <plan stem> is ready to release as v<version>. <n> tasks, <m> commits. Checks passed.` A failed Ready check gives a hold with its first failing item.
   2. The `go-ahead` stage sets the item `waiting-for-you`, saves the `Ask` in the queue, and returns `wait`. The runner polls the queue file every 20 seconds while waiting and runs nothing else.
