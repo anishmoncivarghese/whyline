@@ -364,7 +364,7 @@ Rules every task keeps:
   6. `goahead.reminder_due(queue, *, clock) -> bool`: true once, 6 hours after the `Ask` was saved.
   Tests: `test_go_ahead_is_for_one_commit` (given, then HEAD moves: `given` is false and a new `Ask` is saved), the text, a failed Ready check holding, give with a wrong version or commit refused, decline, the release stage refused without a go-ahead when asked and allowed when not asked, and the reminder true once.
 
-- [ ] QUE-7: The CLI
+- [x] QUE-7: The CLI
   Create `src/whyline/queue/cli.py` and `tests/queue/test_cli.py`. Edit `src/whyline/cli.py` (register `queue`) and its test.
   1. Commands, each calling the function named:
      - `whyline queue list`: candidates in suggested order with their task counts (`edit.candidates`, `edit.suggest_order`)
