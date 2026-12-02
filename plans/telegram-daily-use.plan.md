@@ -337,7 +337,7 @@ Rules every task keeps:
   6. `installcheck.run(root, cfg, version, *, run, clock, sleep) -> Outcome`: runs the command in an empty temporary folder with a 5-minute timeout. A non-zero exit is tried again every 30 seconds for up to 5 minutes, because a registry's index lags the upload. Still failing gives a hold `v<version> was published but doesn't install or start: <last 3 lines>`. None gives ok with the detail `No install check for this target`.
   Tests: `test_release_stage_runs_every_step` (the step ids `run_auto` hands the engine equal the ids the normal `--mode auto` run builds, in order, for a branch release and a release-branch release), a finished release, a failed one holding with its message, a stopped release not restarted, `release_done`, each `command` form, `off`, a configured command with `{version}`, the retry then success, the hold text, and round trip of `install_check`.
 
-- [ ] QUE-5: The runner
+- [x] QUE-5: The runner
   Create `src/whyline/queue/runner.py` and `tests/queue/test_runner.py`. Edit `src/whyline/console/tui.py` (`_plan_release_due`) and its test.
   1. `runner.step(root, *, stage_fn, clock) -> str` does one stage for the current item and saves, returning `continue`, `wait`, `held` or `finished`:
      - order per item: `bring-in`, `relay` (start, then poll `relay_outcome`), then for `after == "release"`: `go-ahead` when `edit.asks`, `release`, `install-check`
