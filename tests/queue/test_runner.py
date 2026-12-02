@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from whyline.queue import runner, stages, state
+from whyline.queue import goahead, runner, stages, state
 from whyline.queue.state import Item, Queue, QueueError
 
 OK = stages.Outcome(True)
@@ -62,6 +62,7 @@ def log_text(root):
 @pytest.fixture(autouse=True)
 def no_release_done(monkeypatch):
     monkeypatch.setattr(stages, "release_done", lambda root, item, run=None: False)
+    monkeypatch.setattr(goahead, "given", lambda root, item: True)
 
 
 @pytest.mark.parametrize("stage", ALL)
@@ -326,3 +327,20 @@ def test_run_refuses_a_second_runner_and_keeps_the_first_lock(tmp_path):
         runner.run(tmp_path, spawn=lambda a, c: None, sleep=lambda s: None,
                    pid_alive=lambda pid: True, clock=Clock())
     assert state._lock_path(tmp_path).read_text().strip() == "99999"
+
+
+def test_the_release_is_refused_without_a_go_ahead_when_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr(goahead, "given", lambda root, item: False)
+    make(tmp_path, Item("a.plan.md", ask=True), publish="auto")
+    fake = Fake(tmp_path)
+    assert drive(tmp_path, fake) == "held"
+    assert "release" not in [c[0] for c in fake.calls]
+    assert "go-ahead" in items(tmp_path)[0].hold_reason
+
+
+def test_the_release_runs_without_a_go_ahead_when_not_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr(goahead, "given", lambda root, item: False)
+    make(tmp_path, Item("a.plan.md"), publish="auto")
+    fake = Fake(tmp_path)
+    assert drive(tmp_path, fake) == "finished"
+    assert "release" in [c[0] for c in fake.calls]

@@ -51740,3 +51740,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 2634d4314f4b49f6a39ea06f6532fca2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-02T00:03:17.106Z"} -->
+
+## 2026-12-02 — Go-ahead Ask lives in queue.extra['ask']; go_ahead in queue.go_ahead; release gate checked in runner.step
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-6
+
+**Because:** queue.go_ahead field already existed; step is the one place every release passes, so the gate holds at go-ahead rather than inside the injected stage_fn
+
+**Rejected:**
+
+- gate inside stages.release — it has no queue to read asks from
+
+**Files:** src/whyline/queue/goahead.py
+
+<!-- whyline-event: 9ad773dcd1744d53bc2febe0522d6bb2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T00:04:53.565Z"} -->
+
+## 2026-12-02 — Pass QUE-6: full pytest suite and all 34 go-ahead and queue runner tests pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-6
+
+**Because:** uv run pytest -q exits 0 (100%) and all 34 tests in tests/queue/test_goahead.py and tests/queue/test_runner.py pass, verifying prepare/Ask text and failed Ready check hold, waiting-for-you stage and 20s poll wait, give/given one-commit guard and refusal message, release gate under edit.asks, decline hold, and 6-hour one-shot reminder.
+
+**Files:** src/whyline/queue/goahead.py, src/whyline/queue/runner.py, tests/queue/test_goahead.py, tests/queue/test_runner.py
+
+<!-- whyline-event: 426213fd83094661bbfa2e96ea513d7c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T00:32:20.854Z"} -->
+
+## 2026-12-02 — Approve QUE-6: go-ahead Ask, one-commit give/given, release gate, and tests match the spec; full pytest exits 0
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-6
+
+**Because:** prepare text, failed Ready hold, waiting-for-you wait, give/given one-commit guard, decline, reminder once, and release refused only when edit.asks are implemented and covered; uv run pytest -q exited 0
+
+**Rejected:**
+
+- request changes for give() re-prepare — the specified signature has no cfg/ready/run, and the go-ahead stage re-prepares when HEAD moves
+
+**Files:** src/whyline/queue/goahead.py, src/whyline/queue/runner.py, tests/queue/test_goahead.py, tests/queue/test_runner.py
+
+<!-- whyline-event: 404429f1867c454296bedd2f8f004385 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T01:03:42.764Z"} -->

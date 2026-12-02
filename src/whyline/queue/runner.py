@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from whyline.gitdir import git_dir
-from whyline.queue import edit, state, stages
+from whyline.queue import edit, goahead, state, stages
 from whyline.queue.state import Item, Queue, QueueError
 from whyline.release import state as release_state
 
@@ -137,6 +137,10 @@ def step(root: Path | str, *, stage_fn: Callable, clock: Callable[[], datetime] 
     if fresh:
         state.log(root, f"Started {name} for {item.plan}")
 
+    if name == RELEASE:
+        refused = goahead.release_refused(root, queue, item)
+        if refused is not None:
+            return _set_held(root, queue, item, refused.hold, GO_AHEAD)
     outcome = stage_fn(name, root, item)
 
     queue = state.load(root)
@@ -157,6 +161,8 @@ def step(root: Path | str, *, stage_fn: Callable, clock: Callable[[], datetime] 
         return "wait"
 
     item.extra.pop("logged", None)
+    if item.state == "waiting-for-you":
+        item.state = "running"
     state.log(root, f"Finished {name} for {item.plan}")
     following = _next_stage(queue, item, name)
     if name == BRING_IN and outcome.detail == "nothing left":
