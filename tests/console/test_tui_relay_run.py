@@ -1243,6 +1243,21 @@ async def test_start_after_plan_does_nothing_while_tasks_are_unticked(tmp_path, 
         assert not _screen_is(app, ReleaseScreen)
 
 
+async def test_no_release_after_plan_while_the_queue_is_active(tmp_path, monkeypatch):
+    from whyline.queue import state as queue_state
+
+    _ready(monkeypatch)
+    _plan_done(monkeypatch, tmp_path)
+    _after_plan_config(tmp_path, "ask")
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    assert app._plan_release_due()
+    queue_state.save(tmp_path, queue_state.Queue(started="2026-12-02T10:00:00+00:00"))
+    assert not app._plan_release_due()
+    queue_state.save(tmp_path, queue_state.Queue(
+        started="2026-12-02T10:00:00+00:00", finished="2026-12-02T11:00:00+00:00"))
+    assert app._plan_release_due()
+
+
 @pytest.mark.parametrize("ok, starts", [(True, True), (False, False)])
 async def test_auto_release_after_a_plan_only_starts_on_an_all_ready_check(
         tmp_path, monkeypatch, ok, starts):

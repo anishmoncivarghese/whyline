@@ -82,7 +82,7 @@ only-include = ["src/whyline", "tests", "README.md", "LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -rfER"
+addopts = "-q -rfER --import-mode=importlib"
 
 [dependency-groups]
 dev = [

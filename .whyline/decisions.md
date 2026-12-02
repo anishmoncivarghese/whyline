@@ -51653,3 +51653,90 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5afaef2e25a042c59f7a5e31a6c05945 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-01T22:33:15.773Z"} -->
+
+## 2026-12-01 — Queue runner: stage processes answer by exit code (0 done, 3 wait, else hold with last output line); step re-reads the queue file after each stage
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-5
+
+**Because:** stages run as separate processes that save the queue themselves, so a stale in-memory copy must not overwrite them; exit code 3 lets one stage name cover start and poll
+
+**Rejected:**
+
+- pickled/JSON result file — more moving parts than an exit code and a line
+- one flag for both hold flavours — after-current-plan and after-current-stage mean different things, so hold-now lives in queue.extra
+
+**Files:** src/whyline/queue/runner.py
+
+<!-- whyline-event: 2d3fe77d8e63438dace9376801731230 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T22:37:07.104Z"} -->
+
+## 2026-12-01 — Fail QUE-5: full pytest suite fails collection due to module name collision between tests/queue/test_runner.py and tests/test_runner.py
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-5
+
+**Because:** tests/queue/ has no __init__.py (unlike tests/console/ and tests/release/), so uv run pytest -q fails with import file mismatch on test_runner; the 24 new runner tests and 74 tui relay run tests pass when run directly
+
+**Files:** tests/queue/test_runner.py
+
+<!-- whyline-event: 89230ef04778451cb83727db3d39e813 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T22:39:11.106Z"} -->
+
+## 2026-12-01 — Fail QUE-5: adding tests/queue/__init__.py shadows stdlib queue and breaks textual console tests
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-5
+
+**Because:** tests/ has no __init__.py so pytest puts tests/ on sys.path; tests/queue/__init__.py shadows stdlib queue, causing ImportError: cannot import name 'Queue' from 'queue' in tests/console/test_tui_relay_run.py (the same regression caught in QUE-1). Removing tests/queue/__init__.py and using --import-mode=importlib in pyproject.toml (or adding tests/__init__.py if compatible) avoids both the test_runner name collision and stdlib shadowing.
+
+**Files:** tests/queue/__init__.py
+
+<!-- whyline-event: f76cea1120dd4b4c85949156865bc1d2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T22:50:59.932Z"} -->
+
+## 2026-12-01 — Use --import-mode=importlib and drop tests/queue/__init__.py
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-5
+
+**Because:** tests/queue/__init__.py shadowed stdlib queue (tests/ is on sys.path); importlib mode avoids that and the test_runner basename collision with tests/test_runner.py
+
+**Rejected:**
+
+- tests/__init__.py — would change every test module's package path and risk wider breakage
+
+**Files:** pyproject.toml
+
+<!-- whyline-event: 8a24c33455584420be79628fcfa8c94b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T23:02:18.141Z"} -->
+
+## 2026-12-01 — Pass QUE-5: full pytest suite and all queue runner / TUI release guard tests pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-5
+
+**Because:** Removing tests/queue/__init__.py and adding --import-mode=importlib resolved both the test_runner name collision and stdlib queue shadowing; uv run pytest -q exits 0 (100% passing) and all 98 tests in tests/queue/test_runner.py and tests/console/test_tui_relay_run.py pass, covering all 7 QUE-5 requirements.
+
+**Files:** src/whyline/queue/runner.py, tests/queue/test_runner.py, src/whyline/console/tui.py, pyproject.toml
+
+<!-- whyline-event: 0837c460afc740b9b9a6f8346eeabb24 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-01T23:30:00.049Z"} -->
+
+## 2026-12-02 — Approve QUE-5: runner, TUI guard, and tests match the spec; full pytest exits 0
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-5
+
+**Because:** step/run/resume/skip/stop/hold cover the required stage order, logging, holds, summary, lock, and process spawn; _plan_release_due is false while queue.state.active; the named tests exercise those paths; uv run pytest -q exited 0
+
+**Files:** src/whyline/queue/runner.py, tests/queue/test_runner.py, src/whyline/console/tui.py, tests/console/test_tui_relay_run.py, pyproject.toml
+
+<!-- whyline-event: 2634d4314f4b49f6a39ea06f6532fca2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T00:03:17.106Z"} -->

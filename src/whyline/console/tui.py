@@ -6476,9 +6476,13 @@ class WhylineConsoleApp(App):
     def _plan_release_due(self) -> bool:
         """True when the plan has no unticked task and the release config asks
         for a release after a plan."""
+        from whyline.queue import state as queue_state
         from whyline.release import config as release_config
 
         try:
+            queue = queue_state.load(self.session.root)
+            if queue is not None and queue_state.active(queue):
+                return False  # the queue releases each plan itself
             if not release_config.load(self.session.root).start_after_plan:
                 return False
             plan = relay_ops.configured_plan(self.session.root)
