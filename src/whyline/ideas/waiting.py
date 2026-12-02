@@ -15,6 +15,12 @@ from whyline.release import state as release_state
 RELEASE_STOPPED = "release_stopped"
 RELAY_STOPPED = "relay_stopped"
 RELAY_FINISHED = "relay_finished"
+QUEUE_HELD = "queue_held"
+QUEUE_GOAHEAD = "queue_goahead"
+QUEUE_FINISHED = "queue_finished"
+# Queue cards follow the existing on/off setting of the card they sit beside.
+_SETTING = {QUEUE_HELD: RELAY_STOPPED, QUEUE_GOAHEAD: RELEASE_STOPPED,
+            QUEUE_FINISHED: RELAY_FINISHED}
 _STOPPED_BY_USER = "You stopped before"
 
 
@@ -98,6 +104,69 @@ def _relay(repo: str, root: Path, saved, tasks) -> Waiting | None:
     return None
 
 
+def _queue_load(root: Path):
+    from whyline.queue import state as queue_state
+
+    return queue_state.load(root)
+
+
+def _queue_stem(plan: str) -> str:
+    name = Path(plan).name
+    return name[: -len(".plan.md")] if name.endswith(".plan.md") else Path(name).stem
+
+
+def _queue(repo: str, root: Path, queue, clock: Callable | None = None) -> list[Waiting]:
+    """The cards a repo's queue file asks for: held, waiting for a go-ahead, finished."""
+    from datetime import datetime
+
+    from whyline.queue import goahead, runner
+    from whyline.queue import state as queue_state
+
+    if queue is None or not queue.items:
+        return []
+    found: list[Waiting] = []
+    if queue.finished:
+        if all(item.state in ("done", "skipped") for item in queue.items):
+            try:
+                ended = datetime.fromisoformat(queue.finished)
+            except ValueError:
+                return found
+            found.append(Waiting(
+                repo=repo, root=root, kind=QUEUE_FINISHED,
+                key=f"{queue.started}|{queue.finished}",
+                text=runner._summary(queue, ended), buttons=(),
+            ))
+        return found
+    item = queue_state.current(queue)
+    if item is None:
+        return found
+    if item.state == "held":
+        behind = sum(1 for other in queue.items if other.state == "waiting")
+        found.append(Waiting(
+            repo=repo, root=root, kind=QUEUE_HELD,
+            key=f"{item.plan}|{item.stage}|{item.hold_reason}",
+            text=(f"{repo} queue is holding at {_queue_stem(item.plan)}: {item.hold_reason}. "
+                  f"{behind} plans are waiting behind this."),
+            buttons=("queue_resume",),
+        ))
+    elif item.state == "waiting-for-you":
+        ask = goahead.saved_ask(queue)
+        if ask is not None and ask.ready_ok and ask.plan == item.plan:
+            key = f"{ask.version}|{ask.commit}"
+            found.append(Waiting(
+                repo=repo, root=root, kind=QUEUE_GOAHEAD, key=key, text=ask.text,
+                buttons=("queue_publish", "queue_hold"),
+            ))
+            due = goahead.reminder_due(queue, **({"clock": clock} if clock else {}))
+            if due or ask.reminded:
+                found.append(Waiting(
+                    repo=repo, root=root, kind=QUEUE_GOAHEAD, key=f"{key}|reminder",
+                    text=f"Still waiting: {ask.text}",
+                    buttons=("queue_publish", "queue_hold"),
+                ))
+    return found
+
+
 def scan(
     repos: list[tuple[str, Path]],
     *,
@@ -106,6 +175,8 @@ def scan(
     release_state: Callable = release_state.load,
     pid_alive: Callable[[int], bool] = _pid_alive,
     plan_tasks: Callable = _plan_tasks,
+    queue_state: Callable = _queue_load,
+    clock: Callable | None = None,
 ) -> list[Waiting]:
     """What is waiting in each repo. A repo that can't be read is skipped."""
     found: list[Waiting] = []
@@ -120,6 +191,10 @@ def scan(
                 if item is not None:
                     found.append(item)
         except Exception:  # noqa: BLE001 - one unreadable repo must not hide the others
+            pass
+        try:  # the queue card follows the stop's own card
+            found.extend(_queue(repo, root, queue_state(root), clock))
+        except Exception:  # noqa: BLE001
             continue
     return found
 
@@ -128,7 +203,8 @@ def scan(
 
 _MASK = "\u2022\u2022\u2022"
 _DONE = "\nDone \u2713"
-_LABELS = {"why": "Why", "rerun": "Rerun", "resume": "Resume"}
+_LABELS = {"why": "Why", "rerun": "Rerun", "resume": "Resume", "queue_resume": "Resume",
+           "queue_publish": "Publish", "queue_hold": "Hold", "queue_yes": "Yes, publish"}
 _OFF_KEY = "waiting_cards_off"
 
 
@@ -330,7 +406,7 @@ def sync(
     chats = telegram_in.allowed_chats(conn)
     if chats:
         for item in items:
-            if enabled(item.kind):
+            if enabled(_SETTING.get(item.kind, item.kind)):
                 _send(conn, item, chats)
     live = {(item.repo, item.kind, item.key) for item in items}
     for row in conn.execute(
@@ -401,7 +477,8 @@ def relay_ask(root: Path, question: str) -> str:
 
 
 def _audited(conn: sqlite3.Connection, chat_id: int, action: str, args: dict,
-             work: Callable[[], str], lines: int = 20) -> str:
+             work: Callable[[], str], lines: int = 20,
+             refusal: type[Exception] | None = None) -> str:
     """Record one request, run ``work`` and send its text through ``safe_text``."""
     import os
 
@@ -423,6 +500,9 @@ def _audited(conn: sqlite3.Connection, chat_id: int, action: str, args: dict,
     try:
         text = safe_text(work(), lines=lines)
     except Exception as error:  # noqa: BLE001 - a failed lookup is told, not raised
+        if refusal is not None and isinstance(error, refusal):  # answered with its reason
+            requests.finish(conn, created.id, error=str(error))
+            return safe_text(str(error))
         requests.finish(conn, created.id, error=str(error))
         return safe_text(f"That did not work: {error}")
     requests.finish(conn, created.id)
@@ -432,6 +512,8 @@ def _audited(conn: sqlite3.Connection, chat_id: int, action: str, args: dict,
 ALREADY_RUNNING = "Already running (started in the console)."
 RERUN_QUESTION = "Tests failed. Rerunning won't fix a real failure. Rerun anyway?"
 _TAP_NAMES = ("why", "ask", "resume", "rerun", "rerun_yes", "cancel")
+QUEUE_OUT_OF_DATE = "That card is out of date."
+_QUEUE_TAPS = ("queue_resume", "queue_publish", "queue_yes", "queue_hold")
 
 
 def _release_running(root: Path) -> bool:
@@ -490,6 +572,81 @@ def _tests_failed(root: Path) -> bool:
     return failure is not None and failure.cause == ci_failure.TESTS
 
 
+def _spawn_queue_runner(root: Path) -> None:
+    from whyline.queue import cli as queue_cli
+
+    queue_cli._spawn_runner(root)
+
+
+def _targets(root: Path) -> str:
+    from whyline.release import config as release_config
+
+    t = release_config.load(root).targets
+    names = [name for name in ("github", "pypi", "npm", "docker", "homebrew") if getattr(t, name)]
+    names += [target.name for target in t.custom]
+    return ", ".join(names) or "your targets"
+
+
+def _second_card(conn: sqlite3.Connection, row, chat_id: int, version: str, root: Path):
+    from whyline.ideas import confirm
+
+    cells = []
+    for name in ("queue_yes", "queue_hold"):
+        code = confirm.issue(
+            conn, scope="waiting", subject=f"waiting:{row['id']}:{row['nonce']}:{name}",
+            actor=str(chat_id),
+        )
+        cells.append({"text": _LABELS[name], "callback_data": f"wt:{name}:{row['id']}:{code}"})
+    return f"Release v{version} to {_targets(root)}? This can't be undone.", [cells]
+
+
+def _queue_tap(conn: sqlite3.Connection, name: str, row_id: int, code: str, chat_id: int):
+    """A queue card's button. The version and commit come from the card's stored key."""
+    from whyline.ideas import actions, confirm, setup
+    from whyline.queue import goahead, runner
+    from whyline.queue.state import QueueError
+
+    row = conn.execute("SELECT * FROM waiting_cards WHERE id = ?", (row_id,)).fetchone()
+    expected = QUEUE_HELD if name == "queue_resume" else QUEUE_GOAHEAD
+    if row is None or row["state"] != "open" or row["kind"] != expected:
+        return QUEUE_OUT_OF_DATE
+    path = setup.list_repos(conn).get(row["repo"])
+    if not path:
+        return QUEUE_OUT_OF_DATE
+    root = Path(path)
+    try:
+        live = _queue(row["repo"], root, _queue_load(root))
+    except Exception:  # noqa: BLE001 - an unreadable queue file is an old card
+        return QUEUE_OUT_OF_DATE
+    if (row["kind"], row["key"]) not in {(item.kind, item.key) for item in live}:
+        return QUEUE_OUT_OF_DATE  # the queue has moved past this card
+    if not confirm.consume(
+        conn, code, scope="waiting",
+        subject=f"waiting:{row['id']}:{row['nonce']}:{name}", actor=str(chat_id),
+    ):
+        return QUEUE_OUT_OF_DATE
+    args = {"repo": row["repo"]}
+    version, _, rest = row["key"].partition("|")
+    commit = rest.split("|")[0]
+    if name == "queue_resume":
+        def resume_work() -> str:
+            done = runner.resume(root)
+            _spawn_queue_runner(root)
+            return f"{done} The queue is running again."
+
+        return _audited(conn, chat_id, "queue_resume", args, resume_work, refusal=QueueError)
+    if name == "queue_publish":
+        if not actions.policy(conn)["queue_publish"]["enabled"]:
+            return "That is turned off in the console."
+        return _second_card(conn, row, chat_id, version, root)
+    if name == "queue_yes":
+        return _audited(
+            conn, chat_id, "queue_publish", {**args, "version": version, "commit": commit},
+            lambda: goahead.give(root, version, commit, by="telegram"), refusal=QueueError)
+    return _audited(conn, chat_id, "queue_hold", args,
+                    lambda: goahead.decline(root), refusal=QueueError)
+
+
 def handle_tap(conn: sqlite3.Connection, data: str, chat_id: int):
     """The reply to a ``wt:<action>:<row>:<code>`` tap: text, or ``(text, buttons)``."""
     from whyline.ideas import bot, confirm, setup
@@ -498,6 +655,8 @@ def handle_tap(conn: sqlite3.Connection, data: str, chat_id: int):
     if len(parts) != 4 or not parts[2].isdigit():
         return OUT_OF_DATE
     _, name, row_s, code = parts
+    if name in _QUEUE_TAPS:
+        return _queue_tap(conn, name, int(row_s), code, chat_id)
     if name not in _TAP_NAMES:
         return "Not available yet."
     row = conn.execute(

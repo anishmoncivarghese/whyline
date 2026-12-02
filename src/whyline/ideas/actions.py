@@ -66,12 +66,20 @@ REGISTRY: Mapping[str, Action] = MappingProxyType({
         "relay_resume", "relay resume", True, "instant", "tap", "tap", "Resume a stopped relay"),
     "release_go": Action(
         "release_go", "release go", True, "instant", "tap", "tap", "Go ahead with a release step"),
+    "queue_resume": Action(
+        "queue_resume", "queue resume", True, "instant", "tap", "tap", "Resume a held queue"),
+    "queue_publish": Action(
+        "queue_publish", "queue publish", True, "instant", "tap", "tap",
+        "Give the go-ahead to publish a queued release"),
+    "queue_hold": Action(
+        "queue_hold", "queue hold", True, "instant", "tap", "tap", "Hold a queue instead of publishing"),
 })
 
 # Reached only from a waiting card's buttons, so help does not list them.
 CARD_ONLY = frozenset({
     "release_why", "release_ask", "relay_why", "relay_ask",
     "release_resume", "release_rerun", "relay_resume", "release_go",
+    "queue_resume", "queue_publish", "queue_hold",
 })
 
 

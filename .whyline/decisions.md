@@ -51998,3 +51998,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 8e49f822c8c2429da7737f58ce4cba76 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-02T05:37:04.047Z"} -->
+
+## 2026-12-02 — Queue cards reuse waiting_cards rows and wt: taps; version and commit come from the card key, and queue kinds follow the relay/release WAIT-6 settings
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-10
+
+**Because:** No new setting or table; a stored key can't be spoofed by message text, and a tap is stale unless the card is still live in the queue file
+
+**Rejected:**
+
+- New requests-row per card — waiting_cards already dedupes and clears cards
+- New kinds in KINDS — the task says no new setting
+
+**Files:** src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 8d7c014787db4d37bcf99a2c0c3f0311 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T05:41:28.080Z"} -->
+
+## 2026-12-02 — QUE-10 passes round-2 testing
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-10
+
+**Because:** Verified waiting.scan queue_held/queue_goahead/queue_finished cards, 6-hour Still waiting reminder dedupe, queue_resume/queue_publish/queue_hold actions and two-tap publish using stored version/commit, stale/unknown/answered tap rejection, WAIT-6 setting inheritance, edge cases (second-card hold, double-tap, reminder publish, queue_finished setting), targeted tests (22 passed), and full uv run pytest -q (exit 0)
+
+**Files:** src/whyline/ideas/waiting.py, src/whyline/ideas/actions.py, tests/ideas/test_waiting_queue.py, tests/ideas/test_actions.py
+
+<!-- whyline-event: ae836b199f4048df9adbabab4c9950de -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T06:10:30.413Z"} -->
+
+## 2026-12-02 — QUE-10 queue Telegram cards meet the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-10
+
+**Because:** waiting.scan emits held/goahead/finished with required text, buttons, keys, 6-hour Still waiting reminder, and WAIT-6 setting inheritance; queue_resume/publish/hold are tap writes; two-tap publish uses the stored card key; stale taps return That card is out of date; required tests exist; uv run pytest -q exited 0
+
+**Rejected:**
+
+- Request changes for Hold remaining live after Yes — console Publish also leaves waiting-for-you until the runner proceeds
+
+**Files:** src/whyline/ideas/waiting.py, src/whyline/ideas/actions.py, tests/ideas/test_waiting_queue.py, tests/ideas/test_actions.py
+
+<!-- whyline-event: 0522a5b7d6444a879ea1d27143c60e7c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T06:45:15.332Z"} -->
