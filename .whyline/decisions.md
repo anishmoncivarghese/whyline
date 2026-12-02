@@ -51918,3 +51918,83 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 6cf40f850dce4375afa4b75cdb9473a1 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-02T04:16:58.791Z"} -->
+
+## 2026-12-02 — Queue screen running view reuses the setup rows for waiting plans and adds a separate list for the others
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-9
+
+**Because:** Done and running plans are no longer candidates (no tasks left), so their rows can't come from edit.candidates; waiting plans keep QUE-8's controls plus Remove
+
+**Rejected:**
+
+- Rebuild every row as new widgets each 2s — loses focus mid-click and duplicates the QUE-8 controls
+
+**Files:** src/whyline/console/queue_screen.py
+
+<!-- whyline-event: 01cd008ba13e45a098f3a01ff21fee71 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T04:24:31.474Z"} -->
+
+## 2026-12-02 — Fail QUE-9: reordering a waiting row after Add a plan or Remove swaps with hidden rows and crashes on new.notice; dead runner at waiting-for-you omits 'The queue isn't running'
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-9
+
+**Because:** In QueueScreen._qs_move, stepping by +/-1 in _qs_order during run mode swaps with hidden unqueued plans (e.g. after Remove or Add a plan), leaving the queue order unchanged and crashing _qs_apply with AttributeError: 'Queue' object has no attribute 'notice'. Also, in _qs_refresh, when not alive and waiting-for-you, buttons show 'Start it again' but note shows ask.text instead of 'The queue isn't running'.
+
+**Files:** src/whyline/console/queue_screen.py
+
+<!-- whyline-event: 7efec738304e47459f33ed11ba10fee4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T04:34:32.619Z"} -->
+
+## 2026-12-02 — Queue screen run-mode Up/Down swaps with the next waiting row, skipping hidden plans
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-9
+
+**Because:** Hidden unqueued/done rows between waiting rows made the swap a no-op and _qs_apply crashed on a missing notice
+
+**Rejected:**
+
+- Reorder only adjacent rows — no-op when a hidden plan sits between
+
+**Files:** src/whyline/console/queue_screen.py
+
+<!-- whyline-event: 5795ecc306c84573917b57dd90b16308 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T04:35:35.983Z"} -->
+
+## 2026-12-02 — Pass QUE-9: running Queue screen, title suffix, and both previous fixes verified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-9
+
+**Because:** Verified all QUE-9 requirements: state words for all 8 states, 2s refresh from queue/live_status/release state, waiting-only controls plus Remove and Add a plan, running/waiting-for-you/held buttons and refusals, Publish second-yes confirmation, Open routing to Resolve/Release, three console title forms, Start it again on dead runner (including at waiting-for-you), and run-mode Up/Down skipping hidden rows without crashing on missing notice. All 33 queue screen tests pass and full suite passes (the 2 tests/release/test_github.py failures without venv on PATH passed 41/41 with venv PATH).
+
+**Files:** src/whyline/console/queue_screen.py, src/whyline/console/tui.py
+
+<!-- whyline-event: ecbf87993eed44a08ba45ffd4e32c2a0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T05:04:11.428Z"} -->
+
+## 2026-12-02 — Approve QUE-9: running Queue screen, title suffix, and restart match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-9
+
+**Because:** All 8 state wordings, 2s refresh from queue/live_status/release, waiting-row controls plus Remove and Add a plan, per-state buttons calling the CLI functions with refusals, Publish second yes, Open to Resolve/Release, three title forms, and Start it again when the runner is dead. Previous Up/Down and dead-runner-at-go-ahead failures are fixed. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- immediate title tick on mount — the 2s refresh is specified and the three title forms are tested
+- screen-level row tests for skipped/held/waiting-for-you — state_words covers all 8 and the screen uses it for non-waiting rows
+
+**Test:** uv run pytest -q: exit 0
+
+**Files:** src/whyline/console/queue_screen.py, src/whyline/console/tui.py, tests/console/test_queue_screen.py, tests/console/test_queue_screen_running.py
+
+<!-- whyline-event: 8e49f822c8c2429da7737f58ce4cba76 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T05:37:04.047Z"} -->

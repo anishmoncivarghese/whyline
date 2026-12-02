@@ -53,7 +53,7 @@ def _text(screen, selector) -> str:
 
 
 def _titles(screen) -> list[str]:
-    rows = screen.query_one("#qs-rows").children
+    rows = screen.query(".qs-row")
     return [str(row.query(".qs-title").first(Static).render()).split("  ")[0] for row in rows]
 
 

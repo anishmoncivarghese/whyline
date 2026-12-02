@@ -2030,6 +2030,7 @@ class WhylineConsoleApp(App):
         self.set_interval(1.0, self._watch_external_relay)
         self.set_interval(1.0, self._pause_tick)
         self.set_interval(2.0, self._approvals_tick)
+        self.set_interval(2.0, self._queue_title_tick)
         self.set_interval(update.NOTICE_EVERY_SECONDS, self._check_installed)
         self._check_installed()
         self._main("#prompt", Input).focus()
@@ -2237,6 +2238,8 @@ class WhylineConsoleApp(App):
             suffix = ""
         if self._awake is not None:
             suffix += f" · Mac kept awake since {self._awake.started:%H:%M}"
+        if getattr(self, "_queue_suffix", ""):
+            suffix += f" · {self._queue_suffix}"
         self.sub_title = f"mode: {mode}{suffix}"
         for name in _MODES:
             button = self._main(f"#mode-{name}", Button)
@@ -6435,7 +6438,22 @@ class WhylineConsoleApp(App):
             return
         from whyline.console.queue_screen import QueueScreen
 
-        self.push_screen(QueueScreen(self.session.root))
+        self.push_screen(QueueScreen(self.session.root), self._queue_closed)
+
+    def _queue_closed(self, fix: str | None) -> None:
+        """Open on the screen that fixes a held queue: the relay's Resolve or Release."""
+        if fix == "release":
+            self._open_release()
+        elif fix == "relay":
+            self._start_resolve_flow(source="resume")
+
+    def _queue_title_tick(self) -> None:
+        from whyline.console.queue_screen import title_suffix
+
+        suffix = title_suffix(self.session.root)
+        if suffix != getattr(self, "_queue_suffix", ""):
+            self._queue_suffix = suffix
+            self._sync_mode_indicator()
 
     def _open_release(self) -> None:
         if self._refuse_in_home():
