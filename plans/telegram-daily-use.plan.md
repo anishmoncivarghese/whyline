@@ -478,7 +478,7 @@ Rules every task keeps:
   3. Doctor: `Listener: running, last poll <time>` or `Listener: not running — turn the inbox on`, and `Turns: <n> running, <n> failed in the last day`.
   Tests: CLI and console save through the same functions, a delay outside 0 to 60 is refused, and both doctor lines.
 
-- [ ] FB-7: Docs
+- [x] FB-7: Docs
   Edit `docs/assistant.md` and `README.md` only.
   Cover: what 👀, 👍 and 😢 mean, the `Working on it…` message, **Try again**, the listener and how to check it, and the settings.
   Verify with `uv run pytest -q`.
