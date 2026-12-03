@@ -434,7 +434,7 @@ Rules every task keeps:
   4. Constants `SEEN = "👀"`, `DONE = "👍"`, `FAILED = "😢"`.
   Tests: the exact fields sent for each call, `test_feedback_errors_are_swallowed` (both calls return False on an API error and on a network error), `send_message` returns the id, and the token is absent from every recorded error.
 
-- [ ] FB-2: 👀 when a message is stored
+- [x] FB-2: 👀 when a message is stored
   Edit `src/whyline/ideas/telegram_in.py`, `src/whyline/ideas/feedback.py` (new) and their tests only.
   1. `feedback.py`: `enabled(conn) -> bool` (kv `feedback_reactions`, default on) and `set_enabled(conn, on: bool)`.
   2. `feedback.seen(conn, token, chat_id, message_id, *, http=None)` sets `telegram.SEEN` when enabled. It never raises.
