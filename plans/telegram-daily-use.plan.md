@@ -426,7 +426,7 @@ Rules every task keeps:
   Cover: setting up a queue, Release and Carry on, the two publishing settings and the per-plan box, what the queue does for each plan, the install check and its setting, every reason it holds and how to resume, Skip and why it is refused after a commit, the Telegram cards, running it with the console closed, the `whyline queue` commands, and adding an upgrade command to the release's `after` list when the repository's tool is the one running the queue.
   Verify with `uv run pytest -q`.
 
-- [ ] FB-1: Reactions, chat actions and message ids in the Telegram client
+- [x] FB-1: Reactions, chat actions and message ids in the Telegram client
   Edit `src/whyline/agents/telegram.py` and `tests/agents/test_telegram.py` only.
   1. `set_reaction(token, chat_id, message_id, emoji: str | None, *, http=None, sleep=time.sleep) -> bool`. Calls `setMessageReaction` with `reaction` as a JSON list holding one `{"type": "emoji", "emoji": emoji}`, or an empty list for None. Returns False on any `TelegramError` and never raises.
   2. `send_chat_action(token, chat_id, action="typing", *, http=None, sleep=time.sleep) -> bool`. Same error rule.
