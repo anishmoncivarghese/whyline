@@ -483,7 +483,7 @@ Rules every task keeps:
   Cover: what 👀, 👍 and 😢 mean, the `Working on it…` message, **Try again**, the listener and how to check it, and the settings.
   Verify with `uv run pytest -q`.
 
-- [ ] RT-1: The router's prompt, block and validation
+- [x] RT-1: The router's prompt, block and validation
   Create `src/whyline/ideas/router.py` and `tests/ideas/test_router.py` only.
   1. `ROUTES = ("idea", "brainstorm", "task", "question", "chat", "unclear")`. `CONFIDENT = 0.7`.
   2. `@dataclass(frozen=True) class Routed`: `route: str`, `action: str = ""`, `fields: Mapping[str, object] = {}`, `confidence: float = 0.0`, `reply: str = ""`, `agent: str = ""`, `error: str = ""`.
