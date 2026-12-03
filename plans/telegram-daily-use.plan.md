@@ -451,7 +451,7 @@ Rules every task keeps:
   6. The worker writes kv `last_poll` after every poll.
   Tests: `test_tick_does_not_poll_while_listener_holds_lock`, `forever` ignores the quiet window, the listener exits when the inbox is turned off, the plist's keys, on/off/status with a fake `run`, the CLI and console both call `listener_on`/`listener_off`, and an unsupported platform reports `launchd.NEEDS_MACOS`.
 
-- [ ] FB-4: Free-text turns run outside the poll loop
+- [x] FB-4: Free-text turns run outside the poll loop
   Edit `src/whyline/ideas/worker.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/turn.py` (new), `src/whyline/ideas/store.py` (schema), `src/whyline/ideas/cli.py` and their tests only.
   1. A `turns` table as the next schema version: `id`, `update_id` (unique), `chat_id`, `message_id`, `state` (`queued`/`running`/`done`/`failed`), `pid`, `agent`, `working_message_id`, `error`, `created`, `started`, `finished`.
   2. `bot.handle`, for a `free` intent, inserts a `queued` turn row and returns. It no longer calls `assistant.propose` inline. Commands, taps, settings, answers and captures are unchanged and stay inline.
