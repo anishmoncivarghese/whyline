@@ -501,7 +501,7 @@ Rules every task keeps:
      - `reply` is cut to 1000 characters and kept only for `question` and `chat`
   Tests: `test_router_output_is_validated` (unknown route, unknown action, unknown repo, unknown saved agent), the prompt holds the examples and the data labels, parse takes the last block, low confidence becomes unclear, and a `reply` on a `task` is dropped.
 
-- [ ] RT-2: Main and backup, with usage-limit memory
+- [x] RT-2: Main and backup, with usage-limit memory
   Edit `src/whyline/ideas/router.py`, `src/whyline/ideas/assistant.py` and their tests only.
   1. `router.limits(conn) -> dict[str, datetime]` and `router.note_limit(conn, agent, until)`, stored in kv `router_limit:<agent>` as an ISO time. An entry in the past is ignored and removed.
   2. `router.order(conn, *, now) -> tuple[list[str], dict[str, datetime]]`: `assistant._order(*assistant.selected(conn))` without the agents whose limit is still in the future, plus those skipped agents with their reset times.
