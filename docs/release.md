@@ -548,6 +548,15 @@ continues it. The security **Allow** stays in the console. See
   (`start_after_plan = true`). When the relay finishes with every plan task
   ticked, the console opens Release with Check already run. In ask and step
   mode it then waits for you. In auto mode it starts only when every item is ✓.
+- **Several plans in a row.** The [queue](queue.md) runs each plan's relay and
+  then this release (the `--mode auto` run), checks that the published version
+  installs, and goes on to the next plan. It never starts a second release
+  while it is active, so **Release when a plan completes** waits.
+- **Install check and upgrade command.** `install_check` under `[release]` sets
+  the queue's post-release check: empty for automatic, `off`, or your own
+  command with `{version}`. When the repository's tool is the one running the
+  queue, add an upgrade command such as `uv --no-cache tool upgrade whyline` to
+  **After-commands** (`after`). See [Queue](queue.md#the-install-check).
 
 ## Troubleshooting
 

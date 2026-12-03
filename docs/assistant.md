@@ -268,6 +268,12 @@ Resume on the stopped card to go on. The release notes come the same way, with
 Both save the same setting. `whyline idea doctor` shows which kinds are on and
 when the last card was sent.
 
+**Queue cards.** A [plan queue](queue.md#telegram-cards) sends a card when it
+holds (**Resume**), when it waits for your go-ahead (**Publish**, then **Yes,
+publish**, or **Hold**; sent again after 6 hours) and when it finishes. They
+follow the Relay stopped, Release stopped and Relay finished settings above.
+A tap on a card the queue has moved past answers `That card is out of date.`
+
 **The security Allow stays in the console.** A security finding that needs
 your Allow is never sent to Telegram and can't be answered from it. Decide it
 in the console before the release starts.

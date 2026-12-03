@@ -52046,3 +52046,57 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 0522a5b7d6444a879ea1d27143c60e7c -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-02T06:45:15.332Z"} -->
+
+## 2026-12-02 — Queue docs say Resume then Start it again, install_check is release.toml only
+
+**Actor:** claude
+**Role:** implementer
+**Task:** QUE-11
+
+**Because:** runner.resume and the console Resume only reset the item; only Telegram queue_resume and start_queue spawn the runner. install_check has no console field in the source
+
+**Rejected:**
+
+- documenting Resume as restarting the runner — the code does not do that
+
+**Files:** docs/queue.md
+
+<!-- whyline-event: cb90f2bc54e048c49c5222f95eebe7de -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T07:07:41.013Z"} -->
+
+## 2026-12-02 — Pass QUE-11: full test suite green and queue docs verified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** QUE-11
+
+**Because:** Only docs/queue.md (new), docs/release.md, docs/assistant.md, and README.md were changed. All 13 whyline queue CLI subcommands and flags match --help, all internal markdown links and anchors resolve, git diff --check is clean, and uv run pytest -q exited 0 at 100% (5 skipped).
+
+**Files:** docs/queue.md, docs/release.md, docs/assistant.md, README.md
+
+<!-- whyline-event: 91fd188c27c24ce8b454fb2649039bb2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T07:36:29.022Z"} -->
+
+## 2026-12-02 — list
+
+**Task:** QUE-11
+
+<!-- whyline-event: dd899cc817534ef39fb075889f85f0ae -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-02T07:36:58.487Z"} -->
+
+## 2026-12-03 — Approve QUE-11: queue docs match the implementation
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** QUE-11
+
+**Because:** Only docs/queue.md (new), docs/release.md, docs/assistant.md, and README.md were changed. They cover setup, Release/Carry on, the two publishing settings and the per-plan box, each stage, install_check in release.toml, hold reasons and resume (Resume then Start it again; Telegram Resume does both), Skip after a commit, Telegram cards, console-closed running, the 13 whyline queue commands, and the after upgrade command. Claims match the queue, waiting, and console code. Docs-only; no new tests, exemption applies. uv run pytest -q exited 1 on two pre-existing flakes unrelated to these files.
+
+**Rejected:**
+
+- request changes for pytest failures — test_clean_check_run_dismisses_with_request_and_fingerprint is a flaky relay Check; test_queue_goahead_text_buttons_and_key extra card is QUE-10 reminder_due against wall clock after T0+6h
+
+**Files:** docs/queue.md, docs/release.md, docs/assistant.md, README.md
+
+<!-- whyline-event: d7df498230f24697970eacf834487e44 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T02:44:54.821Z"} -->

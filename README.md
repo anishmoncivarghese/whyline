@@ -159,6 +159,11 @@ limit, the next one takes over. Resolve names the model that ran out, offers
 another, and offers to switch back once the original is signed in again. On a
 Mac, **Awake** keeps the computer from sleeping through a long run.
 
+To run several plans in a row, open **Queue** in the console: tick plans, order
+them, choose **Release** or **Carry on** after each, and press Start. It
+releases, checks the published version installs, and holds with a reason if
+anything fails. See [Queue](docs/queue.md).
+
 When a run pauses because an agent hit a usage limit or is signed out, Resolve
 shows one **Continue with `<agent>`** button for each agent that is ready. One
 tap switches that role to the agent and resumes. Tick **Also use as backup next
@@ -450,6 +455,7 @@ start it, and it commits only work that passed review. Releases stay with you.
 - [The console](docs/console.md) ·
   [Idea Inbox setup](docs/idea-inbox.md) ·
   [Research](docs/research.md) ·
+  [Queue](docs/queue.md) ·
   [Job search](docs/job-search.md) ·
   [Attachments](docs/attachments-capabilities.md) ·
   [Security](docs/security.md) ·
