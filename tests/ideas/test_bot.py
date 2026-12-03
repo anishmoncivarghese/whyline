@@ -92,6 +92,31 @@ def _message(text, *, update_id=1, message_id=5):
     }
 
 
+def _handle_free(conn, message, *, run_fn=None):
+    """``bot.handle`` then the detached turn, run in-process.
+
+    Free text only queues a turn; the worker starts ``idea turn`` for it.
+    """
+    from whyline.ideas import turn
+
+    conn.execute(
+        "INSERT OR IGNORE INTO inbound (update_id, chat_id, at, kind, text, "
+        "message_id) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            message["update_id"],
+            message["chat_id"],
+            "2026-10-20T10:00:00Z",
+            message.get("kind", "message"),
+            message.get("text", ""),
+            message.get("message_id"),
+        ),
+    )
+    bot.handle(conn, message, run_fn=run_fn)
+    for row in conn.execute(
+        "SELECT id FROM turns WHERE state = 'queued' ORDER BY id"
+    ).fetchall():
+        turn.run(row["id"], run_fn=run_fn, conn=conn)
+
 def _press(data, callback_id, *, update_id=2):
     return {
         "update_id": update_id,
@@ -1703,7 +1728,7 @@ def test_bot_free_proposal_new_actions_wait_tap(
     block = _proposal_block(kind=kind, fields=fields, summary=f"Execute {kind}")
     run_fn = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block)
 
-    bot.handle(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
+    _handle_free(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
 
     req_rows = conn.execute("SELECT * FROM requests ORDER BY id").fetchall()
     assert len(req_rows) == 1
@@ -1761,7 +1786,7 @@ def test_bot_free_proposal_unknown_rejected(
     block = _proposal_block(kind=kind, fields=fields, summary=f"Execute {kind}")
     run_fn = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block)
 
-    bot.handle(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
+    _handle_free(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
 
     assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
     last_msg = _outbox(conn, "message")[-1]
@@ -1780,7 +1805,7 @@ def test_bot_free_proposal_disabled_action_refused(conn, token, monkeypatch):
     block = _proposal_block(kind="run_agent", fields={"agent": "morning-brief"}, summary="Run morning brief")
     run_fn = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block)
 
-    bot.handle(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
+    _handle_free(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
 
     req_rows = conn.execute("SELECT * FROM requests ORDER BY id").fetchall()
     assert len(req_rows) == 1
@@ -1798,7 +1823,7 @@ def test_bot_free_proposal_existing_idea_unchanged(conn, token, monkeypatch):
     block = _proposal_block(kind="plan_setup", fields={"implementer": "grok", "timeout": 60}, summary="Setup plan")
     run_fn = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block)
 
-    bot.handle(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
+    _handle_free(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
 
     assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
     last_card = _button_rows(conn)[-1]
@@ -1820,7 +1845,7 @@ def test_bot_free_legacy_mock_without_chat_id_handles_unrequested_status(
 
     monkeypatch.setattr(assistant, "propose", fake_propose)
 
-    bot.handle(conn, _message("use claude to check status", update_id=2, message_id=6))
+    _handle_free(conn, _message("use claude to check status", update_id=2, message_id=6))
 
     assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
     cards = _button_rows(conn)
@@ -1855,7 +1880,7 @@ def test_bot_free_proposal_do_task_cross_repo_rejected(
     )
     run_fn = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block)
 
-    bot.handle(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
+    _handle_free(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
 
     assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
     last_msg = _outbox(conn, "message")[-1]
@@ -1888,7 +1913,7 @@ def test_bot_free_proposal_do_task_missing_repo_rejected(
     )
     run_fn = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block)
 
-    bot.handle(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
+    _handle_free(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn)
 
     assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
     last_msg = _outbox(conn, "message")[-1]
@@ -1920,7 +1945,7 @@ def test_bot_free_proposal_do_task_configured_active_plan_rejects_inactive(
         summary="Execute old task",
     )
     run_fn_old = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block_old)
-    bot.handle(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn_old)
+    _handle_free(conn, _message("use grok to implement", update_id=2, message_id=6), run_fn=run_fn_old)
 
     assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
     last_msg = _outbox(conn, "message")[-1]
@@ -1932,7 +1957,7 @@ def test_bot_free_proposal_do_task_configured_active_plan_rejects_inactive(
         summary="Execute active task",
     )
     run_fn_active = lambda *args, **kwargs: SimpleNamespace(exit_code=0, output=block_active)
-    bot.handle(conn, _message("use grok to implement", update_id=3, message_id=7), run_fn=run_fn_active)
+    _handle_free(conn, _message("use grok to implement", update_id=3, message_id=7), run_fn=run_fn_active)
 
     req_rows = conn.execute("SELECT * FROM requests ORDER BY id").fetchall()
     assert len(req_rows) == 1

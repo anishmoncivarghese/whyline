@@ -17,6 +17,32 @@ NOW = datetime(2026, 10, 20, 12, 0, 0)
 CHAT = 88
 
 
+def _handle_free(conn, message, *, run_fn=None):
+    """``bot.handle`` then the detached turn, run in-process.
+
+    Free text only queues a turn; the worker starts ``idea turn`` for it.
+    """
+    from whyline.ideas import turn
+
+    conn.execute(
+        "INSERT OR IGNORE INTO inbound (update_id, chat_id, at, kind, text, "
+        "message_id) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            message["update_id"],
+            message["chat_id"],
+            "2026-10-20T10:00:00Z",
+            message.get("kind", "message"),
+            message.get("text", ""),
+            message.get("message_id"),
+        ),
+    )
+    bot.handle(conn, message, run_fn=run_fn)
+    for row in conn.execute(
+        "SELECT id FROM turns WHERE state = 'queued' ORDER BY id"
+    ).fetchall():
+        turn.run(row["id"], run_fn=run_fn, conn=conn)
+
+
 @pytest.fixture
 def ideas_home(tmp_path, monkeypatch):
     home = tmp_path / "ideas"
@@ -611,7 +637,7 @@ def test_assistant_status_proposal_replies_with_status(
 
     monkeypatch.setattr(assistant, "propose", fake_propose)
 
-    bot.handle(
+    _handle_free(
         conn,
         {
             "update_id": 40,

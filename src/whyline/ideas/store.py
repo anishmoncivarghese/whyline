@@ -9,7 +9,7 @@ from pathlib import Path
 
 from whyline.ideas import paths
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 STATUSES = (
     "captured",
@@ -233,6 +233,28 @@ _SCHEMA_7 = (
     """,
 )
 
+# Schema 8: one row per free-text message. The poll loop only queues it; a
+# detached ``whyline idea turn`` answers. update_id is unique so a retried
+# inbound row cannot queue a second turn.
+_SCHEMA_8 = (
+    """
+    CREATE TABLE IF NOT EXISTS turns (
+      id INTEGER PRIMARY KEY,
+      update_id INTEGER NOT NULL UNIQUE,
+      chat_id INTEGER NOT NULL,
+      message_id INTEGER,
+      state TEXT NOT NULL DEFAULT 'queued',
+      pid INTEGER,
+      agent TEXT,
+      working_message_id INTEGER,
+      error TEXT,
+      created TEXT NOT NULL,
+      started TEXT,
+      finished TEXT
+    )
+    """,
+)
+
 
 class IllegalMove(Exception):
     pass
@@ -363,6 +385,11 @@ def _apply_schema_7(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _apply_schema_8(conn: sqlite3.Connection) -> None:
+    for statement in _SCHEMA_8:
+        conn.execute(statement)
+
+
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
     found = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if column not in found:
@@ -402,6 +429,8 @@ def _check_schema(conn: sqlite3.Connection) -> None:
             _apply_schema_6(conn)
         if version < 7:
             _apply_schema_7(conn)
+        if version < 8:
+            _apply_schema_8(conn)
         if version == 0:
             conn.execute(
                 "INSERT INTO kv (key, value) VALUES ('schema_version', ?)",

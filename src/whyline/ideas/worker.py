@@ -204,6 +204,7 @@ def run_once(
     watch=None,
     waiting_sync=None,
     request_spawn=None,
+    turn_spawn=None,
     forever: bool = False,
 ) -> None:
     """One scheduler pass. Returns immediately when the inbox is off.
@@ -233,6 +234,9 @@ def run_once(
     poll = poll or telegram_in.poll_once
     handle = handle or bot.handle
     flush = flush or bot.flush_outbox
+    turn_spawn = turn_spawn or (
+        spawn if supplied_spawn is not None else _spawn_turn
+    )
     pid_alive = pid_alive or _pid_alive
     stop = stop or _stop
     conn = store.connect()
@@ -248,6 +252,7 @@ def run_once(
             clock=clock,
             spawn=spawn,
             request_spawn=request_spawn,
+            turn_spawn=turn_spawn,
             poll=poll,
             handle=handle,
             flush=flush,
@@ -273,6 +278,7 @@ def _poll_while_in_use(
     flush,
     pid_alive,
     stop,
+    turn_spawn=None,
     watch=None,
     waiting_sync=None,
     forever: bool = False,
@@ -334,6 +340,7 @@ def _poll_while_in_use(
                 request_claimed = _start_one_request(
                     conn, moment, request_spawn
                 )
+            _start_turns(conn, moment, turn_spawn or _spawn_turn, pid_alive)
             _watch(conn, watch_fn=watch, waiting_fn=waiting_sync)
             _research(conn, moment, pid_alive)
             flush(conn)
@@ -1191,6 +1198,62 @@ def _start_one_request(conn, now: datetime, spawn) -> bool:
     return True
 
 
+MAX_TURNS = 2
+
+
+def _start_turns(conn, now: datetime, spawn, pid_alive) -> int:
+    """Detach queued free-text turns: at most 2 at once, one per chat."""
+    for row in conn.execute(
+        "SELECT id, pid FROM turns WHERE state = 'running'"
+    ).fetchall():
+        if row["pid"] is not None and not pid_alive(row["pid"]):
+            conn.execute(
+                "UPDATE turns SET state = 'failed', error = ?, finished = ? "
+                "WHERE id = ? AND state = 'running'",
+                ("turn process ended", _stamp(now), row["id"]),
+            )
+    running = conn.execute(
+        "SELECT chat_id FROM turns WHERE state = 'running'"
+    ).fetchall()
+    busy = {r["chat_id"] for r in running}
+    slots = MAX_TURNS - len(running)
+    started = 0
+    if slots <= 0:
+        return 0
+    for row in conn.execute(
+        "SELECT id, chat_id FROM turns WHERE state = 'queued' ORDER BY id"
+    ).fetchall():
+        if started >= slots:
+            break
+        if row["chat_id"] in busy:
+            continue
+        claimed = conn.execute(
+            "UPDATE turns SET state = 'running', started = ?, pid = NULL "
+            "WHERE id = ? AND state = 'queued'",
+            (_stamp(now), row["id"]),
+        )
+        if claimed.rowcount != 1:
+            continue
+        try:
+            pid = spawn(int(row["id"]))
+        except Exception:
+            log.exception("could not start turn %s", row["id"])
+            conn.execute(
+                "UPDATE turns SET state = 'queued', started = NULL, pid = NULL "
+                "WHERE id = ? AND state = 'running'",
+                (row["id"],),
+            )
+            continue
+        if pid is not None:
+            conn.execute(
+                "UPDATE turns SET pid = ? WHERE id = ? AND state = 'running'",
+                (int(pid), row["id"]),
+            )
+        busy.add(row["chat_id"])
+        started += 1
+    return started
+
+
 def _request_agent(row) -> str:
     try:
         args = json.loads(row["args_json"] or "{}")
@@ -1445,8 +1508,16 @@ def _spawn(job_id: int) -> int:
     return proc.pid
 
 
+def _spawn_turn(turn_id: int) -> int:
+    return _spawn_detached("turn", turn_id)
+
+
 def _spawn_request(request_id: int) -> int:
-    command = [sys.executable, "-m", "whyline", "idea", "request", str(request_id)]
+    return _spawn_detached("request", request_id)
+
+
+def _spawn_detached(name: str, ident: int) -> int:
+    command = [sys.executable, "-m", "whyline", "idea", name, str(ident)]
     options: dict = {
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.DEVNULL,

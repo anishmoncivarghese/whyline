@@ -1428,6 +1428,13 @@ def _answer(conn, row, routed: intent.Intent) -> None:
 
 
 def _free(conn, row, routed: intent.Intent, run_fn) -> None:
+    """Queue the turn. ``whyline idea turn`` answers it outside the poll."""
+    from whyline.ideas import turn
+
+    turn.enqueue(conn, row)
+
+
+def free_turn(conn, row, routed: intent.Intent, run_fn) -> None:
     chat_id = int(_field(row, "chat_id"))
     idea = _latest_for_chat(conn, chat_id)
     kwargs = {}

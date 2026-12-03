@@ -52224,3 +52224,77 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 8371df6682f7441e96d04dc482b7582e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T05:53:30.541Z"} -->
+
+## 2026-12-03 — Free-text turns queue a turns row; bot._free now only enqueues and the old body lives on as bot.free_turn, called by turn.run
+
+**Actor:** claude
+**Role:** implementer
+**Task:** FB-4
+
+**Because:** the body needs many private bot helpers, so moving it verbatim keeps replies identical; turn.run re-routes the stored inbound text
+
+**Rejected:**
+
+- copy the body into turn.py — would duplicate or import ~15 private bot helpers
+- store text on the turns row — inbound already has it
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: e728c503f7714be9bd5881ff9594a389 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T06:00:22.761Z"} -->
+
+## 2026-12-03 — FB-4 fails behavioral testing: whyline idea --help prints 'turn ==SUPPRESS==' instead of hiding the subcommand
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-4
+
+**Because:** src/whyline/ideas/cli.py uses sub.add_parser('turn', help=argparse.SUPPRESS), which renders literal 'turn ==SUPPRESS==' in 'whyline idea --help' instead of hiding it (omitting help= hides a subparser in argparse); also test_poll_continues_while_a_turn_runs does not verify the next message's 👀 reaction
+
+**Files:** src/whyline/ideas/cli.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: 8abfb55be9cb4d24a3095a5278453f15 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T06:04:58.704Z"} -->
+
+## 2026-12-03 — Hide 'idea turn' by omitting help= on add_parser; poll test uses real poll_once to check the 👀 reaction
+
+**Actor:** claude
+**Role:** implementer
+**Task:** FB-4
+
+**Because:** argparse.SUPPRESS as a subparser help prints literally; omitting help hides the row
+
+**Rejected:**
+
+- help=SUPPRESS — renders 'turn ==SUPPRESS==' in --help
+
+**Files:** src/whyline/ideas/cli.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: e1e8683205b44deb8522aca9496dbe4a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T06:06:56.017Z"} -->
+
+## 2026-12-03 — FB-4 passes behavioral testing: all 5 requirements verified and full test suite passes aside from one pre-existing wall-clock flake in test_waiting_queue
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-4
+
+**Because:** Verified schema v8 turns table, bot.handle queueing free turns without inline propose, worker detaching up to 2 turns (1 per chat in order), turn.run lifecycle and reply parity, whyline idea --help hiding turn (no SUPPRESS), and test_poll_continues_while_a_turn_runs checking 👀 reaction via real poll_once. Full suite uv run pytest -q passed with only 1 unrelated pre-existing failure (test_waiting_queue::test_queue_goahead_text_buttons_and_key due to T0=2026-12-02 vs current date 2026-12-03 emitting a reminder card in untouched waiting.scan).
+
+**Files:** src/whyline/ideas/cli.py, src/whyline/ideas/turn.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, src/whyline/ideas/store.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: bff004800ed449c992d07a9d914fe12c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T06:35:15.851Z"} -->
+
+## 2026-12-03 — Approve FB-4: free-text turns queue and run outside the poll loop
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** FB-4
+
+**Because:** Schema v8 turns table, bot.handle queues free intents without propose, worker detaches whyline idea turn with max 2 and one per chat in order, turn.run marks running/done/failed and reuses the old free-text body, CLI is hidden by omitting help, and named tests cover poll+👀, uniqueness, argv, and card/refusal/plain-answer parity. uv run pytest -q had one failure, tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key, from T0=2026-12-02 vs wall-clock 2026-12-03 in untouched waiting.scan; that test is outside FB-4.
+
+**Files:** src/whyline/ideas/turn.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, src/whyline/ideas/store.py, src/whyline/ideas/cli.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: 422d6b298db649bca955ee5c915dcf1b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T07:07:48.039Z"} -->

@@ -132,6 +132,9 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     )
     request.add_argument("request_id", type=int)
 
+    turn = sub.add_parser("turn")  # no help=: argparse then hides it from --help
+    turn.add_argument("turn_id", type=int)
+
     remind = sub.add_parser("remind", help="List or cancel reminders")
     remind_sub = remind.add_subparsers(dest="idea_remind_command", required=True)
     remind_sub.add_parser("list", help="List pending reminders")
@@ -1198,6 +1201,12 @@ def cmd_request(args: argparse.Namespace) -> int:
     return worker.request(int(args.request_id))
 
 
+def cmd_turn(args: argparse.Namespace) -> int:
+    from whyline.ideas import turn
+
+    return turn.run(int(args.turn_id))
+
+
 def _id_count(raw: str | None) -> int:
     if not raw:
         return 0
@@ -1904,6 +1913,7 @@ _COMMANDS = {
     "listen": cmd_listen,
     "work": cmd_work,
     "request": cmd_request,
+    "turn": cmd_turn,
     "remind": cmd_remind,
     "repos": cmd_repos,
     "worktrees": cmd_worktrees,

@@ -19,6 +19,32 @@ class Head:
     value = "aaa1111"
 
 
+def _handle_free(conn, message, *, run_fn=None):
+    """``bot.handle`` then the detached turn, run in-process.
+
+    Free text only queues a turn; the worker starts ``idea turn`` for it.
+    """
+    from whyline.ideas import turn
+
+    conn.execute(
+        "INSERT OR IGNORE INTO inbound (update_id, chat_id, at, kind, text, "
+        "message_id) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            message["update_id"],
+            message["chat_id"],
+            "2026-10-20T10:00:00Z",
+            message.get("kind", "message"),
+            message.get("text", ""),
+            message.get("message_id"),
+        ),
+    )
+    bot.handle(conn, message, run_fn=run_fn)
+    for row in conn.execute(
+        "SELECT id FROM turns WHERE state = 'queued' ORDER BY id"
+    ).fetchall():
+        turn.run(row["id"], run_fn=run_fn, conn=conn)
+
+
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("WHYLINE_IDEAS_HOME", str(tmp_path / "ideas"))
@@ -243,7 +269,7 @@ def test_taps_only_act_on_known_ids(conn, root, monkeypatch):
     # free text naming a plan
     typed = {"update_id": 3, "chat_id": CHAT, "message_id": 7, "text": "hold a.plan.md",
              "callback_data": None, "callback_id": None, "kind": "message", "handled": 0}
-    bot.handle(conn, typed)
+    _handle_free(conn, typed)
     assert state.path(root).read_text(encoding="utf-8") == before
     # a stale version: the queue moved to a new commit before the tap
     Head.value = "bbb2222"
