@@ -75,6 +75,55 @@ def test_one_retry_on_a_network_error_then_no_connection():
         tg.send_message(TOKEN, 1, "hi", http=http, sleep=lambda s: None)
 
 
+def test_set_reaction_sends_one_emoji_or_clears():
+    http, calls = fake([{"ok": True, "result": True}])
+    assert tg.set_reaction(TOKEN, 5, 9, tg.SEEN, http=http) is True
+    assert calls[0] == ("setMessageReaction", {
+        "chat_id": 5, "message_id": 9, "reaction": [{"type": "emoji", "emoji": "👀"}],
+    }, None)
+    tg.set_reaction(TOKEN, 5, 9, None, http=http)
+    assert calls[1][1]["reaction"] == []
+    assert (tg.SEEN, tg.DONE, tg.FAILED) == ("👀", "👍", "😢")
+
+
+def test_send_chat_action_fields():
+    http, calls = fake([{"ok": True, "result": True}])
+    assert tg.send_chat_action(TOKEN, 5, http=http) is True
+    assert calls[0] == ("sendChatAction", {"chat_id": 5, "action": "typing"}, None)
+    tg.send_chat_action(TOKEN, 5, "upload_document", http=http)
+    assert calls[1][1]["action"] == "upload_document"
+
+
+def test_feedback_errors_are_swallowed():
+    api_error = {"ok": False, "error_code": 400, "description": f"bad /bot{TOKEN}/x"}
+    for call in (
+        lambda http: tg.set_reaction(TOKEN, 5, 9, tg.DONE, http=http, sleep=lambda s: None),
+        lambda http: tg.send_chat_action(TOKEN, 5, http=http, sleep=lambda s: None),
+    ):
+        http, _ = fake([api_error])
+        assert call(http) is False
+        http, _ = fake([OSError("down"), OSError("down")])
+        assert call(http) is False
+
+
+def test_send_message_returns_the_message_id():
+    http, _ = fake([{"ok": True, "result": {"message_id": 42}}])
+    assert tg.send_message(TOKEN, 1, "hi", http=http) == 42
+    http, _ = fake([{"ok": True, "result": True}])
+    assert tg.send_message(TOKEN, 1, "hi", http=http) is None
+
+
+def test_the_token_is_absent_from_feedback_and_send_errors():
+    http, _ = fake([{"ok": False, "error_code": 400, "description": f"url /bot{TOKEN}/x"}])
+    with pytest.raises(tg.TelegramError) as raised:
+        tg.send_message(TOKEN, 1, "hi", http=http)
+    assert TOKEN not in str(raised.value)
+    http, _ = fake([OSError(f"/bot{TOKEN}"), OSError(f"/bot{TOKEN}")])
+    with pytest.raises(tg.TelegramError) as raised:
+        tg.send_message(TOKEN, 1, "hi", http=http, sleep=lambda s: None)
+    assert TOKEN not in str(raised.value)
+
+
 def test_the_token_is_redacted_from_errors():
     http, _ = fake([{"ok": False, "error_code": 400,
                      "description": f"Bad Request: url /bot{TOKEN}/sendMessage"}])

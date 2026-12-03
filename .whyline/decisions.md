@@ -52100,3 +52100,33 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: d7df498230f24697970eacf834487e44 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T02:44:54.821Z"} -->
+
+## 2026-12-03 — FB-1 passes functional testing
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-1
+
+**Because:** All 15 tests in tests/agents/test_telegram.py pass, direct probes verified JSON wire payloads for setMessageReaction (emoji and None clear) and sendChatAction (default typing and custom action), constants SEEN/DONE/FAILED, swallowing of 400/401/403/500/URLError/OSError, send_message returning int|None, and token redaction. Full pytest suite passed all telegram and related tests (the only unrelated failures were 2 tests needing venv python on PATH which passed on rerun, and 1 date-dependent waiting_queue reminder test).
+
+**Files:** src/whyline/agents/telegram.py, tests/agents/test_telegram.py
+
+<!-- whyline-event: bee8f7feeca144ca847b15645b833feb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T03:15:14.150Z"} -->
+
+## 2026-12-03 — Approve FB-1 Telegram reaction, chat-action, and message-id client
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** FB-1
+
+**Because:** set_reaction, send_chat_action, SEEN/DONE/FAILED, and send_message int|None match the task; tests cover exact fields, swallowed API and network errors, message ids, and token absence; uv run pytest -q failed only on unrelated date-sensitive test_queue_goahead_text_buttons_and_key
+
+**Rejected:**
+
+- request changes — the one full-suite failure is pre-existing and outside the task files
+
+**Files:** src/whyline/agents/telegram.py
+
+<!-- whyline-event: 847ed94ec80d45b481f38e7bdc5de571 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T03:45:44.338Z"} -->

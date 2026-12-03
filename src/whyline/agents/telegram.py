@@ -19,6 +19,7 @@ from whyline.credentials import security_quote
 
 API = "https://api.telegram.org"
 CAPTION_LIMIT = 1024
+SEEN, DONE, FAILED = "👀", "👍", "😢"
 _SERVICE, _ACCOUNT = "whyline-telegram", "bot-token"
 
 
@@ -235,9 +236,36 @@ def edit_reply_markup(token: str, chat_id: int, message_id: int, reply_markup, *
 
 
 def send_message(token: str, chat_id: int, text: str, *, label: str = "",
-                 http=None, sleep=time.sleep) -> None:
+                 http=None, sleep=time.sleep) -> int | None:
+    """Send text. Returns the sent message's id, or None if Telegram gave none."""
     try:
-        _call("sendMessage", token, {"chat_id": chat_id, "text": text[:4096]},
-              http=http, sleep=sleep)
+        sent = _call("sendMessage", token, {"chat_id": chat_id, "text": text[:4096]},
+                     http=http, sleep=sleep)
     except _ChatError:
         raise TelegramError(f"the bot can't reach {label or chat_id}") from None
+    message_id = sent.get("message_id") if isinstance(sent, dict) else None
+    return int(message_id) if message_id is not None else None
+
+
+def set_reaction(token: str, chat_id: int, message_id: int, emoji: str | None, *,
+                 http=None, sleep=time.sleep) -> bool:
+    """React to a message with one emoji, or clear it with None. Never raises."""
+    reaction = [{"type": "emoji", "emoji": emoji}] if emoji else []
+    try:
+        _call("setMessageReaction", token,
+              {"chat_id": chat_id, "message_id": message_id, "reaction": reaction},
+              http=http, sleep=sleep)
+    except TelegramError:
+        return False
+    return True
+
+
+def send_chat_action(token: str, chat_id: int, action: str = "typing", *,
+                     http=None, sleep=time.sleep) -> bool:
+    """Show "typing…" (or another action) in the chat. Never raises."""
+    try:
+        _call("sendChatAction", token, {"chat_id": chat_id, "action": action},
+              http=http, sleep=sleep)
+    except TelegramError:
+        return False
+    return True
