@@ -75,6 +75,19 @@ def working_delay(conn: sqlite3.Connection) -> int:
         return DEFAULT_WORKING_DELAY
 
 
+def set_working_delay(conn: sqlite3.Connection, seconds: int) -> None:
+    """Save the delay. Raises ValueError outside 0 to 60."""
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 0 <= seconds <= 60:
+        raise ValueError("delay must be a whole number of seconds from 0 to 60")
+    conn.execute(
+        """
+        INSERT INTO kv (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (WORKING_DELAY_KEY, str(seconds)),
+    )
+
+
 def reaction(
     conn: sqlite3.Connection,
     token: str,

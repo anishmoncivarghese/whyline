@@ -1676,3 +1676,71 @@ def test_doctor_has_a_waiting_line(ideas_home, capsys):
         "Waiting on you: on for release_stopped, relay_stopped; last card never"
         in out + err
     )
+
+
+def test_feedback_prints_and_saves_through_the_feedback_functions(
+    ideas_home, capsys, monkeypatch
+):
+    from whyline.ideas import feedback
+
+    store.connect().close()
+    code, out, _ = invoke(["idea", "feedback"], capsys)
+    assert code == 0 and "reactions  on" in out and "delay  8" in out
+
+    calls = []
+    real_enabled, real_delay = feedback.set_enabled, feedback.set_working_delay
+    monkeypatch.setattr(
+        feedback, "set_enabled", lambda c, on: (calls.append(("r", on)), real_enabled(c, on))[1]
+    )
+    monkeypatch.setattr(
+        feedback, "set_working_delay",
+        lambda c, s: (calls.append(("d", s)), real_delay(c, s))[1],
+    )
+    assert invoke(["idea", "feedback", "reactions", "off"], capsys)[0] == 0
+    assert invoke(["idea", "feedback", "delay", "15"], capsys)[0] == 0
+    assert calls == [("r", False), ("d", 15)]
+    _, out, _ = invoke(["idea", "feedback"], capsys)
+    assert "reactions  off" in out and "delay  15" in out
+
+
+def test_feedback_delay_outside_0_to_60_is_refused(ideas_home, capsys):
+    from whyline.ideas import feedback
+
+    store.connect().close()
+    for bad in ("61", "-1"):
+        code, _, err = invoke(["idea", "feedback", "delay", bad], capsys)
+        assert code == 2 and "0 to 60" in err
+    conn = store.connect()
+    assert feedback.working_delay(conn) == 8
+    conn.close()
+
+
+def test_doctor_reports_listener_and_turns(ideas_home, capsys, monkeypatch):
+    from whyline.agents import launchd
+    from whyline.ideas import worker
+
+    conn = store.connect()
+    now = store._now()
+    for state, finished in (("running", None), ("failed", now), ("failed", "2020-01-01T00:00:00.000Z")):
+        conn.execute(
+            "INSERT INTO turns (update_id, chat_id, state, created, finished) "
+            "VALUES (?, 1, ?, ?, ?)",
+            (hash((state, finished)) % 10**6, state, now, finished),
+        )
+    conn.commit()
+    conn.close()
+
+    _, out, _ = invoke(["idea", "doctor"], capsys)
+    assert "Listener: not running — turn the inbox on" in out
+    assert "Turns: 1 running, 1 failed in the last day" in out
+
+    monkeypatch.setattr(launchd, "supported", lambda: True)
+    monkeypatch.setattr(
+        launchd, "listener_status", lambda run=None: launchd.Status(True, None, "")
+    )
+    conn = store.connect()
+    worker._kv_set(conn, worker.LAST_POLL_KEY, "2026-12-03 10:00")
+    conn.commit()
+    conn.close()
+    _, out, _ = invoke(["idea", "doctor"], capsys)
+    assert "Listener: running, last poll 2026-12-03 10:00" in out

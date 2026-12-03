@@ -19,7 +19,7 @@ from textual.widgets import (
     Static,
 )
 
-from whyline.ideas import actions, brief, memory, reminders, requests, store, telegram_in, waiting
+from whyline.ideas import actions, brief, feedback, memory, reminders, requests, store, telegram_in, waiting
 
 NO_ALLOWED_CHAT = "No allowed Telegram chat to deliver reminders."
 
@@ -131,6 +131,8 @@ class AssistantScreen(ModalScreen):
             self._reminders = reminders.pending(conn)
             self._memory = memory.show()
             self._waiting = waiting.settings(conn)
+            self._reactions = feedback.enabled(conn)
+            self._working_delay = feedback.working_delay(conn)
             self._waiting_cards = [
                 (row["repo"], row["kind"], waiting.card_text(conn, row),
                  waiting.age(row))
@@ -325,6 +327,13 @@ class AssistantScreen(ModalScreen):
                     for kind in waiting.KINDS
                 ],
                 waiting_table,
+                Label("Feedback", classes="as-section", id="as-feedback-title"),
+                Checkbox("Reactions", value=self._reactions, id="as-feedback-reactions"),
+                Horizontal(
+                    Label('"Working on it" after (seconds)'),
+                    Input(value=str(self._working_delay), id="as-feedback-delay"),
+                    id="as-feedback-delay-row",
+                ),
                 Label("Reminders", classes="as-section", id="as-reminders-title"),
                 Vertical(*reminder_rows, id="as-reminders"),
                 Horizontal(
@@ -940,8 +949,24 @@ class AssistantScreen(ModalScreen):
             if current != self._initial[name]:
                 changed.append((name, current))
 
+        reactions = bool(self.query_one("#as-feedback-reactions", Checkbox).value)
+        delay_text = self.query_one("#as-feedback-delay", Input).value.strip()
+        try:
+            delay = int(delay_text)
+        except ValueError:
+            delay = -1
+        if not 0 <= delay <= 60:
+            self._set_error("Working on it delay must be a whole number from 0 to 60")
+            return
+
         conn = store.connect()
         try:
+            if reactions != self._reactions:
+                feedback.set_enabled(conn, reactions)
+                self._reactions = reactions
+            if delay != self._working_delay:
+                feedback.set_working_delay(conn, delay)
+                self._working_delay = delay
             for kind in waiting.KINDS:
                 on = bool(self.query_one(f"#as-waiting-{kind}", Checkbox).value)
                 if on != self._waiting[kind]:

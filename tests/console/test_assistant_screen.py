@@ -1082,3 +1082,46 @@ async def test_waiting_section_saves_through_set_enabled(assistant_home, monkeyp
     conn = store.connect()
     assert waiting.settings(conn)[waiting.RELAY_STOPPED] is False
     conn.close()
+
+
+async def test_feedback_section_saves_through_the_feedback_functions(
+    assistant_home, monkeypatch
+):
+    from whyline.ideas import feedback
+
+    calls = []
+    real_enabled, real_delay = feedback.set_enabled, feedback.set_working_delay
+    monkeypatch.setattr(
+        feedback, "set_enabled", lambda c, on: (calls.append(("r", on)), real_enabled(c, on))[1]
+    )
+    monkeypatch.setattr(
+        feedback, "set_working_delay",
+        lambda c, s: (calls.append(("d", s)), real_delay(c, s))[1],
+    )
+    app = _Host()
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+        screen.query_one("#as-feedback-reactions", tui.Checkbox).value = False
+        screen.query_one("#as-feedback-delay", tui.Input).value = "20"
+        screen._save()
+    assert calls == [("r", False), ("d", 20)]
+    conn = store.connect()
+    assert feedback.enabled(conn) is False and feedback.working_delay(conn) == 20
+    conn.close()
+
+
+async def test_feedback_delay_outside_0_to_60_is_refused(assistant_home):
+    from whyline.ideas import feedback
+
+    app = _Host()
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+        screen.query_one("#as-feedback-delay", tui.Input).value = "61"
+        screen._save()
+        await pilot.pause()
+        assert app.screen is screen
+    conn = store.connect()
+    assert feedback.working_delay(conn) == 8
+    conn.close()

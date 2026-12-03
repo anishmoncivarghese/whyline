@@ -52347,3 +52347,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 218aa8bc78fb4065bb97deb798d9427c -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T08:16:10.031Z"} -->
+
+## 2026-12-03 — Added feedback.set_working_delay (0-60, ValueError otherwise) because FB-6 names it but it did not exist
+
+**Actor:** claude
+**Role:** implementer
+**Task:** FB-6
+
+**Because:** CLI and console must save through one function that owns the range check
+
+**Rejected:**
+
+- Validate only in CLI and console — two copies of the rule can drift
+
+**Files:** src/whyline/ideas/feedback.py
+
+<!-- whyline-event: b3a6323407ba456fbc05c5172dd9d425 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T08:18:00.090Z"} -->
+
+## 2026-12-03 — Pass FB-6 testing: CLI feedback commands, assistant screen Feedback section, and doctor listener/turns checks behave as specified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-6
+
+**Because:** Targeted suite (tests/ideas/test_cli.py, tests/console/test_assistant_screen.py: 114 passed) and live CLI help verified all FB-6 behaviors: printing/saving reactions and delay via feedback.set_enabled and feedback.set_working_delay, refusing delays outside 0-60 in both CLI and console, and reporting both doctor Listener and Turns lines. Full uv run pytest -q failed only on pre-existing untouched tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key.
+
+**Files:** src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py, src/whyline/ideas/feedback.py
+
+<!-- whyline-event: 2785570f164241b48b991ce116f53f60 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T08:48:02.372Z"} -->
+
+## 2026-12-03 — Approve FB-6: CLI/console feedback settings and doctor Listener/Turns lines
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** FB-6
+
+**Because:** The diff implements print and save via feedback.set_enabled and feedback.set_working_delay (0-60), the assistant Feedback section, and both doctor lines. Tests spy those saves and refuse an out-of-range delay. uv run pytest -q failed only on pre-existing tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key.
+
+**Files:** src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py, src/whyline/ideas/feedback.py
+
+<!-- whyline-event: 1b9c501647504b0daddb2fad26f48f93 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T09:20:41.792Z"} -->

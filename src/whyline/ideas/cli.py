@@ -13,7 +13,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from whyline.ideas import analyse, brief, documents, memory, paths, reminders, store, xlsx
@@ -180,6 +180,15 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     set_w = wait_sub.add_parser("set", help="Turn one kind of card on or off")
     set_w.add_argument("kind")
     set_w.add_argument("state", choices=("on", "off"))
+
+    fb_p = sub.add_parser("feedback", help="Instant Telegram feedback settings")
+    fb_sub = fb_p.add_subparsers(dest="idea_feedback_command")
+    fb_react = fb_sub.add_parser("reactions", help="Turn the 👀 reaction on or off")
+    fb_react.add_argument("state", choices=("on", "off"))
+    fb_delay = fb_sub.add_parser(
+        "delay", help="Seconds before Working on it… is sent (0 turns it off)"
+    )
+    fb_delay.add_argument("seconds", type=int)
 
     actions = sub.add_parser(
         "actions",
@@ -1503,6 +1512,54 @@ def _waiting_check(conn) -> _Check:
     )
 
 
+def _listener_check(conn) -> _Check:
+    from whyline.agents import launchd
+    from whyline.ideas import worker
+
+    try:
+        running = launchd.supported() and launchd.listener_status().loaded
+    except (RuntimeError, OSError):
+        running = False
+    if not running:
+        return _Check(
+            "listener", True, "Listener: not running — turn the inbox on", level="warn"
+        )
+    last = None
+    if conn is not None:
+        try:
+            row = conn.execute(
+                "SELECT value FROM kv WHERE key = ?", (worker.LAST_POLL_KEY,)
+            ).fetchone()
+            last = row["value"] if row else None
+        except sqlite3.Error:
+            last = None
+    return _Check(
+        "listener", True, f"Listener: running, last poll {last or 'never'}"
+    )
+
+
+def _turns_check(conn, now: datetime | None = None) -> _Check:
+    if conn is None:
+        return _Check("turns", True, "Turns: no ledger yet", level="warn")
+    moment = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    since = (moment - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    try:
+        running = conn.execute(
+            "SELECT COUNT(*) FROM turns WHERE state = 'running'"
+        ).fetchone()[0]
+        failed = conn.execute(
+            "SELECT COUNT(*) FROM turns WHERE state = 'failed' AND finished >= ?",
+            (since,),
+        ).fetchone()[0]
+    except sqlite3.Error:
+        return _Check("turns", True, "Turns: not readable", level="warn")
+    return _Check(
+        "turns", True,
+        f"Turns: {running} running, {failed} failed in the last day",
+        level="warn" if failed else None,
+    )
+
+
 def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
     """The assistant checks. ``whyline idea doctor`` and the console share this.
 
@@ -1521,6 +1578,8 @@ def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
         _memory_check(),
         _worktrees_check(now),
         _waiting_check(conn),
+        _listener_check(conn),
+        _turns_check(conn, now),
         *brief.check(),
     ]
 
@@ -1820,6 +1879,33 @@ def cmd_waiting(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def cmd_feedback(args: argparse.Namespace) -> int:
+    from whyline.ideas import feedback
+
+    conn = _connect()
+    if conn is None:
+        return EXIT_ERROR
+    try:
+        command = getattr(args, "idea_feedback_command", None)
+        if command == "reactions":
+            feedback.set_enabled(conn, args.state == "on")
+            print(f"reactions {args.state}")
+            return EXIT_OK
+        if command == "delay":
+            try:
+                feedback.set_working_delay(conn, args.seconds)
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return EXIT_USAGE
+            print(f"delay {args.seconds}")
+            return EXIT_OK
+        print(f"reactions  {'on' if feedback.enabled(conn) else 'off'}")
+        print(f"delay  {feedback.working_delay(conn)}")
+        return EXIT_OK
+    finally:
+        conn.close()
+
+
 def cmd_actions(args: argparse.Namespace) -> int:
     from whyline.ideas import actions
 
@@ -1920,6 +2006,7 @@ _COMMANDS = {
     "email": cmd_email,
     "actions": cmd_actions,
     "waiting": cmd_waiting,
+    "feedback": cmd_feedback,
     "memory": cmd_memory,
     "brief": cmd_brief,
 }
