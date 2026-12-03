@@ -246,6 +246,13 @@ the console (Assistant, **Waiting on you**) or with `whyline idea waiting set`.
 The security Allow stays in the console. See
 [Waiting on you](docs/assistant.md#waiting-on-you).
 
+The bot answers at once: 👀 on your message means it arrived, 👍 means it was
+answered and 😢 means it failed, with a **Try again** button. A `Working on
+it…` message covers slow answers. Check the listener with `whyline idea
+doctor`, and set reactions and the delay in the console (Assistant,
+**Feedback**) or with `whyline idea feedback`. See
+[Instant feedback](docs/assistant.md#instant-feedback).
+
 ### 📝 Remember why the code is the way it is
 
 Agents don't share their private conversations. Whyline keeps a small,

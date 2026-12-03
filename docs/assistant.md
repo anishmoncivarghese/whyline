@@ -278,6 +278,44 @@ A tap on a card the queue has moved past answers `That card is out of date.`
 your Allow is never sent to Telegram and can't be answered from it. Decide it
 in the console before the release starts.
 
+## Instant feedback
+
+The assistant shows it got your message before the answer is ready.
+
+| You see | It means |
+| --- | --- |
+| 👀 on your message | The assistant received it. |
+| 👍 on your message | The turn finished and the answer was sent. |
+| 😢 on your message | The turn failed. A reply says why and carries a **Try again** button. |
+
+- **Typing…** shows while a free-text message is being answered.
+- **`Working on it… (<agent>)`** appears if the answer takes longer than a few
+  seconds (8 by default). The answer later replaces it, so the chat stays
+  tidy.
+- **Try again** queues one new turn for the same text. Tapping it a second time
+  answers `Already trying again.`
+
+### The listener
+
+The listener is the background process that polls Telegram and starts each
+turn. Without it, nothing is answered, and no 👀 appears. To check it, press
+Check in the Assistant screen, or run `whyline idea doctor`. The Listener line
+says `running, last poll <time>`, or `not running` with a warning if the inbox
+is off. The Turns line counts turns running now and turns that failed in the
+last day.
+
+### Settings
+
+Console: Assistant, **Feedback**. Tick or untick **Reactions**, set the
+**Working on it** delay in seconds (0 to 60, and 0 turns the message off), then
+press Save. Command line:
+
+```
+whyline idea feedback                  # show both settings
+whyline idea feedback reactions off    # or on
+whyline idea feedback delay 15         # 0 turns Working on it… off
+```
+
 ## Limits
 
 - The Mac must be on and awake. A brief or reminder due while it sleeps runs

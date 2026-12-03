@@ -52390,3 +52390,37 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 1b9c501647504b0daddb2fad26f48f93 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T09:20:41.792Z"} -->
+
+## 2026-12-03 — Pass FB-7: instant feedback docs match implementation and pytest has only one known pre-existing wall-clock failure
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-7
+
+**Because:** Only README.md and docs/assistant.md were modified (git diff --check clean). Verified all documented behaviors against telegram.py, feedback.py, turn.py, cli.py, assistant_screen.py, and CLI --help: 👀/👍/😢 reactions, Typing… and Working on it… (<agent>) after 8s default (replaced by answer), Try again button with 'Already trying again.' on second tap, listener check via Check/whyline idea doctor (Listener and Turns lines), console Feedback settings (Reactions, Working on it delay 0-60), and whyline idea feedback [reactions on|off | delay <seconds>], plus the #instant-feedback anchor. Full uv run pytest -q ran to 100% with 1 failure: pre-existing wall-clock flake tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key (extra QUE-10 reminder_due card after T0+6h), unrelated to these docs-only edits.
+
+**Rejected:**
+
+- fail FB-7 for pytest exit 1 — test_queue_goahead_text_buttons_and_key is a pre-existing wall-clock failure already noted in QUE-11 and cannot be caused by README.md/docs/assistant.md edits
+
+**Files:** README.md, docs/assistant.md
+
+<!-- whyline-event: 393431d88adb480488f35a4f3d03cc1b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T10:20:07.366Z"} -->
+
+## 2026-12-03 — Approve FB-7: instant feedback docs match the implementation
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** FB-7
+
+**Because:** README.md and docs/assistant.md (only allowed files) cover 👀/👍/😢, Working on it… (default 8s, replaced by the answer), Try again and Already trying again., the listener via Check/whyline idea doctor (Listener and Turns lines), and settings in console Feedback plus whyline idea feedback. Verified against telegram.py, feedback.py, turn.py, cli.py, assistant_screen.py, and CLI --help. Docs-only so the no-new-tests exemption applies. uv run pytest -q reached 100% with 1 failed, 5 skipped: the known wall-clock flake test_queue_goahead_text_buttons_and_key.
+
+**Rejected:**
+
+- fail FB-7 for pytest exit 1 — test_queue_goahead_text_buttons_and_key is a pre-existing wall-clock flake noted in QUE-11 and cannot be caused by docs-only edits
+
+**Files:** README.md, docs/assistant.md
+
+<!-- whyline-event: 060ecad5832a45c79c80b14fff3ebf13 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T10:50:44.683Z"} -->
