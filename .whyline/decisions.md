@@ -52130,3 +52130,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 847ed94ec80d45b481f38e7bdc5de571 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T03:45:44.338Z"} -->
+
+## 2026-12-03 — FB-2: react 👀 only for kind=message updates inserted from an allowed private chat
+
+**Actor:** claude
+**Role:** implementer
+**Task:** FB-2
+
+**Because:** taps are answered by _answer_callback; refused chats and re-delivered updates (INSERT OR IGNORE rowcount 0) must stay silent; feedback.seen swallows all errors
+
+**Rejected:**
+
+- reacting inside _ingest — would run inside the DB transaction and mix network with storage
+
+**Files:** src/whyline/ideas/feedback.py, src/whyline/ideas/telegram_in.py
+
+<!-- whyline-event: fcc791fcb3274fa0abcc0b62a0e76ea8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T03:47:34.917Z"} -->
+
+## 2026-12-03 — FB-2 passes testing: feedback.py and poll_once reaction behavior match spec
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-2
+
+**Because:** All 20 tests in tests/ideas/test_telegram_in.py pass (stored text message gets one 👀, tap/refused chat/redelivered update/disabled get none, reaction error keeps row and poll succeeds), extra edge-case checks confirm enabled default-on, cross-connection persistence, and seen never raising on unexpected errors or closed DB; full suite ran 6278 passed, 5 skipped (2 test_github.py passed once .venv/bin was on PATH; 1 test_waiting_queue.py failure is pre-existing hardcoded T0=2026-12-02 clock reminder, unrelated to FB-2)
+
+**Files:** src/whyline/ideas/feedback.py, src/whyline/ideas/telegram_in.py, tests/ideas/test_telegram_in.py
+
+<!-- whyline-event: 6d617134ffc84352b22dfe6ce64b35ee -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T04:17:17.078Z"} -->
+
+## 2026-12-03 — Approve FB-2: 👀 after storing a new allowed private text message
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** FB-2
+
+**Because:** feedback.enabled defaults on via kv feedback_reactions, set_enabled writes 0/1, seen sets telegram.SEEN and never raises, and poll_once reacts only after a new kind=message insert from an allowed private chat. Tests cover stored, tap, refused, redelivered, disabled, and reaction-error cases. uv run pytest tests/ideas/test_telegram_in.py -q: 20 passed. uv run pytest -q: one pre-existing failure in test_waiting_queue.py (hardcoded T0=2026-12-02 reminder), unrelated to FB-2.
+
+**Rejected:**
+
+- Request changes — no in-scope correctness or safety defect
+
+**Files:** src/whyline/ideas/feedback.py, src/whyline/ideas/telegram_in.py, tests/ideas/test_telegram_in.py
+
+<!-- whyline-event: 7270e7975f52411489952111706241a5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T04:47:54.275Z"} -->

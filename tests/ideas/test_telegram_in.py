@@ -484,3 +484,99 @@ def test_schema_step_drops_unsent_callback_rows(conn):
         assert version == str(store.SCHEMA_VERSION)
     finally:
         again.close()
+
+
+OK_TRUE = {"ok": True, "result": True}
+
+
+def _reactions(calls):
+    return [c for c in calls if c[0] == "setMessageReaction"]
+
+
+def _tap():
+    return {
+        "update_id": 3,
+        "callback_query": {
+            "id": "cb-1",
+            "data": "score:1:0",
+            "message": {
+                "message_id": 42,
+                "date": 1_700_000_000,
+                "chat": {"id": CHAT, "type": "private"},
+                "text": "card",
+            },
+        },
+    }
+
+
+def test_a_stored_text_message_gets_one_eyes_reaction(conn, token):
+    _allow(conn, CHAT)
+    http, calls = fake([_ok([_message(5, CHAT, "idea")]), OK_TRUE])
+
+    assert telegram_in.poll_once(conn, http=http, sleep=lambda s: None) == 1
+
+    reactions = _reactions(calls)
+    assert len(reactions) == 1
+    assert reactions[0][1]["chat_id"] == CHAT
+    assert reactions[0][1]["message_id"] == 5
+    assert telegram.SEEN in str(reactions[0][1]["reaction"])
+
+
+def test_a_tap_gets_no_reaction(conn, token):
+    _allow(conn, CHAT)
+    http, calls = fake([_ok([_tap()]), OK_TRUE])
+
+    telegram_in.poll_once(conn, http=http, sleep=lambda s: None)
+
+    assert _reactions(calls) == []
+
+
+def test_a_refused_chat_gets_no_reaction(conn, token):
+    _allow(conn, CHAT)
+    http, calls = fake([_ok([_message(6, OTHER, "hi")]), OK_TRUE])
+
+    telegram_in.poll_once(conn, http=http, sleep=lambda s: None)
+
+    assert _reactions(calls) == []
+
+
+def test_a_redelivered_update_gets_no_second_reaction(conn, token):
+    _allow(conn, CHAT)
+    http, _calls = fake([_ok([_message(7, CHAT, "idea")]), OK_TRUE])
+    telegram_in.poll_once(conn, http=http, sleep=lambda s: None)
+    http2, calls2 = fake([_ok([_message(7, CHAT, "idea")]), OK_TRUE])
+
+    assert telegram_in.poll_once(conn, http=http2, sleep=lambda s: None) == 0
+
+    assert _reactions(calls2) == []
+
+
+def test_disabled_feedback_sends_no_reaction(conn, token):
+    from whyline.ideas import feedback
+
+    _allow(conn, CHAT)
+    feedback.set_enabled(conn, False)
+    assert feedback.enabled(conn) is False
+    http, calls = fake([_ok([_message(8, CHAT, "idea")]), OK_TRUE])
+
+    assert telegram_in.poll_once(conn, http=http, sleep=lambda s: None) == 1
+
+    assert _reactions(calls) == []
+    feedback.set_enabled(conn, True)
+    assert feedback.enabled(conn) is True
+
+
+def test_a_reaction_error_keeps_the_row_and_the_poll_succeeds(conn, token):
+    _allow(conn, CHAT)
+    http, calls = fake([
+        _ok([_message(9, CHAT, "idea")]),
+        {"ok": False, "error_code": 400, "description": "REACTION_INVALID"},
+    ])
+
+    assert telegram_in.poll_once(conn, http=http, sleep=lambda s: None) == 1
+
+    assert len(_rows(conn)) == 1
+    assert _reactions(calls)
+    assert conn.execute(
+        "SELECT 1 FROM kv WHERE key = ?", (telegram_in.LAST_ERROR_KEY,)
+    ).fetchone() is None

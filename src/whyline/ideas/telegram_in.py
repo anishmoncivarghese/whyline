@@ -15,7 +15,7 @@ import time
 from datetime import datetime, timezone
 
 from whyline.agents import telegram
-from whyline.ideas import store
+from whyline.ideas import feedback, store
 
 ALLOW_KEY = "telegram_allow"
 CURSOR_KEY = "telegram_cursor"
@@ -446,4 +446,14 @@ def poll_once(
             # Answer with the caller's http, not ``watching``: a rejected
             # answer is not a failed poll, and it is never queued.
             _answer_callback(token, str(parsed["callback_id"]), http, sleep)
+        elif (
+            inserted
+            and parsed
+            and parsed.get("kind") == "message"
+            and parsed.get("message_id") is not None
+            and _is_allowed(parsed, allowed)
+        ):
+            feedback.seen(
+                conn, token, parsed["chat_id"], parsed["message_id"], http=http
+            )
     return stored
