@@ -441,7 +441,7 @@ Rules every task keeps:
   3. `poll_once` calls `feedback.seen` right after it stores a text message from an allowed chat. Not for a tap (a tap is answered by `_answer_callback` already), not for a chat that isn't allowed, and not for an update it had already stored.
   Tests: a stored text message gets one 👀, a tap gets none, a refused chat gets none, a re-delivered update gets none, disabled sends none, and a reaction error leaves the row stored and the poll successful.
 
-- [ ] FB-3: The always-on listener
+- [x] FB-3: The always-on listener
   Edit `src/whyline/ideas/worker.py`, `src/whyline/ideas/listener.py` (new), `src/whyline/agents/launchd.py`, `src/whyline/ideas/cli.py`, `src/whyline/console/inbox_screen.py` and their tests only.
   1. `worker.run_once` gets `forever: bool = False`. When True, the awake loop never ends on the quiet window. It still ends when it cannot take the poll lock, when the inbox is turned off, and on a Telegram error (the process exits and launchd restarts it).
   2. `listener.run()` calls `worker.run_once(forever=True)`. On a Telegram error it waits 30 seconds (injected sleeper) before returning, so a restart loop is slow.
