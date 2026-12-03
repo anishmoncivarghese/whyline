@@ -514,7 +514,7 @@ Rules every task keeps:
   4. `router.footer(routed, skipped) -> str`: empty when the main answered, else `answered by <agent> (<main> is out of usage until HH:MM)` or `answered by <agent> (<main> didn't answer)`.
   Tests: `test_limited_main_is_skipped_until_reset`, the backup is used when the main returns no block, a limit with no reset time is remembered for one hour, all-limited tries the earliest reset, no agents set gives the reason, and the footer texts.
 
-- [ ] RT-3: Route plain messages through the router
+- [x] RT-3: Route plain messages through the router
   Edit `src/whyline/ideas/intent.py`, `src/whyline/ideas/turn.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/assistant.py` and their tests only.
   1. `intent.route`'s last step changes.
      - Text starting with `idea:` (any case) or `💡` is `capture`, with the prefix removed.
