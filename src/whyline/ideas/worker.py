@@ -1199,19 +1199,21 @@ def _start_one_request(conn, now: datetime, spawn) -> bool:
 
 
 MAX_TURNS = 2
+TURN_MAX_AGE = timedelta(minutes=5)
 
 
 def _start_turns(conn, now: datetime, spawn, pid_alive) -> int:
     """Detach queued free-text turns: at most 2 at once, one per chat."""
+    from whyline.ideas import turn as turns
+
     for row in conn.execute(
-        "SELECT id, pid FROM turns WHERE state = 'running'"
+        "SELECT id, pid, started FROM turns WHERE state = 'running'"
     ).fetchall():
-        if row["pid"] is not None and not pid_alive(row["pid"]):
-            conn.execute(
-                "UPDATE turns SET state = 'failed', error = ?, finished = ? "
-                "WHERE id = ? AND state = 'running'",
-                ("turn process ended", _stamp(now), row["id"]),
-            )
+        began = _parse(row["started"])
+        dead = row["pid"] is not None and not pid_alive(row["pid"])
+        stale = began is not None and now - began > TURN_MAX_AGE
+        if dead or stale:
+            turns.fail(conn, int(row["id"]), turns.STOPPED)
     running = conn.execute(
         "SELECT chat_id FROM turns WHERE state = 'running'"
     ).fetchall()
@@ -1448,6 +1450,16 @@ def _json_object(raw: str | None):
     except json.JSONDecodeError:
         return None
     return parsed
+
+
+def _parse(raw) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is not None:
+        moment = moment.astimezone().replace(tzinfo=None)
+    return moment
 
 
 def _stamp(moment: datetime) -> str:

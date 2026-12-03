@@ -56,3 +56,45 @@ def seen(
         )
     except Exception as exc:  # noqa: BLE001 - feedback is best effort
         log.warning("could not react to a Telegram message: %s", exc)
+
+
+WORKING_DELAY_KEY = "feedback_working_delay"
+DEFAULT_WORKING_DELAY = 8
+
+
+def working_delay(conn: sqlite3.Connection) -> int:
+    """Seconds before ``Working on it…`` is sent. 0 turns it off."""
+    row = conn.execute(
+        "SELECT value FROM kv WHERE key = ?", (WORKING_DELAY_KEY,)
+    ).fetchone()
+    if row is None:
+        return DEFAULT_WORKING_DELAY
+    try:
+        return max(0, int(str(row["value"]).strip()))
+    except ValueError:
+        return DEFAULT_WORKING_DELAY
+
+
+def reaction(
+    conn: sqlite3.Connection,
+    token: str,
+    chat_id: int,
+    message_id: int,
+    emoji: str,
+    *,
+    http=None,
+) -> None:
+    """React with ``emoji`` when reactions are on. Never raises."""
+    try:
+        if not enabled(conn):
+            return
+        telegram.set_reaction(
+            token,
+            chat_id,
+            message_id,
+            emoji,
+            http=http,
+            sleep=lambda _seconds: None,
+        )
+    except Exception as exc:  # noqa: BLE001 - feedback is best effort
+        log.warning("could not react to a Telegram message: %s", exc)

@@ -2,14 +2,24 @@
 
 ``bot.handle`` only inserts a ``queued`` row. The worker starts
 ``whyline idea turn <id>`` for it, and ``run`` answers through the outbox.
+While it runs the child shows typing, and after a short delay a
+``Working on it…`` message that the answer later replaces.
 """
 
 from __future__ import annotations
 
 import os
 import sqlite3
+import threading
+import time
 
-from whyline.ideas import intent, store
+from whyline.agents import telegram
+from whyline.ideas import feedback, intent, store
+
+TYPING_SECONDS = 4.0
+RETRY_PREFIX = "turn:retry:"
+STOPPED = "Stopped without an answer (the Mac slept or the agent was cut off)."
+_MESSAGE_LIMIT = 4096
 
 
 def enqueue(conn: sqlite3.Connection, row) -> int | None:
@@ -33,45 +43,277 @@ def enqueue(conn: sqlite3.Connection, row) -> int | None:
     return int(found["id"]) if found else None
 
 
-def run(turn_id: int, *, run_fn=None, conn=None, flush=None) -> int:
+def is_tap(data: str | None) -> bool:
+    return bool(data) and data.startswith(RETRY_PREFIX)
+
+
+def one_line(reason: object) -> str:
+    text = " ".join(str(reason or "").split()).rstrip(".")
+    return (text[:200] or "unknown error") + "."
+
+
+def fail(conn, turn_id: int, reason: object, *, http=None) -> bool:
+    """Mark a turn failed, react 😢, and queue the reply with Try again.
+
+    Returns False when the turn had already finished.
+    """
+    from whyline.ideas import bot
+
+    changed = conn.execute(
+        "UPDATE turns SET state = 'failed', error = ?, finished = ? "
+        "WHERE id = ? AND state IN ('queued', 'running')",
+        (str(reason) or "unknown error", store._now(), turn_id),
+    )
+    if changed.rowcount != 1:
+        return False
+    found = conn.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
+    _react(conn, found, telegram.FAILED, http)
+    button = {"text": "Try again", "callback_data": f"{RETRY_PREFIX}{turn_id}"}
+    bot._enqueue(
+        conn,
+        int(found["chat_id"]),
+        "message",
+        f"Couldn't do that: {one_line(reason)}",
+        buttons=[[button]],
+    )
+    return True
+
+
+def handle_tap(conn, data: str, chat_id: int) -> str:
+    """Queue one new turn for the same text as a failed one."""
+    try:
+        old_id = int(data[len(RETRY_PREFIX):])
+    except ValueError:
+        return "That button is out of date."
+    old = conn.execute(
+        "SELECT * FROM turns WHERE id = ? AND chat_id = ?", (old_id, chat_id)
+    ).fetchone()
+    if old is None:
+        return "That button is out of date."
+    row = conn.execute(
+        "SELECT * FROM inbound WHERE update_id = ?", (old["update_id"],)
+    ).fetchone()
+    if row is None:
+        return "I no longer have that message."
+    # One retry per failed turn: the copy's update id comes from the old
+    # turn's id, so a second tap finds it and does nothing.
+    update_id = -old_id
+    if conn.execute("SELECT 1 FROM turns WHERE update_id = ?", (update_id,)).fetchone():
+        return "Already trying again."
+    # handled = 1 keeps the poll's pending pass from queueing it twice.
+    conn.execute(
+        "INSERT OR IGNORE INTO inbound "
+        "(update_id, chat_id, at, kind, text, message_id, handled) "
+        "VALUES (?, ?, ?, 'message', ?, ?, 1)",
+        (update_id, chat_id, store._now(), row["text"], old["message_id"]),
+    )
+    copy = conn.execute(
+        "SELECT * FROM inbound WHERE update_id = ?", (update_id,)
+    ).fetchone()
+    enqueue(conn, copy)
+    return "Trying again."
+
+
+def _react(conn, found, emoji: str, http) -> None:
+    if found is None or found["message_id"] is None:
+        return
+    token = telegram.token_get()
+    if token:
+        feedback.reaction(
+            conn, token, int(found["chat_id"]), int(found["message_id"]), emoji, http=http
+        )
+
+
+class _Feedback:
+    """Typing every 4 seconds, and Working on it… after a delay.
+
+    One thread does both. ``stop`` joins it, so the working message id is
+    settled before the answer is delivered. The thread never touches the
+    database.
+    """
+
+    def __init__(self, token, chat_id, agent, *, http, clock, wait, delay):
+        self.token = token
+        self.chat_id = chat_id
+        self.agent = agent
+        self.http = http
+        self.clock = clock
+        self.wait = wait
+        self.delay = delay
+        self.working_id: int | None = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._loop, name="turn-feedback", daemon=True
+        )
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=30)
+
+    def _loop(self) -> None:
+        begun = self.clock()
+        last = None
+        pending = self.delay > 0
+        while not self._stop.is_set():
+            now = self.clock()
+            if last is None or now - last >= TYPING_SECONDS:
+                telegram.send_chat_action(
+                    self.token, self.chat_id, http=self.http, sleep=lambda _s: None
+                )
+                last = now
+            if pending and now - begun >= self.delay:
+                pending = False
+                self._send_working()
+            now = self.clock()
+            until = TYPING_SECONDS - (now - last)
+            if pending:
+                until = min(until, self.delay - (now - begun))
+            if self.wait(self._stop, max(until, 0.0)):
+                break
+
+    def _send_working(self) -> None:
+        try:
+            self.working_id = telegram.send_message(
+                self.token,
+                self.chat_id,
+                f"Working on it… ({self.agent})",
+                http=self.http,
+                sleep=lambda _s: None,
+            )
+        except telegram.TelegramError:
+            self.working_id = None
+
+    def edit(self, text: str) -> bool:
+        try:
+            telegram.edit_message_text(
+                self.token,
+                self.chat_id,
+                self.working_id,
+                text,
+                http=self.http,
+                sleep=lambda _s: None,
+            )
+        except telegram.TelegramError:
+            return False
+        return True
+
+
+def _agent_name(conn) -> str:
+    try:
+        from whyline.ideas import assistant
+
+        return assistant.selected(conn)[0] or "agent"
+    except Exception:  # noqa: BLE001 - a label only
+        return "agent"
+
+
+def _deliver_answer(conn, fb: _Feedback, chat_id: int, before: int) -> None:
+    """Edit the working message into the answer, or into Done ↓."""
+    rows = conn.execute(
+        "SELECT * FROM outbox WHERE id > ? AND chat_id = ? AND sent_at IS NULL "
+        "ORDER BY id",
+        (before, chat_id),
+    ).fetchall()
+    plain = (
+        len(rows) == 1
+        and rows[0]["kind"] == "message"
+        and not rows[0]["buttons_json"]
+        and not rows[0]["document_path"]
+        and 0 < len((rows[0]["text"] or "").strip()) <= _MESSAGE_LIMIT
+    )
+    if plain and fb.edit(rows[0]["text"].strip()):
+        # Delivered by the edit; the outbox must not send it again.
+        conn.execute(
+            "UPDATE outbox SET sent_at = ?, tg_message_id = ? WHERE id = ?",
+            (store._now(), fb.working_id, rows[0]["id"]),
+        )
+    elif not plain:
+        fb.edit("Done ↓")
+
+
+def run(
+    turn_id: int,
+    *,
+    run_fn=None,
+    conn=None,
+    flush=None,
+    http=None,
+    clock=time.monotonic,
+    wait=None,
+) -> int:
     """Answer one turn. Returns a process exit code."""
     from whyline.ideas import bot
 
     own = conn is None
     if own:
         conn = store.connect()
+    fb = None
     try:
         turn = conn.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
         if turn is None:
             return 1
         if turn["state"] not in ("queued", "running"):
             return 0
+        agent = _agent_name(conn)
         conn.execute(
-            "UPDATE turns SET state = 'running', pid = ?, started = COALESCE(started, ?) "
-            "WHERE id = ?",
-            (os.getpid(), store._now(), turn_id),
+            "UPDATE turns SET state = 'running', pid = ?, agent = ?, "
+            "started = COALESCE(started, ?) WHERE id = ?",
+            (os.getpid(), agent, store._now(), turn_id),
         )
         row = conn.execute(
             "SELECT * FROM inbound WHERE update_id = ?", (turn["update_id"],)
         ).fetchone()
+        chat_id = int(turn["chat_id"])
+        before = conn.execute("SELECT COALESCE(MAX(id), 0) FROM outbox").fetchone()[0]
+        token = telegram.token_get()
+        if token:
+            fb = _Feedback(
+                token,
+                chat_id,
+                agent,
+                http=http,
+                clock=clock,
+                wait=wait or (lambda event, seconds: event.wait(seconds)),
+                delay=feedback.working_delay(conn),
+            )
+            fb.start()
         try:
             if row is None:
                 raise RuntimeError("inbound message is gone")
             routed = intent.route(row["text"] or "", None, open_question=None)
             bot.free_turn(conn, row, routed, run_fn)
         except Exception as exc:  # noqa: BLE001 - recorded on the row
-            conn.execute(
-                "UPDATE turns SET state = 'failed', error = ?, finished = ? WHERE id = ?",
-                (str(exc) or type(exc).__name__, store._now(), turn_id),
-            )
+            if fb is not None:
+                fb.stop()
+                if fb.working_id is not None:
+                    fb.edit("Couldn't finish ↓")
+            fail(conn, turn_id, str(exc) or type(exc).__name__, http=http)
+            if own:
+                (flush or bot.flush_outbox)(conn)
             return 1
-        conn.execute(
-            "UPDATE turns SET state = 'done', finished = ? WHERE id = ?",
+        if fb is not None:
+            fb.stop()
+            if fb.working_id is not None:
+                conn.execute(
+                    "UPDATE turns SET working_message_id = ? WHERE id = ?",
+                    (fb.working_id, turn_id),
+                )
+                _deliver_answer(conn, fb, chat_id, before)
+        finished = conn.execute(
+            "UPDATE turns SET state = 'done', finished = ? "
+            "WHERE id = ? AND state = 'running'",
             (store._now(), turn_id),
         )
+        if finished.rowcount == 1:
+            _react(conn, turn, telegram.DONE, http)
         if own:
             (flush or bot.flush_outbox)(conn)
         return 0
     finally:
+        if fb is not None:
+            fb.stop()
         if own:
             conn.close()

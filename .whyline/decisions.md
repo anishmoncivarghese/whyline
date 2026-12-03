@@ -52298,3 +52298,52 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 422d6b298db649bca955ee5c915dcf1b -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T07:07:48.039Z"} -->
+
+## 2026-12-03 — Working message edited into answer by marking the single plain outbox row sent; Try again uses update_id=-old_turn_id
+
+**Actor:** claude
+**Role:** implementer
+**Task:** FB-5
+
+**Because:** Edit-in-place needs the outbox row not to be sent again; a derived negative update_id makes the retry idempotent without a new column, and the feedback thread never touches the DB (sqlite connections are per-thread)
+
+**Rejected:**
+
+- Sending a separate answer after editing Working to Done — duplicates the text
+- Retry by re-inserting inbound with handled=0 — the poll would queue a second turn
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: 1a6b4e5f12ce40529695c7977dc22dd6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T07:12:14.373Z"} -->
+
+## 2026-12-03 — Pass FB-5 testing: feedback thread, working message edits, ending reactions/retry, and dead/stale turn recovery all verified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-5
+
+**Because:** All 21 tests in tests/ideas/test_turn.py pass, covering fast turn without working message, slow turn editing working message into plain answer and recording working_message_id, card editing to Done ↓, 4s typing cadence and thread stop, working_delay=0, dead/stale (>5m) turn recovery with STOPPED message and Try again button, idempotent Try again callback, done/failed reactions, and reactions-off failure reply. Full uv run pytest -q had only the known pre-existing wall-clock failure in untouched tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key.
+
+**Files:** src/whyline/ideas/turn.py, src/whyline/ideas/feedback.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: 39204fe901c54fb183264a8eb3edef5a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T07:40:55.604Z"} -->
+
+## 2026-12-03 — Approve FB-5: typing, Working on it… edits, done/failed ending, Try again, and dead/stale recovery
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** FB-5
+
+**Because:** The working-tree diff implements every FB-5 requirement: a 4s typing thread that joins at the end, working_delay default 8 (0 off), plain-text edit-in-place vs Done ↓ for cards, 👍/😢 with a one-line failure reply and idempotent Try again, and worker recovery for a dead pid or a turn older than 5 minutes. tests/ideas/test_turn.py covers the named cases (21 passed). uv run pytest -q failed only on untouched tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key.
+
+**Rejected:**
+
+- Send back for live Telegram I/O in tests that call turn.run without http= — send_chat_action and set_reaction never raise, and the suite did not hang
+- Require stopping a still-alive stale pid — the spec only asks to mark failed and send the same 😢 reply
+
+**Files:** src/whyline/ideas/turn.py, src/whyline/ideas/feedback.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: 218aa8bc78fb4065bb97deb798d9427c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T08:16:10.031Z"} -->

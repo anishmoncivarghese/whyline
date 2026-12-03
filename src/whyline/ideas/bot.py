@@ -261,6 +261,12 @@ def handle(
             _say(conn, inbound, reply)
         _mark_handled(conn, inbound)
         return
+    from whyline.ideas import turn as turns
+
+    if turns.is_tap(callback):
+        _say(conn, inbound, turns.handle_tap(conn, callback, int(chat_id)))
+        _mark_handled(conn, inbound)
+        return
     if goahead.is_tap(callback):
         reply = goahead.handle_tap(conn, callback, int(chat_id))
         if isinstance(reply, tuple):

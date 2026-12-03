@@ -1,12 +1,14 @@
+import json
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from whyline.agents import telegram
-from whyline.ideas import assistant, bot, store, telegram_in, turn, worker
+from whyline.ideas import assistant, bot, feedback, store, telegram_in, turn, worker
 
 NOW = datetime(2026, 10, 20, 12, 0, 0)
 CHAT = 11
@@ -161,7 +163,7 @@ def test_poll_continues_while_a_turn_runs(conn, monkeypatch):
     moment = {"at": NOW}
 
     def clock():
-        moment["at"] += timedelta(minutes=11)
+        moment["at"] += timedelta(seconds=10)
         return moment["at"]
 
     worker.run_once(
@@ -245,3 +247,202 @@ def test_run_records_the_error_when_the_turn_raises(conn, monkeypatch):
     failed = conn.execute("SELECT * FROM turns").fetchone()
     assert failed["state"] == "failed"
     assert failed["error"] == "agent exploded"
+
+
+# ---- FB-5: typing, Working on it…, and an ending ----------------------------
+
+
+class _Net:
+    """Fake Telegram: records every call, hands out message id 900."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, method, token, fields, files):
+        self.calls.append((method, fields))
+        if method == "sendMessage":
+            return {"ok": True, "result": {"message_id": 900}}
+        return {"ok": True, "result": True}
+
+    def of(self, method):
+        return [f for m, f in self.calls if m == method]
+
+
+@pytest.fixture
+def net(monkeypatch):
+    monkeypatch.setattr(telegram, "token_get", lambda **k: "123:secret")
+    return _Net()
+
+
+def _slow(monkeypatch, answer, *, waits=5):
+    """A fake clock the feedback thread drives; the turn waits for it to end."""
+    state = {"t": 0.0, "n": 0, "waits": []}
+    done = threading.Event()
+
+    def wait(_event, seconds):
+        state["waits"].append(seconds)
+        state["t"] += seconds
+        state["n"] += 1
+        if state["n"] >= waits:
+            done.set()
+            return True
+        return False
+
+    def free_turn(conn, row, routed, run_fn):
+        assert done.wait(5)
+        answer(conn, row)
+
+    monkeypatch.setattr(bot, "free_turn", free_turn)
+    return state, (lambda: state["t"]), wait
+
+
+def _plain(text):
+    return lambda conn, row: bot._say(conn, row, text)
+
+
+def _no_feedback_thread():
+    return not [t for t in threading.enumerate() if t.name == "turn-feedback"]
+
+
+def test_fast_turn_sends_no_working_message(conn, net, monkeypatch):
+    monkeypatch.setattr(bot, "free_turn", lambda c, r, i, f: bot._say(c, r, "Quick."))
+    made = _queue(conn, 1)
+    assert turn.run(made["id"], conn=conn, http=net, flush=lambda _c: 0) == 0
+    assert net.of("sendMessage") == []
+    assert net.of("editMessageText") == []
+    assert conn.execute("SELECT text FROM outbox").fetchone()["text"] == "Quick."
+    last = net.of("setMessageReaction")[-1]
+    assert telegram.DONE in str(last["reaction"])
+    assert last["message_id"] == 101
+    assert _no_feedback_thread()
+
+
+def test_slow_turn_edits_the_working_message_into_the_answer(conn, net, monkeypatch):
+    state, clock, wait = _slow(monkeypatch, _plain("Ship it."))
+    made = _queue(conn, 1)
+    assert turn.run(
+        made["id"], conn=conn, http=net, clock=clock, wait=wait, flush=lambda _c: 0
+    ) == 0
+    sent = net.of("sendMessage")
+    assert len(sent) == 1
+    assert sent[0]["text"].startswith("Working on it… (")
+    edits = net.of("editMessageText")
+    assert [(e["message_id"], e["text"]) for e in edits] == [(900, "Ship it.")]
+    row = conn.execute("SELECT * FROM outbox").fetchone()
+    assert row["sent_at"] is not None and row["tg_message_id"] == 900
+    assert conn.execute("SELECT working_message_id FROM turns").fetchone()[0] == 900
+
+
+def test_a_card_answer_edits_the_working_message_to_done(conn, net, monkeypatch):
+    button = [[{"text": "Go", "callback_data": "x:1:0"}]]
+    state, clock, wait = _slow(
+        monkeypatch, lambda c, r: bot._say(c, r, "Card", button)
+    )
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, http=net, clock=clock, wait=wait, flush=lambda _c: 0)
+    assert [e["text"] for e in net.of("editMessageText")] == ["Done ↓"]
+    assert conn.execute("SELECT sent_at FROM outbox").fetchone()[0] is None
+
+
+def test_typing_is_sent_every_four_seconds_until_the_end(conn, net, monkeypatch):
+    state, clock, wait = _slow(monkeypatch, _plain("ok"))
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, http=net, clock=clock, wait=wait, flush=lambda _c: 0)
+    assert state["waits"] == [4.0] * 5
+    assert len(net.of("sendChatAction")) == 5
+    assert net.of("sendChatAction")[0]["action"] == "typing"
+    assert _no_feedback_thread()
+
+
+def test_working_delay_zero_turns_the_message_off(conn, net, monkeypatch):
+    conn.execute("INSERT INTO kv (key, value) VALUES ('feedback_working_delay', '0')")
+    state, clock, wait = _slow(monkeypatch, _plain("ok"))
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, http=net, clock=clock, wait=wait, flush=lambda _c: 0)
+    assert net.of("sendMessage") == []
+
+
+def test_dead_turn_is_marked_failed(conn, monkeypatch):
+    monkeypatch.setattr(telegram, "token_get", lambda **k: None)
+    _no_propose(monkeypatch)
+    _queue(conn, 1)
+    worker._start_turns(conn, NOW, lambda _id: 4242, lambda _pid: True)
+    worker._start_turns(conn, NOW, lambda _id: 1, lambda _pid: False)
+    found = conn.execute("SELECT * FROM turns").fetchone()
+    assert found["state"] == "failed"
+    assert found["error"] == turn.STOPPED
+    reply = conn.execute("SELECT * FROM outbox").fetchone()
+    assert reply["text"] == (
+        "Couldn't do that: Stopped without an answer "
+        "(the Mac slept or the agent was cut off)."
+    )
+    assert json.loads(reply["buttons_json"])[0][0]["text"] == "Try again"
+
+
+def test_a_turn_older_than_five_minutes_is_failed(conn, monkeypatch):
+    monkeypatch.setattr(telegram, "token_get", lambda **k: None)
+    _queue(conn, 1)
+    worker._start_turns(conn, NOW, lambda _id: 4242, lambda _pid: True)
+    worker._start_turns(
+        conn, NOW + timedelta(minutes=6), lambda _id: 1, lambda _pid: True
+    )
+    assert conn.execute("SELECT state FROM turns").fetchone()[0] == "failed"
+
+
+def test_try_again_queues_a_new_turn_once(conn, net, monkeypatch):
+    def propose(*args, **kwargs):
+        raise RuntimeError("agent\nexploded.")
+
+    monkeypatch.setattr(assistant, "propose", propose)
+    made = _queue(conn, 1)
+    assert turn.run(made["id"], conn=conn, flush=lambda _c: 0) == 1
+    reply = conn.execute("SELECT * FROM outbox").fetchone()
+    assert reply["text"] == "Couldn't do that: agent exploded."
+    data = json.loads(reply["buttons_json"])[0][0]["callback_data"]
+    for update_id in (50, 51):
+        conn.execute(
+            "INSERT INTO inbound (update_id, chat_id, at, kind, callback_data) "
+            "VALUES (?, ?, '2026-10-20T10:00:00Z', 'callback_query', ?)",
+            (update_id, CHAT, data),
+        )
+        bot.handle(
+            conn,
+            conn.execute(
+                "SELECT * FROM inbound WHERE update_id = ?", (update_id,)
+            ).fetchone(),
+        )
+    assert conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 2
+    retry = conn.execute("SELECT * FROM turns WHERE state = 'queued'").fetchone()
+    assert retry["chat_id"] == CHAT and retry["message_id"] == 101
+    texts = [r["text"] for r in conn.execute("SELECT text FROM outbox ORDER BY id")]
+    assert texts[-2:] == ["Trying again.", "Already trying again."]
+    text = conn.execute(
+        "SELECT text FROM inbound WHERE update_id = ?", (retry["update_id"],)
+    ).fetchone()[0]
+    assert text == "use grok to implement"
+
+
+def test_a_failure_reacts_sad(conn, net, monkeypatch):
+    def propose(*args, **kwargs):
+        raise RuntimeError("agent exploded")
+
+    monkeypatch.setattr(assistant, "propose", propose)
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, http=net, flush=lambda _c: 0)
+    assert telegram.FAILED in str(net.of("setMessageReaction")[-1]["reaction"])
+
+
+def test_reactions_off_sends_no_reaction_but_still_the_failure_reply(
+    conn, net, monkeypatch
+):
+    feedback.set_enabled(conn, False)
+
+    def propose(*args, **kwargs):
+        raise RuntimeError("agent exploded")
+
+    monkeypatch.setattr(assistant, "propose", propose)
+    made = _queue(conn, 1)
+    assert turn.run(made["id"], conn=conn, http=net, flush=lambda _c: 0) == 1
+    assert net.of("setMessageReaction") == []
+    reply = conn.execute("SELECT text FROM outbox").fetchone()
+    assert reply["text"] == "Couldn't do that: agent exploded."
