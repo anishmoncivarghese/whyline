@@ -52177,3 +52177,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 7270e7975f52411489952111706241a5 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T04:47:54.275Z"} -->
+
+## 2026-12-03 — Listener start/stop lives in worker.turn_on/turn_off, so the CLI and console share it
+
+**Actor:** claude
+**Role:** implementer
+**Task:** FB-3
+
+**Because:** Both already go through cmd_service; listener_on runs after the enabled flag is written so launchd never starts a listener on an inbox that is off
+
+**Rejected:**
+
+- start listener inside launchd.turn_on — it would start before the flag exists and exit into the 30s restart loop
+
+**Files:** src/whyline/ideas/worker.py
+
+<!-- whyline-event: ba4ab49ebd114d3994d4100ced4e77dc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T04:52:41.862Z"} -->
+
+## 2026-12-03 — FB-3 passes behavioral testing
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** FB-3
+
+**Because:** All 39 targeted tests across test_launchd_listener.py, test_listener.py, and test_inbox_screen.py passed, CLI idea listen and console IdeaInboxScreen Listener status lines passed direct behavioral verification, and the full uv run pytest -q suite passed except the single pre-existing unrelated failure tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key
+
+**Files:** src/whyline/ideas/worker.py, src/whyline/ideas/listener.py, src/whyline/agents/launchd.py, src/whyline/ideas/cli.py
+
+<!-- whyline-event: 7ff5eae3ef1f4907aa697af7dc6f0c7a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T05:21:11.180Z"} -->
+
+## 2026-12-03 — Approve FB-3 always-on Telegram listener
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** FB-3
+
+**Because:** The diff matches the spec: forever ignores the quiet window and still stops on lock, inbox off, and Telegram errors; last_poll is written after each completed poll; listener.run waits 30s on a Telegram error; launchd ships com.whyline.listen with KeepAlive and ThrottleInterval 30; CLI and console share worker.turn_on/off and _print_service_status. uv run pytest -q failed only on the pre-existing unrelated tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key.
+
+**Rejected:**
+
+- Request changes for a dedicated console Listener-line assertion — IdeaInboxScreen already renders _print_service_status, which the CLI tests cover.
+
+**Files:** src/whyline/ideas/worker.py, src/whyline/ideas/listener.py, src/whyline/agents/launchd.py, src/whyline/ideas/cli.py
+
+<!-- whyline-event: 8371df6682f7441e96d04dc482b7582e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T05:53:30.541Z"} -->

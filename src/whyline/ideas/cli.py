@@ -115,6 +115,11 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
         help="Whether the inbox is on, and how catch-up works",
     )
 
+    sub.add_parser(
+        "listen",
+        help="Listen to Telegram in the foreground (launchd runs this)",
+    )
+
     work = sub.add_parser(
         "work",
         help="Run one inbox job (called by the scheduler)",
@@ -238,7 +243,7 @@ def run(args: argparse.Namespace) -> int:
     if handler is None:
         print(
             "usage: whyline idea add|list|show|score|refine|drop|reopen|"
-            "export|documents|agents|assistant|doctor|telegram|service|work|"
+            "export|documents|agents|assistant|doctor|telegram|service|listen|work|"
             "request|remind|repos|worktrees|email|actions|memory|brief",
             file=sys.stderr,
         )
@@ -1116,15 +1121,13 @@ def cmd_service(args: argparse.Namespace) -> int:
     if action == "on":
         return _service_on()
     if action == "off":
-        conn = _connect()
-        if conn is None:
-            return EXIT_ERROR
         try:
-            _kv_set(conn, worker.ENABLED_KEY, "off")
-            print("Inbox off.")
-            return EXIT_OK
-        finally:
-            conn.close()
+            worker.turn_off()
+        except worker.ServiceError as exc:
+            print(str(exc), file=sys.stderr)
+            return EXIT_ERROR
+        print("Inbox off.")
+        return EXIT_OK
     if action == "status":
         _print_service_status(launchd)
         return EXIT_OK
@@ -1146,6 +1149,15 @@ def _print_service_status(launchd) -> None:
         else:
             state = "loaded" if info.loaded else "not loaded"
             print(f"Scheduler {state}.")
+            try:
+                listening = launchd.listener_status().loaded
+            except (RuntimeError, OSError):
+                listening = False
+            if listening:
+                last = worker.read_kv(worker.LAST_POLL_KEY) or "never"
+                print(f"Listener: running (last poll {last})")
+            else:
+                print("Listener: not running")
     print(worker.CATCH_UP)
     line = worker.telegram_error_line()
     if line:
@@ -1171,6 +1183,13 @@ def cmd_work(args: argparse.Namespace) -> int:
     from whyline.ideas import worker
 
     return worker.work(int(args.job_id))
+
+
+def cmd_listen(args: argparse.Namespace) -> int:
+    from whyline.ideas import listener
+
+    listener.run()
+    return EXIT_OK
 
 
 def cmd_request(args: argparse.Namespace) -> int:
@@ -1882,6 +1901,7 @@ _COMMANDS = {
     "doctor": cmd_doctor,
     "telegram": cmd_telegram,
     "service": cmd_service,
+    "listen": cmd_listen,
     "work": cmd_work,
     "request": cmd_request,
     "remind": cmd_remind,

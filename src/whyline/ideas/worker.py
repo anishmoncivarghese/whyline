@@ -35,6 +35,7 @@ CATCH_UP = (
     "so a tick after the Mac was off catches up."
 )
 LAST_TICK_KEY = "last_tick_at"
+LAST_POLL_KEY = "last_poll"
 _CAFFEINATE = "/usr/bin/caffeinate"
 # A gap this long is the Mac having been asleep or off, not a slow poll.
 _AWAY = timedelta(minutes=10)
@@ -116,6 +117,34 @@ def turn_on() -> None:
         telegram_in.publish_description(conn)
     finally:
         conn.close()
+    # After the flag, so the listener never starts on an inbox that is off.
+    try:
+        launchd.listener_on()
+    except (RuntimeError, OSError) as exc:
+        raise ServiceError(f"The listener did not start: {exc}") from exc
+
+
+def turn_off() -> None:
+    """Clear kv ``enabled`` and stop the listener. The scheduler stays on.
+
+    ``whyline idea service off`` and the console's Inbox screen both call
+    this.
+    """
+    from whyline.agents import launchd
+
+    try:
+        conn = store.connect()
+    except store.SchemaError as exc:
+        raise ServiceError(str(exc)) from exc
+    try:
+        _kv_set(conn, ENABLED_KEY, "off")
+    finally:
+        conn.close()
+    if launchd.supported():
+        try:
+            launchd.listener_off()
+        except (RuntimeError, OSError) as exc:
+            raise ServiceError(f"The listener did not stop: {exc}") from exc
 
 
 def read_kv(key: str) -> str | None:
@@ -175,8 +204,13 @@ def run_once(
     watch=None,
     waiting_sync=None,
     request_spawn=None,
+    forever: bool = False,
 ) -> None:
     """One scheduler pass. Returns immediately when the inbox is off.
+
+    ``forever`` is the always-on listener: the quiet window never ends the
+    loop. A lock it cannot take, the inbox turned off, and a Telegram error
+    still do, and launchd starts the process again.
 
     Idle, this is one short poll. A tap, a message, or a live job keeps
     the process long-polling until ten quiet minutes pass. A second tick
@@ -221,6 +255,7 @@ def run_once(
             stop=stop,
             watch=watch,
             waiting_sync=waiting_sync,
+            forever=forever,
         )
     finally:
         _release_poll_lock(lock)
@@ -240,6 +275,7 @@ def _poll_while_in_use(
     stop,
     watch=None,
     waiting_sync=None,
+    forever: bool = False,
 ) -> None:
     from whyline.agents import telegram
     from whyline.ideas import bot, telegram_in
@@ -270,8 +306,10 @@ def _poll_while_in_use(
 
     try:
         while True:
+            if forever and not enabled(conn):
+                return
             before = _kv(conn, telegram_in.LAST_ERROR_KEY)
-            timeout = 25 if (_job_live(conn) or not first) else 0
+            timeout = 25 if (forever or _job_live(conn) or not first) else 0
             try:
                 stored = _invoke_poll(poll, conn, timeout)
             except telegram.TelegramError as exc:
@@ -279,6 +317,7 @@ def _poll_while_in_use(
                 announce(0)
                 return
             stored = int(stored or 0)
+            _kv_set(conn, LAST_POLL_KEY, _stamp(clock()))
             after = _kv(conn, telegram_in.LAST_ERROR_KEY)
             announce(stored)
             if after and after != before:
@@ -303,6 +342,8 @@ def _poll_while_in_use(
             live = _job_live(conn)
             if activity or live:
                 quiet_from = moment
+            elif forever:
+                pass
             elif moment - quiet_from >= _QUIET:
                 return
             elif first:

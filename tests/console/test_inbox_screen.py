@@ -305,13 +305,14 @@ async def test_service_on_uses_the_idea_service_path(ideas_home, monkeypatch):
         return real()
 
     monkeypatch.setattr(idea_cli, "_service_on", spy)
+    monkeypatch.setattr(launchd, "listener_on", lambda: called.append("listener on"))
     app = tui.WhylineConsoleApp(root=ideas_home.parent)
     async with app.run_test(size=(80, 24)) as pilot:
         screen = await _open(pilot, app)
         screen.query_one("#ib-service", tui.Select).value = "on"
         await pilot.click("#ib-save")
         await pilot.pause()
-    assert called == ["on"]
+    assert called == ["on", "listener on"]
     conn = store.connect()
     try:
         assert conn.execute(
@@ -319,6 +320,21 @@ async def test_service_on_uses_the_idea_service_path(ideas_home, monkeypatch):
         ).fetchone()[0] == "on"
     finally:
         conn.close()
+
+
+async def test_service_off_stops_the_listener(ideas_home, monkeypatch):
+    conn = store.connect()
+    conn.execute("INSERT INTO kv (key, value) VALUES ('enabled', 'on')")
+    conn.close()
+    called = []
+    monkeypatch.setattr(launchd, "listener_off", lambda: called.append("listener off"))
+    app = tui.WhylineConsoleApp(root=ideas_home.parent)
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await _open(pilot, app)
+        screen.query_one("#ib-service", tui.Select).value = "off"
+        await pilot.click("#ib-save")
+        await pilot.pause()
+    assert called == ["listener off"]
 
 
 async def test_check_shows_a_failing_webhook_line_without_markup(ideas_home, monkeypatch):

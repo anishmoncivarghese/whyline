@@ -38,6 +38,11 @@ def _no_real_scheduler(monkeypatch):
     from whyline.agents import launchd
 
     monkeypatch.setattr(launchd, "status", lambda run=None: launchd.Status(False, None, ""))
+    monkeypatch.setattr(launchd, "listener_on", lambda run=None: None)
+    monkeypatch.setattr(launchd, "listener_off", lambda run=None: None)
+    monkeypatch.setattr(
+        launchd, "listener_status", lambda run=None: launchd.Status(False, None, "")
+    )
 
     def refuse(*_args, **_kwargs):
         raise AssertionError("console test called the real scheduler; stub launchd.turn_on or turn_off")
