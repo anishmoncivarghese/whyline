@@ -471,7 +471,7 @@ Rules every task keeps:
   5. Recovery: the worker's existing recovery pass marks a `running` turn whose pid is dead, or that is older than 5 minutes, as `failed` with `Stopped without an answer (the Mac slept or the agent was cut off).`, and gives it the same 😢 and reply.
   Tests: `test_fast_turn_sends_no_working_message`, a slow turn (fake clock past the delay) sends one working message and edits it into the answer, a card answer edits it to `Done ↓`, typing is sent on the 4-second cadence and stops at the end, `test_dead_turn_is_marked_failed`, Try again queues a new turn once, and reactions disabled sends no reaction but still sends the failure reply.
 
-- [ ] FB-6: Settings and doctor
+- [x] FB-6: Settings and doctor
   Edit `src/whyline/ideas/cli.py`, `src/whyline/console/assistant_screen.py`, the assistant doctor in `ideas/cli.py`, and their tests only.
   1. CLI: `whyline idea feedback` prints the settings. `whyline idea feedback reactions on|off` and `whyline idea feedback delay <seconds>` save through `feedback.set_enabled` and `feedback.set_working_delay` (0 to 60).
   2. Assistant screen: a **Feedback** section with a **Reactions** checkbox and a **"Working on it" after (seconds)** input, saving through the same functions.
