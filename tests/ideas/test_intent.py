@@ -98,19 +98,19 @@ def test_commands_and_near_misses(text, name, args):
         "hepl me decide",
     ],
 )
-def test_prose_that_starts_like_a_command_is_capture(text):
-    assert _route(text) == capture(text)
+def test_prose_that_starts_like_a_command_is_free(text):
+    assert _route(text) == free(text)
 
 
 @pytest.mark.parametrize("text", ["/drop", "drop", "/DROP", "DROP", "drp"])
-def test_drop_without_the_required_id_is_capture(text):
+def test_drop_without_the_required_id_is_free(text):
     # `/drop <id>` is the grammar. A missing id is not command("drop", ()).
-    assert _route(text) == capture(text)
+    assert _route(text) == free(text)
 
 
 def test_status_takes_only_one_target():
     text = "status morning brief"
-    assert _route(text) == capture(text)
+    assert _route(text) == free(text)
 
 
 def test_run_keeps_extra_words_for_a_deterministic_refusal():
@@ -147,7 +147,7 @@ def test_command_near_miss_uses_the_spec_cutoff(monkeypatch):
 
 def test_a_far_word_is_not_a_command():
     assert difflib.get_close_matches("zzzz", COMMANDS, n=1, cutoff=0.8) == []
-    assert _route("zzzz") == capture("zzzz")
+    assert _route("zzzz") == free("zzzz")
 
 
 @pytest.mark.parametrize(
@@ -217,8 +217,8 @@ def test_a_request_callback_wins_over_an_open_question():
 
 
 def test_empty_callback_falls_through_to_the_text():
-    assert _route("Ship a local idea inbox", "") == capture("Ship a local idea inbox")
-    assert _route("Ship a local idea inbox", None) == capture("Ship a local idea inbox")
+    assert _route("Ship a local idea inbox", "") == free("Ship a local idea inbox")
+    assert _route("Ship a local idea inbox", None) == free("Ship a local idea inbox")
 
 
 def test_settings_parse_and_normalise_typos():
@@ -327,7 +327,7 @@ def test_an_unaccepted_timeout_is_reported():
 
 def test_a_colon_in_an_idea_is_not_settings():
     text = "Idea: a bot that files grocery receipts"
-    assert _route(text) == capture(text)
+    assert _route(text) == capture("a bot that files grocery receipts")
 
 
 def test_a_known_settings_key_mixed_with_an_unknown_one_is_free():
@@ -419,28 +419,34 @@ def test_an_instruction_while_a_question_is_open_is_the_answer():
     assert _route(text, open_question=True) == answer(text)
 
 
-def test_plain_prose_is_capture():
+def test_plain_prose_is_free_for_the_router():
     text = "Ship a local idea inbox that scores what I text it."
-    assert _route(f"  {text}  ") == capture(text)
+    assert _route(f"  {text}  ") == free(text)
     longer = "Ship a local idea inbox.\nIt should score what I text it."
-    assert _route(longer) == capture(longer)
+    assert _route(longer) == free(longer)
 
 
-def test_an_idea_that_mentions_an_agent_is_still_capture():
-    text = "A notebook that syncs with the grok API."
-    assert _route(text) == capture(text)
+def test_idea_prefix_and_bulb_are_capture_with_the_prefix_removed():
+    assert _route("idea: a ledger") == capture("a ledger")
+    assert _route("IDEA:a ledger") == capture("a ledger")
+    assert _route("💡 a ledger") == capture("a ledger")
+    assert _route("idea:") == free("")
 
 
-def test_prose_about_time_is_capture():
-    text = "Give users an hour of offline maps."
-    assert _route(text) == capture(text)
+def test_a_leading_question_mark_is_free_with_a_question_hint():
+    got = _route("?what is queued")
+    assert got.kind == "free"
+    assert got.text == "?what is queued"
+    assert got.hint == "question"
 
 
-def test_the_word_code_does_not_make_prose_an_instruction():
-    # "code" is within 0.75 of "codex". Prose must not use that fuzzy pass.
-    assert normalise_agent("code") == "codex"
-    text = "Use the code to implement a local ledger."
-    assert _route(text) == capture(text)
+def test_prose_that_mentions_an_agent_or_time_is_free():
+    for text in (
+        "A notebook that syncs with the grok API.",
+        "Give users an hour of offline maps.",
+        "Use the code to implement a local ledger.",
+    ):
+        assert _route(text) == free(text)
 
 
 def test_an_operational_instruction_is_free():
@@ -454,7 +460,7 @@ def test_an_operational_instruction_is_free():
 def test_a_blank_message_is_free():
     assert _route("   ") == free("")
     assert _route(None) == free("")
-    assert _route("???", open_question=True) == free("???")
+    assert _route("???", open_question=True).kind == "free"
 
 
 def test_a_lone_agent_name_is_free():

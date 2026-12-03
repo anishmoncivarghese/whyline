@@ -234,6 +234,66 @@ def _deliver_answer(conn, fb: _Feedback, chat_id: int, before: int) -> None:
         fb.edit("Done ↓")
 
 
+def _route(conn, row, routed: intent.Intent, run_fn) -> None:
+    """Place one message: an idea shortcut stays local, the rest asks the router."""
+    from whyline.ideas import actions, assistant, bot, router
+
+    if routed.kind == "capture":
+        bot._capture(conn, row, routed)
+        return
+    chat_id = int(bot._field(row, "chat_id"))
+    allowed = assistant.allowlist(conn)
+    recent = [
+        str(found["text"])
+        for found in conn.execute(
+            "SELECT text FROM inbound WHERE chat_id = ? AND update_id != ? "
+            "AND COALESCE(text, '') != '' ORDER BY update_id DESC LIMIT ?",
+            (chat_id, bot._field(row, "update_id"), router.MAX_RECENT),
+        ).fetchall()
+    ][::-1]
+    prompt = router.build_prompt(
+        routed.text, recent=recent, examples=[], allowed=allowed, memory=""
+    )
+    decided = router.validate(
+        router.decide(conn, prompt, chat_id=chat_id, run_fn=run_fn), allowed
+    )
+    route = decided.route
+    if route == "unclear":
+        # RT-5 replaces this with a question back to the user.
+        bot.free_turn(conn, row, routed, run_fn)
+        return
+    if decided.error:
+        bot._say(conn, row, decided.error)
+        return
+    if route == "idea":
+        bot._capture(conn, row, routed)
+    elif route == "brainstorm":
+        idea = bot._capture(conn, row, routed)
+        bot._open_brainstorm(conn, row, store.get(conn, idea.id) or idea)
+    elif route == "task":
+        idea = bot._latest_for_chat(conn, chat_id)
+        parsed = assistant.Proposal(
+            kind=decided.action,
+            fields=decided.fields,
+            summary=actions.REGISTRY[decided.action].summary,
+            agent=decided.agent or None,
+        )
+        proposal = assistant.accept(
+            conn,
+            parsed,
+            current=idea,
+            allowed=allowed,
+            chat_id=chat_id,
+            channel="telegram",
+            actor=str(chat_id),
+        )
+        bot.deliver_proposal(conn, row, idea, proposal)
+    else:
+        text = decided.reply.strip() or "I don't have an answer for that."
+        note = router.footer(decided)
+        bot._say(conn, row, f"{text}\n\n{note}" if note else text)
+
+
 def run(
     turn_id: int,
     *,
@@ -284,7 +344,7 @@ def run(
             if row is None:
                 raise RuntimeError("inbound message is gone")
             routed = intent.route(row["text"] or "", None, open_question=None)
-            bot.free_turn(conn, row, routed, run_fn)
+            _route(conn, row, routed, run_fn)
         except Exception as exc:  # noqa: BLE001 - recorded on the row
             if fb is not None:
                 fb.stop()

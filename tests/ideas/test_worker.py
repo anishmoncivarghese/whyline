@@ -706,7 +706,7 @@ def test_start_brainstorm_queues_one_job(conn, monkeypatch):
         "INSERT INTO kv (key, value) VALUES ('default_agents', ?)",
         (json.dumps(["claude"]),),
     )
-    bot.handle(conn, _message("  A quiet ledger  \nfor receipts"))
+    bot.handle(conn, _message("idea:   A quiet ledger  \nfor receipts"))
     idea = store.list_ideas(conn)[0]
     bot.handle(conn, _press(_button(conn, "Brainstorm"), "cb-open", update_id=2))
     start = _button(conn, "Start")

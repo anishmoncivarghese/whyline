@@ -534,7 +534,7 @@ def _dispatch(
         _say(conn, row, "Send an idea, or /help.")
 
 
-def _capture(conn, row, routed: intent.Intent) -> None:
+def _capture(conn, row, routed: intent.Intent) -> store.Idea:
     chat_id = int(_field(row, "chat_id"))
     message_id = _message_id(row)
     source_ref = f"{chat_id}:{message_id}" if message_id is not None else None
@@ -547,10 +547,11 @@ def _capture(conn, row, routed: intent.Intent) -> None:
     # does not send a second card.
     with store._txn(conn):
         if _kv(conn, f"capture_card:{idea.id}"):
-            return
+            return idea
         outbox_id = _insert_outbox(conn, chat_id, "message", line, keyboard, None, idea.id)
         _kv_set(conn, f"capture_card:{idea.id}", "1")
         _remember_card_in(conn, chat_id, "capture", idea.id, None, outbox_id=outbox_id)
+    return idea
 
 
 _BRAINSTORM_FROM = frozenset({
@@ -1477,6 +1478,12 @@ def free_turn(conn, row, routed: intent.Intent, run_fn) -> None:
             )
         else:
             raise
+    deliver_proposal(conn, row, idea, proposal)
+
+
+def deliver_proposal(conn, row, idea, proposal) -> None:
+    """Send a proposal's card, request card, status, or refusal text."""
+    chat_id = int(_field(row, "chat_id"))
     if proposal.request is not None:
         req = proposal.request
         if req.state == "waiting_tap":

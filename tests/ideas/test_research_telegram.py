@@ -138,7 +138,7 @@ def test_the_command_words(args, depth, packs, question):
 def test_research_routes_as_a_command_and_never_by_fuzzy_match():
     routed = intent.route("/research deep pack:docs why?", None, open_question=None)
     assert (routed.kind, routed.name, routed.args) == ("command", "research", ("deep", "pack:docs", "why?"))
-    assert intent.route("Researching a better ledger app", None, open_question=None).kind == "capture"
+    assert intent.route("Researching a better ledger app", None, open_question=None).kind == "free"
 
 
 def test_the_command_starts_a_quick_job_and_one_status_message(conn, started, created):
@@ -321,7 +321,7 @@ def test_an_old_research_button_is_out_of_date(conn, started):
 
 
 def test_the_idea_card_research_button_starts_a_quick_job_for_the_idea(conn, started, created):
-    bot.handle(conn, _message("A quiet ledger for receipts"))
+    bot.handle(conn, _message("idea: A quiet ledger for receipts"))
     idea = store.list_ideas(conn)[0]
     card = _outbox(conn, "message")[0]
     assert _labels(card) == ["Brainstorm", "Research", "Quick score", "Cancel"]
@@ -339,7 +339,7 @@ def test_the_idea_card_research_button_starts_a_quick_job_for_the_idea(conn, sta
 
 
 def test_the_idea_card_shows_researched_when_a_job_is_done(conn, started):
-    bot.handle(conn, _message("A quiet ledger for receipts"))
+    bot.handle(conn, _message("idea: A quiet ledger for receipts"))
     idea = store.list_ideas(conn)[0]
     card = _outbox(conn, "message")[0]
     bot.handle(conn, _press(_button(card, "Research")))
@@ -361,7 +361,7 @@ def card_data(keyboard):
 
 
 def test_the_idea_research_button_refuses_a_busy_idea(conn, started):
-    bot.handle(conn, _message("A quiet ledger for receipts"))
+    bot.handle(conn, _message("idea: A quiet ledger for receipts"))
     idea = store.list_ideas(conn)[0]
     conn.execute("UPDATE ideas SET status = 'dropped' WHERE id = ?", (idea.id,))
     bot.handle(conn, _press(f"research:{idea.id}:{store.get(conn, idea.id).revision}"))

@@ -92,6 +92,26 @@ def _message(text, *, update_id=1, message_id=5):
     }
 
 
+def _router_unclear_first(run_fn):
+    """Answer the router's prompt with ``unclear`` unless ``run_fn`` gave a route.
+
+    Older tests script ``run_fn`` with an assistant proposal. The router asks
+    first, finds no route in it, and the turn falls back to ``propose``.
+    """
+    unclear = SimpleNamespace(
+        exit_code=0,
+        output='```inbox-proposal\n{"route":"unclear","confidence":0}\n```',
+    )
+
+    def wrapped(command, prompt, *args, **kwargs):
+        if str(prompt).startswith("Decide where one chat message goes"):
+            got = run_fn(command, prompt, *args, **kwargs)
+            return got if '"route"' in str(getattr(got, "output", "")) else unclear
+        return run_fn(command, prompt, *args, **kwargs)
+
+    return wrapped
+
+
 def _handle_free(conn, message, *, run_fn=None):
     """``bot.handle`` then the detached turn, run in-process.
 
@@ -99,6 +119,8 @@ def _handle_free(conn, message, *, run_fn=None):
     """
     from whyline.ideas import turn
 
+    if run_fn is not None:
+        run_fn = _router_unclear_first(run_fn)
     conn.execute(
         "INSERT OR IGNORE INTO inbound (update_id, chat_id, at, kind, text, "
         "message_id) VALUES (?, ?, ?, ?, ?, ?)",
@@ -167,7 +189,7 @@ def _button(row, label):
 
 
 def _capture(conn):
-    bot.handle(conn, _message("  A quiet ledger  \nfor receipts"))
+    bot.handle(conn, _message("idea:   A quiet ledger  \nfor receipts"))
     return store.list_ideas(conn)[0]
 
 
@@ -2460,3 +2482,139 @@ def test_help_drops_a_verb_the_policy_disabled(conn, token):
     text = _outbox(conn, "message")[0]["text"]
     assert "remind:" not in text
     assert "remember:" in text
+
+
+def _route_block(route, **extra):
+    payload = {"route": route, "confidence": 0.9, **extra}
+    return SimpleNamespace(
+        exit_code=0, output="```inbox-proposal\n" + json.dumps(payload) + "\n```"
+    )
+
+
+def _route_setup(conn, monkeypatch, tmp_path):
+    _set_enabled(["claude", "grok"])
+    conn.execute("INSERT INTO kv (key, value) VALUES ('assistant', 'claude')")
+    monkeypatch.setattr(bot.capabilities, "can_run_unattended", lambda name: True)
+    repo = tmp_path / "app"
+    repo.mkdir()
+    (repo / "plan.md").write_text("- [ ] TASK-1: Write tests\n", encoding="utf-8")
+    monkeypatch.setattr(setup, "list_repos", lambda _c: {"app": str(repo)})
+
+
+def _routed(conn, text, got, *, update_id=2):
+    calls = []
+
+    def run_fn(command, prompt, *args, **kwargs):
+        calls.append(prompt)
+        return got
+
+    _handle_free(conn, _message(text, update_id=update_id, message_id=6), run_fn=run_fn)
+    return calls
+
+
+def test_writing_task_needs_a_tap(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    got = _route_block("task", action="do_task", fields={"task": "TASK-1"})
+    _routed(conn, "please get TASK-1 done", got)
+    (req,) = conn.execute("SELECT * FROM requests").fetchall()
+    assert req["action"] == "do_task"
+    assert req["state"] == "waiting_tap"
+    assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
+    assert _flat(_button_rows(conn)[-1]) == ["Confirm", "Cancel"]
+
+
+def test_a_task_naming_an_unknown_value_is_refused_in_the_chat(
+    conn, token, monkeypatch, tmp_path
+):
+    _route_setup(conn, monkeypatch, tmp_path)
+    got = _route_block("task", action="do_task", fields={"task": "NO-TASK"})
+    _routed(conn, "get NO-TASK done", got)
+    assert conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
+    assert "NO-TASK" in _outbox(conn, "message")[-1]["text"]
+
+
+def test_a_question_and_chat_send_the_routed_reply(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    _routed(conn, "what time is it", _route_block("question", reply="Noon."))
+    assert _outbox(conn, "message")[-1]["text"] == "Noon."
+    _routed(conn, "thanks", _route_block("chat", reply="Any time."), update_id=3)
+    assert _outbox(conn, "message")[-1]["text"] == "Any time."
+
+
+def test_an_empty_reply_says_there_is_no_answer(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    _routed(conn, "why is the sky blue", _route_block("question", reply=""))
+    assert _outbox(conn, "message")[-1]["text"] == "I don't have an answer for that."
+
+
+def test_the_footer_is_added_when_a_backup_answered(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    monkeypatch.setattr("whyline.ideas.router.footer", lambda routed: "answered by grok")
+    _routed(conn, "what time is it", _route_block("question", reply="Noon."))
+    assert _outbox(conn, "message")[-1]["text"] == "Noon.\n\nanswered by grok"
+
+
+def test_an_idea_route_captures_the_message(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    _routed(conn, "a quiet ledger for receipts", _route_block("idea"))
+    (idea,) = store.list_ideas(conn)
+    assert idea.original_text == "a quiet ledger for receipts"
+
+
+def test_a_brainstorm_route_captures_then_opens_the_brainstorm_card(
+    conn, token, monkeypatch, tmp_path
+):
+    _route_setup(conn, monkeypatch, tmp_path)
+    opened = []
+    monkeypatch.setattr(
+        bot, "_open_brainstorm", lambda c, row, idea: opened.append(idea.id)
+    )
+    _routed(conn, "explore a quiet ledger", _route_block("brainstorm"))
+    (idea,) = store.list_ideas(conn)
+    assert opened == [idea.id]
+
+
+def test_an_unclear_route_falls_back_to_the_assistant(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    seen = []
+
+    def propose(conn_, text, **kwargs):
+        seen.append(text)
+        return assistant.Proposal(kind="none", fields={}, summary="s", reply="Which?")
+
+    monkeypatch.setattr(assistant, "propose", propose)
+    _routed(conn, "hmm", _route_block("unclear"))
+    assert seen == ["hmm"]
+    assert _outbox(conn, "message")[-1]["text"] == "Which?"
+
+
+def test_an_unknown_route_is_sent_as_the_refusal(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    _routed(conn, "hmm", _route_block("banana"))
+    assert _outbox(conn, "message")[-1]["text"] == "unknown route banana"
+
+
+def test_idea_prefix_and_question_mark_shortcuts(conn, token, monkeypatch, tmp_path):
+    _route_setup(conn, monkeypatch, tmp_path)
+    calls = _routed(conn, "idea: a quiet ledger", _route_block("idea"))
+    assert calls == []
+    (idea,) = store.list_ideas(conn)
+    assert idea.original_text == "a quiet ledger"
+    calls = _routed(
+        conn, "?what is queued", _route_block("question", reply="Nothing."), update_id=3
+    )
+    assert len(calls) == 1
+    assert _outbox(conn, "message")[-1]["text"] == "Nothing."
+
+
+def test_a_message_with_an_open_question_is_still_an_answer(
+    conn, token, monkeypatch, tmp_path
+):
+    _route_setup(conn, monkeypatch, tmp_path)
+    idea = _capture(conn)
+    bot._set_open(conn, CHAT, {"kind": "refine", "idea_id": idea.id})
+    calls = []
+    monkeypatch.setattr(bot, "_quick_score", lambda *a, **k: calls.append("score"))
+    bot.handle(conn, _message("more detail", update_id=2, message_id=6))
+    assert calls == ["score"]
+    assert conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0

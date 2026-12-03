@@ -52544,3 +52544,67 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 00886ed0eb6b4e30ba7fb31c3b1217f5 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T13:31:54.426Z"} -->
+
+## 2026-12-03 — turn._route builds the router prompt and runs router.validate itself
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-3
+
+**Because:** router.decide passes its text argument straight to the agent as the prompt and never validates, so the caller must call build_prompt and validate; router.py is outside RT-3's files
+
+**Rejected:**
+
+- change router.decide — out of the task's file list
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: b3c9b63c24aa46f9b7f1b0d68fe48bdf -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T13:46:32.503Z"} -->
+
+## 2026-12-03 — Removed intent._is_instruction and its word lists; added Intent.hint
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-3
+
+**Because:** Spec says it no longer chooses capture vs free; nothing else used it, and the question hint needs a field
+
+**Rejected:**
+
+- keep it as dead code — misleading
+
+**Files:** src/whyline/ideas/intent.py
+
+<!-- whyline-event: 180b1f3e1d6140328ebac22cc05b16a7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T13:46:33.571Z"} -->
+
+## 2026-12-03 — RT-3 passed testing: plain messages route through router.decide with idea:/💡 and ? shortcuts, assistant.accept extraction, and footer support
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-3
+
+**Because:** Full pytest suite passed except pre-existing unrelated tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key; all RT-3 unit tests and end-to-end probes (brainstorm unmocked, failover footer, bulb shortcut without router call, do_task waiting_tap) verified.
+
+**Files:** src/whyline/ideas/intent.py, src/whyline/ideas/turn.py, src/whyline/ideas/bot.py, src/whyline/ideas/assistant.py
+
+<!-- whyline-event: 13c073ac23d3422284a7e57e889f010d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T14:24:33.706Z"} -->
+
+## 2026-12-03 — RT-3 approved: router dispatch, shortcuts, and assistant.accept match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-3
+
+**Because:** Working-tree diff implements intent.route shortcuts, assistant.accept extraction, and turn._route outcomes; uv run pytest -q failed only on pre-existing tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key; pinned test_writing_task_needs_a_tap and each required route test are present and passing
+
+**Rejected:**
+
+- request changes — no spec miss or unsafe behavior in the allowed files
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: af09d54ab40b4e9eb8b3db037748c169 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T14:56:51.377Z"} -->

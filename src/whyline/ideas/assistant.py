@@ -310,35 +310,56 @@ def propose(
         parsed = _turn(agent, idea_id, prompt, run_fn)
         if parsed is None:
             continue
-        checked = validate(parsed, allowed)
-        checked = replace(checked, agent=agent)
-        if checked.card is None:
-            return checked
-        card = confirm_card(
-            checked.kind,
-            summary=checked.summary,
-            fields=checked.fields,
-            idea=current,
+        return accept(
+            conn,
+            replace(parsed, agent=agent),
+            current=current,
+            allowed=allowed,
+            chat_id=chat_id,
+            channel=channel,
+            actor=actor,
         )
-        if checked.kind in NEW_ACTIONS:
-            args = _action_args(checked.kind, checked.fields, allowed=allowed)
-            try:
-                req = requests.create(
-                    conn,
-                    channel=channel,
-                    actor=actor,
-                    chat_id=chat_id,
-                    action=checked.kind,
-                    args=args,
-                    proposed_by="assistant",
-                )
-            except actions.PolicyError as exc:
-                return replace(checked, card=None, error=str(exc))
-            if req.state == "refused":
-                return replace(checked, card=None, error=req.error, request=req)
-            return replace(checked, card=card, request=req)
-        return replace(checked, card=card)
     return _unreadable()
+
+
+def accept(
+    conn: sqlite3.Connection,
+    parsed: Proposal,
+    *,
+    current: store.Idea | None,
+    allowed: Allowed,
+    chat_id: int | None,
+    channel: str | None,
+    actor: str | None,
+) -> Proposal:
+    """Check a parsed proposal and attach its card, or its request for a new action."""
+    checked = validate(parsed, allowed)
+    if checked.card is None:
+        return checked
+    card = confirm_card(
+        checked.kind,
+        summary=checked.summary,
+        fields=checked.fields,
+        idea=current,
+    )
+    if checked.kind in NEW_ACTIONS:
+        args = _action_args(checked.kind, checked.fields, allowed=allowed)
+        try:
+            req = requests.create(
+                conn,
+                channel=channel,
+                actor=actor,
+                chat_id=chat_id,
+                action=checked.kind,
+                args=args,
+                proposed_by="assistant",
+            )
+        except actions.PolicyError as exc:
+            return replace(checked, card=None, error=str(exc))
+        if req.state == "refused":
+            return replace(checked, card=None, error=req.error, request=req)
+        return replace(checked, card=card, request=req)
+    return replace(checked, card=card)
 
 
 def validate(proposal: Proposal, allowed: Allowed) -> Proposal:

@@ -1,9 +1,8 @@
 """Route one inbox message without calling a model.
 
 Buttons, commands, and a message made only of ``key: value`` settings are
-decided here. A message that is plainly a new idea is captured. An
-instruction such as "use grok to implement and give it an hour" stays
-``free`` for the assistant.
+decided here. A message that starts with ``idea:`` or 💡 is captured. Anything
+else stays ``free`` for the router.
 """
 
 from __future__ import annotations
@@ -74,33 +73,13 @@ _ALIASES = {
     "grock": "grok",
 }
 _TIMEOUTS = frozenset({"15", "30", "45", "60", "none"})
-# Verbs that, beside an agent name, address the inbox rather than describe
-# an idea. "make" and "with" are omitted: "Make a grok plugin" is an idea.
-_STRONG_OPS = frozenset({
-    "use",
-    "implement",
-    "set",
-    "change",
-    "switch",
-    "assign",
-    "pick",
-    "choose",
-    "run",
-})
-# Rare outside a settings edit. "reviewer" and "passes" are ordinary words.
-_CONTROL_WORDS = frozenset({"timeout", "implementer", "drafter", "plan_reviewer"})
+_IDEA_PREFIXES = ("idea:", "💡")
 
 _ID = re.compile(r"^[0-9]+$")
 _REQ_CODE = re.compile(r"^[A-Za-z0-9]+$")
 _REQ_ACTIONS = frozenset({"ok", "no"})
 _SETTING_LINE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)\s*:\s*(.*)$")
 _SPLIT = re.compile(r"[\s,]+")
-_WORD = re.compile(r"[A-Za-z]+")
-_TIME = re.compile(
-    r"\b(?:an?\s+hour|half\s+an\s+hour|\d+\s*(?:m|min|mins|minutes|h|hr|hrs|hours))\b",
-    re.IGNORECASE,
-)
-_GIVE_IT = re.compile(r"\bgive\s+it\b", re.IGNORECASE)
 _ALNUM = re.compile(r"[A-Za-z0-9]")
 
 
@@ -150,6 +129,7 @@ class Intent:
     fields: Mapping[str, Field] = field(default_factory=lambda: _EMPTY_FIELDS)
     request_id: int | None = None
     code: str = ""
+    hint: str = ""
 
 
 def capture(text: str) -> Intent:
@@ -208,8 +188,9 @@ def route(
     A non-empty callback is parsed exactly as ``action:idea_id:revision``,
     or as ``req:ok|no:request_id:code`` for a request card, and wins over
     the text. Then a command, then a settings message, then a reply to an
-    open question. What remains is ``capture`` when it is plainly an idea,
-    and ``free`` when it is an instruction.
+    open question. What remains is ``capture`` when it starts with ``idea:``
+    or 💡, and ``free`` otherwise, for the router to place. A leading ``?``
+    adds a ``question`` hint.
     """
     if callback_data:
         parsed = _callback(callback_data)
@@ -225,9 +206,14 @@ def route(
         return parsed
     if open_question and _ALNUM.search(body):
         return answer(body)
-    if _is_instruction(body):
-        return free(body)
-    return capture(body)
+    lowered = body.lower()
+    for prefix in _IDEA_PREFIXES:
+        if lowered.startswith(prefix):
+            rest = body[len(prefix):].strip()
+            return capture(rest) if rest else free("")
+    if body.startswith("?"):
+        return Intent(kind="free", text=body, hint="question")
+    return free(body)
 
 
 def _token(word: str) -> str:
@@ -406,31 +392,3 @@ def _passes(raw: str) -> int | None:
     if raw.isascii() and raw.isdigit():
         return int(raw)
     return None
-
-
-def _is_instruction(text: str) -> bool:
-    """True when the text tells the inbox what to do.
-
-    Agent words here are exact names and aliases only. The 0.75 fuzzy
-    pass is for a settings token, where the user meant an agent.
-    Scanning prose with it would read the word "code" as Codex.
-    """
-    words = [word.lower() for word in _WORD.findall(text)]
-    if not words:
-        return True
-    mentions_agent = any(_exact_agent(word) for word in words)
-    strong = bool(_STRONG_OPS.intersection(words))
-    if mentions_agent and strong:
-        return True
-    if _GIVE_IT.search(text) and _TIME.search(text):
-        return True
-    if _CONTROL_WORDS.intersection(words) and (mentions_agent or strong or _TIME.search(text)):
-        return True
-    if len(words) == 1 and mentions_agent:
-        return True
-    return False
-
-
-def _exact_agent(word: str) -> bool:
-    token = _token(word)
-    return token in _AGENT_SET or token in _ALIASES

@@ -81,6 +81,19 @@ def _handle_free(conn, message, *, run_fn=None):
     """
     from whyline.ideas import turn
 
+    if run_fn is not None:
+        scripted = run_fn
+        unclear = SimpleNamespace(
+            exit_code=0,
+            output='```inbox-proposal\n{"route":"unclear","confidence":0}\n```',
+        )
+
+        def run_fn(command, prompt, *args, **kwargs):  # noqa: F811
+            # The router asks first; this test scripts the assistant's proposal.
+            if str(prompt).startswith("Decide where one chat message goes"):
+                return unclear
+            return scripted(command, prompt, *args, **kwargs)
+
     conn.execute(
         "INSERT OR IGNORE INTO inbound (update_id, chat_id, at, kind, text, "
         "message_id) VALUES (?, ?, ?, ?, ?, ?)",
@@ -147,7 +160,7 @@ def _cell(row, label):
 
 
 def _capture(conn, text="Ship a quiet ledger"):
-    bot.handle(conn, _message(text))
+    bot.handle(conn, _message("idea: " + text))
     return store.list_ideas(conn)[-1]
 
 
