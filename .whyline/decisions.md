@@ -52471,3 +52471,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 96cf0789fcc546baacb0c87c6b10fdd0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T11:52:11.988Z"} -->
+
+## 2026-12-03 — Routed carries a skipped map; footer reads it
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-2
+
+**Because:** footer(routed, skipped) must know who was passed over and why; carrying it on Routed lets decide hand it back without a second return value
+
+**Rejected:**
+
+- decide returns a tuple — breaks the Routed return the task fixed
+
+**Files:** src/whyline/ideas/router.py
+
+<!-- whyline-event: 5f25a6029e884c1d9306ea9254640e81 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T11:54:06.071Z"} -->
+
+## 2026-12-03 — Fail RT-2: router.decide leaks backup usage limits into routed.skipped and footer when main answers
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-2
+
+**Because:** In decide(), passed is seeded with dict(limited) including agents ordered after the answering agent. When main (claude) answers while backup (grok) is limited, or when both are limited and main has the earlier reset and answers, routed.skipped contains grok so router.footer(routed, routed.skipped) returns 'answered by claude (grok is out of usage until HH:MM)' instead of ''. Likewise, when backup is limited and main fails to answer, first = next(iter(passed)) blames the backup instead of main.
+
+**Files:** src/whyline/ideas/router.py
+
+<!-- whyline-event: 3f2febb8a94f4173a87d793f47a61c7f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T12:01:03.706Z"} -->
+
+## 2026-12-03 — decide builds skipped in configured order, only agents before the answering one
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-2
+
+**Because:** footer must be empty when the main answers; limited backups ordered after the answerer must not be blamed, and main is first in the error when all fail
+
+**Rejected:**
+
+- filter in footer — Routed.skipped itself would still mislead other readers
+
+**Files:** src/whyline/ideas/router.py
+
+<!-- whyline-event: dc68ee5aac3946558dfddc7aaacf0dfa -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T12:01:59.789Z"} -->
+
+## 2026-12-03 — Pass RT-2: router limits, ordering, failover, and footer pass all behavioral checks
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-2
+
+**Because:** All 69 tests in tests/ideas/test_router.py and tests/ideas/test_assistant.py pass, plus edge-case checks for corrupt/boundary kv limits, non-zero exit usage-limit detection, AgentCancelled propagation, embedded JSON envelopes, all-limited earliest-reset fallback, configured-order error blaming, and empty footer when main answers. Full pytest suite has only the single pre-existing unrelated failure in tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key.
+
+**Files:** src/whyline/ideas/router.py, tests/ideas/test_router.py
+
+<!-- whyline-event: 83b1c3d99bdd4ff69c74234f877564d9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T12:58:43.371Z"} -->
+
+## 2026-12-03 — Approve RT-2: limits, order, decide failover, and footer match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-2
+
+**Because:** limits and note_limit persist ISO times in kv router_limit:<agent> and drop past entries; order uses assistant._order minus future limits; decide runs 30s turns with the assistant argv, workspace, and router-<chat>-<agent>.log, records failover.reset_deadline or one hour, tries the earliest reset when all are limited, and returns the three error reasons; footer is empty when the main answers. Tests cover the named cases plus the skipped-leak regression. uv run pytest -q finished with only the pre-existing test_queue_goahead_text_buttons_and_key failure.
+
+**Files:** src/whyline/ideas/router.py, tests/ideas/test_router.py
+
+<!-- whyline-event: 00886ed0eb6b4e30ba7fb31c3b1217f5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T13:31:54.426Z"} -->

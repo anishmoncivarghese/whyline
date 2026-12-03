@@ -1,15 +1,22 @@
 """The router reads one chat message and names what it is: idea, task, question, chat, or unclear."""
 
-from collections.abc import Mapping
+import sqlite3
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 
-from whyline.ideas import actions, assistant
+from whyline.ideas import actions, assistant, paths
+from whyline.ideas import analyse as scoring
 
 ROUTES = ("idea", "brainstorm", "task", "question", "chat", "unclear")
 CONFIDENT = 0.7
 MAX_RECENT = 5
 MAX_EXAMPLES = 20
 MAX_REPLY = 1000
+TURN_SECONDS = 30
+DEFAULT_LIMIT = timedelta(hours=1)
+LIMIT_PREFIX = "router_limit:"
 _REPLY_ROUTES = frozenset({"question", "chat"})
 
 _ROUTE_LINES = {
@@ -33,6 +40,9 @@ class Routed:
     reply: str = ""
     agent: str = ""
     error: str = ""
+    # Agents passed over before ``agent`` answered, in order: the reset time of
+    # a usage limit, or None when they simply gave no block.
+    skipped: Mapping[str, datetime | None] = field(default_factory=dict)
 
 
 def build_prompt(
@@ -101,6 +111,162 @@ def validate(routed: Routed, allowed: assistant.Allowed) -> Routed:
     if routed.route != "unclear" and confidence < CONFIDENT:
         return replace(result, route="unclear", reply="")
     return result
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo is not None else moment.astimezone()
+
+
+def limits(conn: sqlite3.Connection, *, now: datetime | None = None) -> dict[str, datetime]:
+    """Agents with a remembered usage limit still ahead. Past or unreadable entries are removed."""
+    moment = _aware(now) if now is not None else _now()
+    found: dict[str, datetime] = {}
+    rows = conn.execute("SELECT key, value FROM kv WHERE key LIKE ?", (LIMIT_PREFIX + "%",)).fetchall()
+    for row in rows:
+        key = row["key"]
+        try:
+            until: datetime | None = _aware(datetime.fromisoformat(str(row["value"]).strip()))
+        except ValueError:
+            until = None
+        if until is None or until <= moment:
+            conn.execute("DELETE FROM kv WHERE key = ?", (key,))
+            continue
+        found[key[len(LIMIT_PREFIX):]] = until
+    return found
+
+
+def note_limit(conn: sqlite3.Connection, agent: str, until: datetime) -> None:
+    assistant._kv_set(conn, LIMIT_PREFIX + agent, _aware(until).isoformat())
+
+
+def order(conn: sqlite3.Connection, *, now: datetime | None = None) -> tuple[list[str], dict[str, datetime]]:
+    """The assistant agents to try, minus those still out of usage, and those skipped with their reset times."""
+    names = assistant._order(*assistant.selected(conn))
+    limited = limits(conn, now=now)
+    skipped = {name: limited[name] for name in names if name in limited}
+    return [name for name in names if name not in skipped], skipped
+
+
+def decide(
+    conn: sqlite3.Connection,
+    text: str,
+    *,
+    chat_id: int | str,
+    run_fn: Callable | None = None,
+    now: datetime | None = None,
+) -> Routed:
+    """Ask each agent in turn for a route block. The first readable block wins."""
+    moment = _aware(now) if now is not None else _now()
+    names, limited = order(conn, now=moment)
+    configured = assistant._order(*assistant.selected(conn))
+    passed: dict[str, datetime | None] = {}
+    if names:
+        passed.update(limited)
+    elif limited:
+        names = [min(limited, key=lambda name: limited[name])]
+        passed.update({name: until for name, until in limited.items() if name not in names})
+    if not names:
+        return Routed(route="unclear", error="no assistant agent is set")
+    if run_fn is None:
+        from whyline_relay import agents as relay_agents
+
+        run_fn = relay_agents.run
+    for agent in names:
+        got = _turn(conn, agent, chat_id, text, run_fn, moment)
+        if isinstance(got, Routed):
+            earlier = configured[: configured.index(agent)] if agent in configured else []
+            return replace(got, agent=agent, skipped={name: passed[name] for name in earlier if name in passed})
+        passed[agent] = got
+    passed = {name: passed[name] for name in configured if name in passed}
+    first = next(iter(passed))
+    until = passed[first]
+    if until is not None:
+        reason = f"{first} is out of usage until {until.strftime('%H:%M')}"
+    else:
+        reason = f"{first} didn't answer"
+    return Routed(route="unclear", error=reason, skipped=passed)
+
+
+def footer(routed: Routed, skipped: Mapping[str, datetime | None] | None = None) -> str:
+    """Empty when the main answered, else which agent answered and why the main did not."""
+    passed = routed.skipped if skipped is None else skipped
+    if not passed or not routed.agent:
+        return ""
+    main = next(iter(passed))
+    until = passed[main]
+    if until is not None:
+        why = f"{main} is out of usage until {until.strftime('%H:%M')}"
+    else:
+        why = f"{main} didn't answer"
+    return f"answered by {routed.agent} ({why})"
+
+
+def _turn(
+    conn: sqlite3.Connection,
+    agent: str,
+    chat_id: int | str,
+    prompt: str,
+    run_fn: Callable,
+    moment: datetime,
+) -> Routed | datetime | None:
+    """A Routed on success; else the reset time when the agent is out of usage, else None."""
+    from whyline_relay import agents as relay_agents
+
+    built = assistant._argv(agent, f"router-{chat_id}")  # type: ignore[arg-type]
+    if built is None:
+        return None
+    command, answer_file = built
+    log_path = assistant._log_dir() / f"router-{chat_id}-{assistant._safe(agent)}.log"
+    try:
+        result = run_fn(
+            command,
+            prompt,
+            cwd=paths.workspace(),
+            log_path=log_path,
+            timeout_seconds=TURN_SECONDS,
+            capture=True,
+            echo=False,
+            agent_name=agent,
+        )
+    except relay_agents.AgentCancelled:
+        raise
+    except Exception:
+        return None
+    code, output = scoring._collect(result, answer_file, log_path)
+    limit = _usage_limit(agent, str(output), command, moment)
+    if limit is not None:
+        note_limit(conn, agent, limit)
+        return limit
+    if code not in (0, None) or not str(output).strip():
+        return None
+    routed = parse(output)
+    if routed is None:
+        lifted = assistant._embedded(output)
+        routed = parse(lifted) if lifted and lifted != output else None
+    return routed
+
+
+def _usage_limit(agent: str, output: str, command: list[str], moment: datetime) -> datetime | None:
+    from whyline_relay import adapters, failover
+
+    try:
+        adapter = adapters.get(agent)
+    except Exception:
+        adapter = SimpleNamespace(name=agent)
+    try:
+        limited = failover.rate_limited(adapter, output, command)
+    except Exception:
+        return None
+    if not limited:
+        return None
+    stated = failover.reset_deadline(output, now=moment)
+    if stated:
+        return _aware(datetime.fromisoformat(stated))
+    return moment + DEFAULT_LIMIT
 
 
 def _check_task(routed: Routed, allowed: assistant.Allowed) -> tuple[str, Mapping[str, object]]:
