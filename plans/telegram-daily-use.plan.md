@@ -421,7 +421,7 @@ Rules every task keeps:
   4. The cards are on by default and follow WAIT-6's on/off settings for relay and release cards. No new setting.
   Tests: `test_taps_only_act_on_known_ids` (an unknown id, an answered id, a stale version, and free text naming a plan: nothing in the queue changes), each kind's text and buttons, the reminder sent once, publish needing both taps, hold, resume refused with its reason, and the cards off when WAIT-6's setting is off.
 
-- [ ] QUE-11: Docs
+- [x] QUE-11: Docs
   Create `docs/queue.md`. Edit `docs/release.md`, `docs/assistant.md` and `README.md` only.
   Cover: setting up a queue, Release and Carry on, the two publishing settings and the per-plan box, what the queue does for each plan, the install check and its setting, every reason it holds and how to resume, Skip and why it is refused after a commit, the Telegram cards, running it with the console closed, the `whyline queue` commands, and adding an upgrade command to the release's `after` list when the repository's tool is the one running the queue.
   Verify with `uv run pytest -q`.
