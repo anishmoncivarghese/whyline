@@ -460,7 +460,7 @@ Rules every task keeps:
   5. CLI: `whyline idea turn <id>` (hidden from help).
   Tests: `test_poll_continues_while_a_turn_runs` (a queued turn whose child is still alive does not stop the next poll or the next message's 👀), one turn per chat in order, the cap of 2, a turn row is created once per update, the child's argv, and the moved free-text path gives the same replies as before for a card, a refusal and a plain answer.
 
-- [ ] FB-5: Typing, the "Working on it" message, and an ending
+- [x] FB-5: Typing, the "Working on it" message, and an ending
   Edit `src/whyline/ideas/turn.py`, `src/whyline/ideas/feedback.py`, `src/whyline/ideas/worker.py`, `src/whyline/ideas/bot.py` and their tests only.
   1. While a turn runs, a background thread in the child calls `send_chat_action` every 4 seconds until the turn ends.
   2. After `feedback.working_delay(conn)` seconds (kv `feedback_working_delay`, default 8, 0 turns it off), the child sends `Working on it… (<agent>)` and stores its id in `working_message_id`.
