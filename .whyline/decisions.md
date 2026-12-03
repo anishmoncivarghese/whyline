@@ -52424,3 +52424,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 060ecad5832a45c79c80b14fff3ebf13 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T10:50:44.683Z"} -->
+
+## 2026-12-03 — Router reuses the inbox-proposal fence tag via assistant._load_last_block; task fields use assistant.validate for registry names in KINDS, else _check_fields
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-1
+
+**Because:** _load_last_block is fixed to one tag, and several registry actions (e.g. summarise) are not assistant KINDS so validate would reject them as unknown kind
+
+**Rejected:**
+
+- new fence tag — would duplicate the block parser
+
+**Files:** src/whyline/ideas/router.py
+
+<!-- whyline-event: f251d053a2404d0c88db1dcbeba4fe5b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T10:51:51.078Z"} -->
+
+## 2026-12-03 — RT-1 router prompt, block parser, and validation pass all behavioral checks
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-1
+
+**Because:** All 12 tests in tests/ideas/test_router.py and edge-case checks (frozen Routed, non-KINDS registry action field validation, 0.7 confidence boundary, reply dropping/truncation, malformed block handling) pass; full pytest suite has only one unrelated pre-existing failure in tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key
+
+**Files:** src/whyline/ideas/router.py, tests/ideas/test_router.py
+
+<!-- whyline-event: cbb17179f20b4a4696b756918a754f16 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T11:20:32.434Z"} -->
+
+## 2026-12-03 — Approve RT-1 router prompt, block parser, and validation
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-1
+
+**Because:** The two allowed files implement ROUTES, CONFIDENT, frozen Routed, build_prompt, parse, and validate as specified. Tests cover unknown route, action, repo and saved agent, data-labelled prompt, last-block parse, low-confidence unclear, and dropping a task reply. uv run pytest -q failed only on the pre-existing test_queue_goahead_text_buttons_and_key flake.
+
+**Rejected:**
+
+- Reject for pytest exit 1 — test_queue_goahead_text_buttons_and_key is a pre-existing wall-clock flake noted in QUE-11/FB-6/FB-7 and is outside RT-1 files
+
+**Files:** src/whyline/ideas/router.py, tests/ideas/test_router.py
+
+<!-- whyline-event: 96cf0789fcc546baacb0c87c6b10fdd0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T11:52:11.988Z"} -->
