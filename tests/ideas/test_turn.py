@@ -446,3 +446,137 @@ def test_reactions_off_sends_no_reaction_but_still_the_failure_reply(
     assert net.of("setMessageReaction") == []
     reply = conn.execute("SELECT text FROM outbox").fetchone()
     assert reply["text"] == "Couldn't do that: agent exploded."
+
+
+def _both_fail(monkeypatch, reason="claude didn't answer"):
+    from whyline.ideas import router
+
+    monkeypatch.setattr(
+        router,
+        "decide",
+        lambda *a, **k: router.Routed(
+            route="unclear", error=reason, skipped={"claude": None, "grok": None}
+        ),
+    )
+
+
+def _route_to(monkeypatch, route, **extra):
+    from whyline.ideas import router
+
+    monkeypatch.setattr(
+        router,
+        "decide",
+        lambda *a, **k: router.Routed(route=route, confidence=0.9, agent="claude", **extra),
+    )
+
+
+def _tap_retry(conn, update_id=60):
+    reply = conn.execute(
+        "SELECT * FROM outbox WHERE buttons_json LIKE '%turn:retry:%' ORDER BY id DESC"
+    ).fetchone()
+    data = next(
+        b["callback_data"]
+        for row in json.loads(reply["buttons_json"])
+        for b in row
+        if b["callback_data"].startswith("turn:retry:")
+    )
+    conn.execute(
+        "INSERT INTO inbound (update_id, chat_id, at, kind, callback_data) "
+        "VALUES (?, ?, '2026-10-20T10:00:00Z', 'callback_query', ?)",
+        (update_id, CHAT, data),
+    )
+    bot.handle(
+        conn,
+        conn.execute("SELECT * FROM inbound WHERE update_id = ?", (update_id,)).fetchone(),
+    )
+    return conn.execute("SELECT * FROM turns WHERE state = 'queued'").fetchone()
+
+
+def test_both_fail_saves_as_idea(conn, monkeypatch):
+    _both_fail(monkeypatch)
+    made = _queue(conn, 1)
+    assert turn.run(made["id"], conn=conn, flush=lambda _c: 0) == 0
+    found = conn.execute("SELECT * FROM turns").fetchone()
+    assert found["state"] == "done"
+    (idea,) = store.list_ideas(conn)
+    assert idea.original_text == "use grok to implement"
+    reply = conn.execute("SELECT * FROM outbox").fetchone()
+    assert reply["text"] == (
+        "Couldn't read this now (claude didn't answer). "
+        "Saved as an idea so it isn't lost."
+    )
+    texts = [b["text"] for row in json.loads(reply["buttons_json"]) for b in row]
+    assert "Try again" in texts and len(texts) > 1
+
+
+def test_both_fail_reacts_with_a_thumb(conn, net, monkeypatch):
+    _both_fail(monkeypatch)
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, http=net, flush=lambda _c: 0)
+    assert conn.execute("SELECT state FROM turns").fetchone()[0] == "done"
+    assert telegram.DONE in str(net.of("setMessageReaction")[-1]["reaction"])
+    assert not [r for r in conn.execute("SELECT text FROM outbox") if "Couldn't do that" in r[0]]
+
+
+def test_try_again_that_re_routes_drops_the_saved_idea_once(conn, monkeypatch):
+    _both_fail(monkeypatch)
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, flush=lambda _c: 0)
+    retry = _tap_retry(conn)
+    _route_to(monkeypatch, "question", reply="Noon.")
+    assert turn.run(retry["id"], conn=conn, flush=lambda _c: 0) == 0
+    (idea,) = store.list_ideas(conn)
+    assert idea.status == "dropped"
+    notes = [
+        r["note"]
+        for r in conn.execute("SELECT note FROM events WHERE to_status = 'dropped'")
+    ]
+    assert notes == ["re-routed as question"]
+
+
+def test_try_again_that_routes_to_idea_keeps_one_idea(conn, monkeypatch):
+    _both_fail(monkeypatch)
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, flush=lambda _c: 0)
+    cards = conn.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+    retry = _tap_retry(conn)
+    _route_to(monkeypatch, "idea")
+    assert turn.run(retry["id"], conn=conn, flush=lambda _c: 0) == 0
+    (idea,) = store.list_ideas(conn)
+    assert idea.status == "captured"
+    assert conn.execute("SELECT COUNT(*) FROM outbox").fetchone()[0] == cards + 1  # "Trying again."
+
+
+def test_try_again_that_routes_to_brainstorm_keeps_the_saved_idea(conn, monkeypatch):
+    _both_fail(monkeypatch)
+    made = _queue(conn, 1)
+    turn.run(made["id"], conn=conn, flush=lambda _c: 0)
+    retry = _tap_retry(conn)
+    _route_to(monkeypatch, "brainstorm")
+    turn.run(retry["id"], conn=conn, flush=lambda _c: 0)
+    (idea,) = store.list_ideas(conn)
+    assert idea.status != "dropped"
+    assert not [r for r in conn.execute("SELECT text FROM outbox") if "can't be brainstormed" in r[0]]
+
+
+def test_the_reason_for_a_usage_limit_names_the_reset_time(conn, tmp_path, monkeypatch):
+    from whyline import account
+    from whyline.ideas import router
+
+    home = tmp_path / "account"
+    home.mkdir()
+    monkeypatch.setattr(account.paths, "global_whyline_dir", lambda: home)
+    assistant._kv_set(conn, assistant.ASSISTANT_KEY, "claude")
+    assistant._kv_set(conn, assistant.BACKUP_KEY, "grok")
+
+    def run_fn(command, prompt, **kwargs):
+        return SimpleNamespace(
+            exit_code=0, output="You've hit your usage limit. Resets in 2h30m"
+        )
+
+    made = _queue(conn, 1)
+    assert turn.run(made["id"], conn=conn, run_fn=run_fn, flush=lambda _c: 0) == 0
+    text = conn.execute("SELECT text FROM outbox").fetchone()["text"]
+    assert text.startswith("Couldn't read this now (")
+    assert "out of usage until" in text
+    assert router  # decide ran for real

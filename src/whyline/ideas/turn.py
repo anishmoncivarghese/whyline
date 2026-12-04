@@ -18,6 +18,7 @@ from whyline.ideas import feedback, intent, store
 
 TYPING_SECONDS = 4.0
 RETRY_PREFIX = "turn:retry:"
+UNREAD_KEY = "unread_idea:"
 STOPPED = "Stopped without an answer (the Mac slept or the agent was cut off)."
 _MESSAGE_LIMIT = 4096
 
@@ -234,6 +235,63 @@ def _deliver_answer(conn, fb: _Feedback, chat_id: int, before: int) -> None:
         fb.edit("Done ↓")
 
 
+def _turn_id(conn, row) -> int | None:
+    from whyline.ideas import bot
+
+    found = conn.execute(
+        "SELECT id FROM turns WHERE update_id = ?", (bot._field(row, "update_id"),)
+    ).fetchone()
+    return int(found["id"]) if found else None
+
+
+def _keep_unread(conn, row, routed: intent.Intent, reason: str) -> None:
+    """Both agents failed: save the message as an idea and offer Try again."""
+    from whyline.ideas import bot
+
+    chat_id = int(bot._field(row, "chat_id"))
+    message_id = bot._message_id(row)
+    source_ref = f"{chat_id}:{message_id}" if message_id is not None else None
+    idea = store.add(conn, routed.text, source="telegram", source_ref=source_ref)
+    keyboard = bot._keyboard(bot.buttons_for("captured"), idea.id, idea.revision)
+    turn_id = _turn_id(conn, row)
+    if turn_id is not None:
+        keyboard.append(
+            [{"text": "Try again", "callback_data": f"{RETRY_PREFIX}{turn_id}"}]
+        )
+        bot._kv_put(conn, f"{UNREAD_KEY}{turn_id}", str(idea.id))
+    # A later retry that routes to ``idea`` finds this flag and sends no second card.
+    bot._kv_put(conn, f"capture_card:{idea.id}", "1")
+    text = f"Couldn't read this now ({one_line(reason).rstrip('.')}). Saved as an idea so it isn't lost."
+    outbox_id = bot._enqueue(conn, chat_id, "message", text, buttons=keyboard, idea_id=idea.id)
+    bot._remember_card_in(conn, chat_id, "capture", idea.id, None, outbox_id=outbox_id)
+
+
+def _drop_unread(conn, row, route: str) -> None:
+    """A retry routed somewhere better: drop the idea saved for the failed turn."""
+    from whyline.ideas import bot
+
+    update_id = bot._field(row, "update_id")
+    if update_id is None or int(update_id) >= 0:
+        return
+    saved = bot._kv(conn, f"{UNREAD_KEY}{-int(update_id)}")
+    idea = store.get(conn, int(saved)) if saved and saved.isdigit() else None
+    if idea is None or idea.status != "captured":
+        return
+    if route == "brainstorm":
+        # The brainstorm opens on the saved idea, so keep it and forget the link.
+        bot._kv_put(conn, f"{UNREAD_KEY}{-int(update_id)}", "")
+        return
+    store.transition(
+        conn,
+        idea.id,
+        "dropped",
+        expected_revision=idea.revision,
+        actor="telegram",
+        note=f"re-routed as {route}",
+    )
+    bot._kv_put(conn, f"{UNREAD_KEY}{-int(update_id)}", "")
+
+
 def _route(conn, row, routed: intent.Intent, run_fn) -> None:
     """Place one message: an idea shortcut stays local, the rest asks the router."""
     from whyline.ideas import actions, assistant, bot, router
@@ -258,6 +316,11 @@ def _route(conn, row, routed: intent.Intent, run_fn) -> None:
         router.decide(conn, prompt, chat_id=chat_id, run_fn=run_fn), allowed
     )
     route = decided.route
+    if route == "unclear" and decided.error and decided.skipped and not decided.agent:
+        _keep_unread(conn, row, routed, decided.error)
+        return
+    if route not in ("idea", "unclear") and not decided.error:
+        _drop_unread(conn, row, route)
     if route == "unclear":
         # RT-5 replaces this with a question back to the user.
         bot.free_turn(conn, row, routed, run_fn)

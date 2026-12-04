@@ -52608,3 +52608,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: af09d54ab40b4e9eb8b3db037748c169 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-03T14:56:51.377Z"} -->
+
+## 2026-12-03 — Both-agents-failed branch only fires when router.decide reports skipped agents; 'no assistant agent is set' still falls to free_turn
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-4
+
+**Because:** that result has no skipped agents and legacy tests/flows depend on it; RT-5 reworks unclear
+
+**Rejected:**
+
+- treat every unclear+error as both-failed — breaks propose fallback when no agent is configured
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: 539d98fc4b34467fbac2b91816eb05d2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T15:01:55.163Z"} -->
+
+## 2026-12-03 — RT-4 failed testing: Try again routing to brainstorm breaks because _drop_unread drops the saved idea before bot._open_brainstorm
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-4
+
+**Because:** In turn._route, _drop_unread transitions the saved idea to dropped for route=='brainstorm', then bot._capture deduplicates by source_ref and returns the dropped idea, causing bot._open_brainstorm to reply "This idea can't be brainstormed from dropped."
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: 070ee22a565849b48d9a77d031b05dc2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T15:06:45.389Z"} -->
+
+## 2026-12-03 — Try again routed to brainstorm keeps the saved idea; only the unread link is cleared
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-4
+
+**Because:** bot._capture dedups by source_ref and returns the saved idea, so dropping it made _open_brainstorm fail with 'can't be brainstormed from dropped'
+
+**Rejected:**
+
+- drop then re-capture — dedup returns the dropped idea
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: 98849887f57e4980916ef28aafa17d72 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T15:08:20.427Z"} -->
+
+## 2026-12-03 — RT-4 passed testing: both-agents-failed fallback, Try again re-routing (including brainstorm), and usage-limit reason all behave as specified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-4
+
+**Because:** All 27 tests in tests/ideas/test_turn.py pass (including test_both_fail_saves_as_idea, test_both_fail_reacts_with_a_thumb, Try again re-route drop, idea dedup, brainstorm keep, and usage-limit reset time), and the full uv run pytest -q suite fails only on pre-existing tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key
+
+**Files:** src/whyline/ideas/turn.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: 53db5ea879dc41dcbc994c146e52ace5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-03T15:36:50.382Z"} -->
+
+## 2026-12-04 — RT-4 approved: both-fail saves as idea with Try again, retry drops except idea/brainstorm, turn ends done
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-4
+
+**Because:** The working tree matches the spec: store.add, the exact reply plus captured buttons and Try again, FB-5 retry, drop with re-routed as <route>, and done with a thumb. tests/ideas/test_turn.py covers save, thumb, drop-once, idea dedup, brainstorm keep, and the usage-limit reset time. uv run pytest -q fails only on pre-existing tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key. Keeping the idea on a brainstorm retry is required because source_ref dedup would return the dropped row.
+
+**Files:** src/whyline/ideas/turn.py, tests/ideas/test_turn.py
+
+<!-- whyline-event: 3d3c77ed046f44e3a843b9eaab4f3af7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-04T00:17:39.391Z"} -->
