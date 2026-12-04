@@ -532,7 +532,7 @@ Rules every task keeps:
   4. `router.footer` is appended to the reply when it is not empty.
   Tests: `test_writing_task_needs_a_tap` (`do <task>` routed as `task` creates a `waiting_tap` request and starts nothing), each route's outcome, `idea:` and `?` shortcuts make no router call for an idea, `propose` still passes its existing tests after the move, and a message with an open question is still an answer.
 
-- [ ] RT-4: When both agents fail, keep the message
+- [x] RT-4: When both agents fail, keep the message
   Edit `src/whyline/ideas/turn.py`, `src/whyline/ideas/bot.py` and their tests only.
   1. When `router.decide` returns the no-agent result, the message is saved as an idea through `store.add`, and the reply is `Couldn't read this now (<reason>). Saved as an idea so it isn't lost.` with **Try again** and the idea's usual buttons.
   2. **Try again** queues a new turn for the same text (FB-5's mechanism). When that turn routes to anything other than `idea`, the saved idea is dropped with the note `re-routed as <route>`.
