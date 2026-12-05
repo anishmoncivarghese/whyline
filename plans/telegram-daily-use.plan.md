@@ -539,7 +539,7 @@ Rules every task keeps:
   3. The turn ends `done`, not `failed`: the user got an answer, so the reaction is 👍.
   Tests: `test_both_fail_saves_as_idea`, Try again re-routes and drops the saved idea once, Try again that routes to `idea` keeps the one idea and adds no second, and the reason text for a usage limit names the reset time.
 
-- [ ] RT-5: Unclear messages ask, and the answer teaches
+- [x] RT-5: Unclear messages ask, and the answer teaches
   Edit `src/whyline/ideas/router.py`, `src/whyline/ideas/turn.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/intent.py`, `src/whyline/ideas/store.py` (schema) and their tests only.
   1. A `route_examples` table as the next schema version: `id`, `text` (cut to 300 characters), `route`, `created`. `router.examples(conn) -> list[tuple[str, str]]` returns the newest 20. `router.add_example(conn, text, route)` inserts and deletes all but the newest 20.
   2. For `unclear` with no error, the reply quotes the message's first line (cut to 100 characters) under `What should I do with this?`, with buttons **Save as idea**, **Do it** and **Just answer**. Each button carries a `confirm.issue` code bound to the turn, within `bot.CALLBACK_DATA_LIMIT`.
