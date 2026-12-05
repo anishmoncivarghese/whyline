@@ -551,7 +551,7 @@ Rules every task keeps:
   4. `router.decide` passes `router.examples(conn)` into the prompt.
   Tests: `test_unclear_asks_and_waits` (nothing is captured or requested before a tap), each button's outcome and example, the 20-example cap, a stale tap, and examples appear in the next prompt.
 
-- [ ] RT-6: Routing history, in the console and the CLI
+- [x] RT-6: Routing history, in the console and the CLI
   Edit `src/whyline/ideas/router.py`, `src/whyline/ideas/turn.py`, `src/whyline/ideas/store.py` (schema), `src/whyline/ideas/cli.py`, `src/whyline/console/assistant_screen.py` and their tests only.
   1. A `routes` table as the next schema version: `id`, `turn_id`, `chat_id`, `text` (cut to 300), `route`, `action`, `agent`, `confidence`, `seconds`, `created`. `turn.run` writes one row per routed message. Rows older than 30 days are deleted when a row is written.
   2. `router.history(conn, limit=50)` and `router.refile(conn, route_id, route)`: adds the example, and for `idea` captures the text. It refuses any route but `idea`, `task` and `question`.
