@@ -278,6 +278,75 @@ A tap on a card the queue has moved past answers `That card is out of date.`
 your Allow is never sent to Telegram and can't be answered from it. Decide it
 in the console before the release starts.
 
+## Plain messages and the router
+
+Just write what you want. A router reads each plain message and picks a route:
+
+| Route | What happens |
+| --- | --- |
+| idea | The message is saved as an idea card. |
+| brainstorm | An idea is explored in depth. |
+| task | A registered action runs, as a card or a request that waits for your tap. |
+| question | A short reply. |
+| chat | Small talk or thanks, a short reply. |
+| unclear | Three buttons: **Save as idea**, **Do it**, **Just answer**. Nothing happens until you tap one, and your choice teaches the router. |
+| research | A question about the outside world that needs looking up, with sources. |
+
+The first six are the routes the router always had. **research** is the seventh:
+it starts a [Research](research.md) job.
+
+**Shortcuts.** Start a message with `idea:` (or 💡) to save it as an idea
+without asking the router. Start with `?` to say it is a question. A message
+starting with `research` is the command and never reaches the router.
+
+### Research, Brainstorm or Both
+
+When an idea depends on facts you haven't given (prices, competitors, laws, what
+exists already), the reply is `This may need some facts first.` with three
+buttons: **Research**, **Brainstorm** and **Both**. Nothing starts before a tap.
+The setting **A brainstorm that needs facts** chooses what happens without
+asking: `ask` (the default) shows the buttons, `both` researches first and opens
+the brainstorm when the job ends, and `brainstorm` goes straight to the
+brainstorm. Console: Assistant, Router. Command line:
+
+```
+whyline idea router facts ask      # or both, or brainstorm
+```
+
+### Automatic research
+
+By default a research route the router is not sure about (under 0.9
+confidence) is answered as a question with a **Research this** button under it.
+Tick **Research without asking** in Assistant, Router, to start the job at once.
+Command line:
+
+```
+whyline idea router auto-research on    # or off
+```
+
+### Main and backup
+
+The router uses the assistant's main agent and a backup. If the main fails or is
+out of usage, the backup answers, and the reply ends `answered by <agent> (<main>
+is out of usage until <time>)`. An agent that is out of usage is skipped until
+its reset time, so later messages don't wait on it. `whyline idea doctor` shows
+`Router: <main>, backup <backup>` and `<agent> is out of usage until <time>`
+for each remembered limit. If both fail, the message is saved as an idea so it
+isn't lost, with a **Try again** button.
+
+### The Routing table
+
+Console: Assistant, Routing lists the newest routed messages with the route,
+agent, time taken and text. Press **Wrong?** on a row to refile it as idea,
+task or question: the router learns from it, and a message refiled as an idea is
+saved. Command line:
+
+```
+whyline idea routes                      # list
+whyline idea routes refile 12 idea       # or task, or question
+whyline idea route "what's the weather"  # preview, without acting
+```
+
 ## Instant feedback
 
 The assistant shows it got your message before the answer is ready.

@@ -52876,3 +52876,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 3682ec7bc4c543b7ab63b2450088997a -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-05T12:41:44.713Z"} -->
+
+## 2026-12-05 — Doctor router check reads limits with a plain SELECT, not router.limits
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-7
+
+**Because:** the doctor opens the ledger read-only and router.limits deletes expired rows
+
+**Rejected:**
+
+- router.limits — it writes, so it fails on a read-only connection
+
+**Files:** src/whyline/ideas/cli.py
+
+<!-- whyline-event: 9aa9346c3e194e229f9fce8dd1b28dfd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T13:39:58.504Z"} -->
+
+## 2026-12-05 — RT-7 passed testing: help text, router doctor check, and docs match spec
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-7
+
+**Because:** All 147 targeted tests pass (tests/ideas/test_cli.py, tests/ideas/test_research_telegram.py, tests/console/test_assistant_screen.py), verified _router_check works on a real read-only SQLite connection with active and expired limits, verified documented router CLI commands and link targets, and full uv run pytest -q passed except the pre-existing date-sensitive failure in tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key.
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, docs/assistant.md, README.md
+
+<!-- whyline-event: 5aff4ac9c3624d1082da25678808f989 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T14:31:35.768Z"} -->
+
+## 2026-12-05 — Approve RT-7 help text, doctor check, and docs
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-7
+
+**Because:** Help has the exact free-text line, doctor reports main/backup or no-agent plus active usage limits via a read-only SELECT, and docs cover the six routes, research, the three buttons, facts/auto-research settings, main/backup skip, both-fail, shortcuts, and Routing Wrong?. Independent uv run pytest -q failed only on the pre-existing date-sensitive test_queue_goahead_text_buttons_and_key.
+
+**Rejected:**
+
+- reject for the pytest failure — it is the pre-existing date-sensitive test_queue_goahead_text_buttons_and_key, outside this task's files
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, docs/assistant.md, README.md
+
+<!-- whyline-event: 6e4455b954eb4c26a6c27e994d36d2ba -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T15:23:53.363Z"} -->

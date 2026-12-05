@@ -238,6 +238,11 @@ to your Mac:
 Reply in plain words instead of tapping a button, and an assistant proposes
 the matching card. Nothing changes until you tap **Confirm**.
 
+Just write what you want. A router picks idea, brainstorm, task, question,
+chat or research, and asks with three buttons when it can't tell. Start with
+`idea:` to save an idea or `?` to ask a question. See
+[Plain messages and the router](docs/assistant.md#plain-messages-and-the-router).
+
 When a release or relay stops, or a relay finishes, a card arrives with
 **Why**, **Resume** or **Rerun**, and **Ask** buttons that do what the console
 does. A push or publish from Telegram takes two taps (**Go on**, then **Yes**)

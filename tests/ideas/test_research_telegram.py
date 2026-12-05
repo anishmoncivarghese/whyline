@@ -417,3 +417,10 @@ def test_a_watched_job_keeps_the_tick_polling_until_it_ends(conn, started):
     _finish(record["job_id"])
     bot.research_tick(conn, now=datetime.now())
     assert worker._job_live(conn) is False
+
+
+def test_help_explains_plain_messages(conn):
+    assert (
+        'Just write what you want. Start with "idea:" to save an idea, or "?" to ask a question.'
+        in bot.help_text(conn)
+    )

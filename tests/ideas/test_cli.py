@@ -3,7 +3,7 @@
 import os
 import json
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1744,3 +1744,35 @@ def test_doctor_reports_listener_and_turns(ideas_home, capsys, monkeypatch):
     conn.close()
     _, out, _ = invoke(["idea", "doctor"], capsys)
     assert "Listener: running, last poll 2026-12-03 10:00" in out
+
+
+def _router_conn(ideas_home):
+    ideas_home.mkdir(exist_ok=True)
+    ideas_home.chmod(0o700)
+    return store.connect()
+
+
+def test_doctor_router_names_main_backup_and_remembered_limits(ideas_home, monkeypatch):
+    from whyline.ideas import assistant, router
+
+    conn = _router_conn(ideas_home)
+    monkeypatch.setattr(assistant, "selected", lambda _conn: ("claude", "codex"))
+    now = datetime(2026, 12, 5, 10, 0).astimezone()
+    router.note_limit(conn, "claude", now + timedelta(hours=2))
+    router.note_limit(conn, "grok", now - timedelta(hours=1))
+    check = _doctor_check("router", conn, now)
+    conn.close()
+    lines = check.detail.splitlines()
+    assert lines[0] == "Router: claude, backup codex"
+    assert lines[1] == f"claude is out of usage until {(now + timedelta(hours=2)).strftime('%H:%M')}"
+    assert len(lines) == 2
+
+
+def test_doctor_router_without_an_agent_says_where_to_choose(ideas_home, monkeypatch):
+    from whyline.ideas import assistant
+
+    conn = _router_conn(ideas_home)
+    monkeypatch.setattr(assistant, "selected", lambda _conn: (None, None))
+    assert _doctor_check("router", conn).detail == "Router: no agent set — choose one in Assistant"
+    conn.close()
+    assert _doctor_check("router", None).detail == "Router: no agent set — choose one in Assistant"

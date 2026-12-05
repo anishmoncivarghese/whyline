@@ -197,6 +197,9 @@ _HELP_FIXED = (
 )
 
 
+_FREE_TEXT_HELP = 'Just write what you want. Start with "idea:" to save an idea, or "?" to ask a question.'
+
+
 def help_text(conn: sqlite3.Connection) -> str:
     """Every enabled verb with one example, from the registry and the policy."""
     current = actions.policy(conn)
@@ -208,6 +211,7 @@ def help_text(conn: sqlite3.Connection) -> str:
         lines.append(f"{spec.verb}: {spec.summary}. Example: {example}")
     for verb, example in _HELP_FIXED:
         lines.append(f"{verb}: {example}")
+    lines.append(_FREE_TEXT_HELP)
     return "\n".join(lines) + "\n\n" + _SETTINGS_TEMPLATE
 
 

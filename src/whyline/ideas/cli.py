@@ -1575,6 +1575,37 @@ def _turns_check(conn, now: datetime | None = None) -> _Check:
     )
 
 
+def _router_check(conn, now: datetime | None = None) -> _Check:
+    """The router's main and backup, and each agent still out of usage."""
+    from whyline.ideas import assistant, router
+
+    none_set = "Router: no agent set — choose one in Assistant"
+    if conn is None:
+        return _Check("router", True, none_set, level="warn")
+    try:
+        main, backup = assistant.selected(conn)
+        moment = now.astimezone() if now else datetime.now().astimezone()
+        waiting = []
+        rows = conn.execute(
+            "SELECT key, value FROM kv WHERE key LIKE ?", (router.LIMIT_PREFIX + "%",)
+        ).fetchall()
+        for row in rows:
+            try:
+                until = router._aware(datetime.fromisoformat(str(row["value"]).strip()))
+            except ValueError:
+                continue
+            if until > moment:
+                waiting.append((str(row["key"])[len(router.LIMIT_PREFIX):], until))
+    except sqlite3.Error:
+        return _Check("router", True, "Router: not readable", level="warn")
+    if not main:
+        return _Check("router", True, none_set, level="warn")
+    detail = f"Router: {main}, backup {backup or 'none'}"
+    for name, until in sorted(waiting):
+        detail += f"\n{name} is out of usage until {until.strftime('%H:%M')}"
+    return _Check("router", True, detail, level="warn" if waiting else None)
+
+
 def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
     """The assistant checks. ``whyline idea doctor`` and the console share this.
 
@@ -1595,6 +1626,7 @@ def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
         _waiting_check(conn),
         _listener_check(conn),
         _turns_check(conn, now),
+        _router_check(conn, now),
         *brief.check(),
     ]
 
