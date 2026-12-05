@@ -575,7 +575,7 @@ Rules every task keeps:
   6. CLI: `whyline idea router facts ask|both|brainstorm` and `whyline idea router auto-research on|off`. Assistant screen: the two settings beside the router's agent selects, saving through the same functions.
   Tests: `test_needs_facts_asks_first` (nothing is captured or started before a tap), each button's outcome and example, `both` attaching the job to the idea, `test_auto_research_is_off_by_default`, the low-confidence research route answered with **Research this**, and CLI and console calling the same setters.
 
-- [ ] RT-7: Help text, doctor and docs
+- [x] RT-7: Help text, doctor and docs
   Edit `src/whyline/ideas/bot.py` (`help_text`), the assistant doctor in `src/whyline/ideas/cli.py`, `docs/assistant.md`, `README.md` and their tests only.
   1. Help: add `Just write what you want. Start with "idea:" to save an idea, or "?" to ask a question.`
   2. Doctor: `Router: <main>, backup <backup>` or `Router: no agent set — choose one in Assistant`, and `<agent> is out of usage until <time>` for each remembered limit.
