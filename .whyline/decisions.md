@@ -52761,3 +52761,54 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 4433b6bbcb4d466ca2638ee24f415242 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-05T10:29:31.581Z"} -->
+
+## 2026-12-05 — Routing history: routes table (schema 10), recorded in turn._route after validate; refile limited to idea/task/question
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-6
+
+**Because:** Spec names these three as the only teachable routes; recording after validate keeps the stored route what the bot acted on; CLI 'route' uses router.preview which builds the prompt without recent messages and writes no routes row or example
+
+**Rejected:**
+
+- recording inside router.decide — decide has no turn or chat context and also runs for the preview command
+
+**Files:** src/whyline/ideas/router.py, src/whyline/ideas/turn.py
+
+<!-- whyline-event: 6bef9a8ffac6400c8c2e582f70c96dcc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T10:34:38.244Z"} -->
+
+## 2026-12-05 — Pass RT-6 routing history, CLI preview/routes/refile, and Assistant screen Routing section
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-6
+
+**Because:** All 131 targeted RT-6 tests and CLI help smoke checks passed, covering schema v10 routes table, 300-char text cap, 30-day trim on write, preview without acting/recording, refile for idea/task/question and refusal of other routes, CLI commands, and Assistant screen Routing table/Wrong? buttons/agent note; full suite failed only the pre-existing tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key outside RT-6
+
+**Rejected:**
+
+- Fail RT-6 for full-suite failure — test_queue_goahead_text_buttons_and_key is a pre-existing failure noted in RT-5 and unrelated to RT-6 files
+
+**Files:** src/whyline/ideas/router.py, src/whyline/ideas/turn.py, src/whyline/ideas/store.py, src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: 2529bca70f7c46dc8760b48122d4be10 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T11:03:26.215Z"} -->
+
+## 2026-12-05 — Approve RT-6 routing history, CLI preview/refile, and Assistant Routing section
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-6
+
+**Because:** Schema v10 routes table, turn._route records one row with a 300-char cap and 30-day trim, router.history/refile/preview, CLI route/routes/refile, and the Assistant Routing table with Wrong? buttons match the spec. Tests cover one row per turn, trim, preview without acting, refile for idea/task/question, unknown-route refusal, and the console calling refile. uv run pytest -q failed only the pre-existing tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key, outside RT-6.
+
+**Rejected:**
+
+- Fail RT-6 for the full-suite failure — that waiting-queue test is pre-existing and not in RT-6 files
+
+**Files:** src/whyline/ideas/router.py
+
+<!-- whyline-event: 8a27421f1b2d4323991b1c5eddcc1bbf -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T11:35:43.398Z"} -->

@@ -222,6 +222,14 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     forget_m.add_argument("n", type=int, help="Line number to forget")
     mem_sub.add_parser("clear", help="Clear all memory")
 
+    route_p = sub.add_parser("route", help="Show where one message would be routed; changes nothing")
+    route_p.add_argument("text", help="The message, as one argument")
+    routes_p = sub.add_parser("routes", help="Routing history, and refile a wrong route")
+    routes_sub = routes_p.add_subparsers(dest="idea_routes_command")
+    refile_p = routes_sub.add_parser("refile", help="Teach the router the right route for one row")
+    refile_p.add_argument("id", type=int, help="Routing row id")
+    refile_p.add_argument("route", help="idea, task or question")
+
     brief_p = sub.add_parser("brief", help="Morning brief files")
     brief_sub = brief_p.add_subparsers(dest="idea_brief_command", required=True)
     cal = brief_sub.add_parser("calendar", help="Write today's calendar to today.md")
@@ -1943,6 +1951,53 @@ def cmd_actions(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def cmd_route(args: argparse.Namespace) -> int:
+    from whyline.ideas import router
+
+    conn = store.connect()
+    try:
+        routed = router.preview(conn, args.text)
+    finally:
+        conn.close()
+    print(f"route: {routed.route}")
+    print(f"action: {routed.action or '-'}")
+    print(f"confidence: {routed.confidence:.2f}")
+    print(f"agent: {routed.agent or '-'}")
+    if routed.error:
+        print(f"error: {routed.error}")
+    return EXIT_OK
+
+
+def route_line(row) -> str:
+    text = " ".join(str(row["text"]).split())[:60]
+    return (
+        f"{row['id']}  {str(row['created'])[:16].replace('T', ' ')}  {row['route']:<10} "
+        f"{row['agent'] or '-':<8} {row['seconds']:.1f}s  {text}"
+    )
+
+
+def cmd_routes(args: argparse.Namespace) -> int:
+    from whyline.ideas import router
+
+    conn = store.connect()
+    try:
+        if getattr(args, "idea_routes_command", None) == "refile":
+            try:
+                print(router.refile(conn, args.id, args.route))
+            except router.RefileError as exc:
+                print(str(exc), file=sys.stderr)
+                return EXIT_ERROR
+            return EXIT_OK
+        rows = router.history(conn)
+    finally:
+        conn.close()
+    if not rows:
+        print("No routed messages.")
+    for row in rows:
+        print(route_line(row))
+    return EXIT_OK
+
+
 def cmd_memory(args: argparse.Namespace) -> int:
     action = getattr(args, "idea_memory_command", None)
     if action == "show":
@@ -2008,5 +2063,7 @@ _COMMANDS = {
     "waiting": cmd_waiting,
     "feedback": cmd_feedback,
     "memory": cmd_memory,
+    "route": cmd_route,
+    "routes": cmd_routes,
     "brief": cmd_brief,
 }

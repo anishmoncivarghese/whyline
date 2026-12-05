@@ -19,7 +19,7 @@ from textual.widgets import (
     Static,
 )
 
-from whyline.ideas import actions, brief, feedback, memory, reminders, requests, store, telegram_in, waiting
+from whyline.ideas import actions, brief, feedback, memory, reminders, requests, router, store, telegram_in, waiting
 
 NO_ALLOWED_CHAT = "No allowed Telegram chat to deliver reminders."
 
@@ -114,6 +114,11 @@ class AssistantScreen(ModalScreen):
     AssistantScreen #as-brief-setup-result { height: auto; max-height: 4; }
     AssistantScreen #as-brief-setup-result.-empty { display: none; }
     AssistantScreen #as-history { height: 12; min-height: 4; }
+    AssistantScreen #as-routes { height: 12; min-height: 4; }
+    AssistantScreen #as-route-wrong { height: auto; }
+    AssistantScreen #as-route-wrong Button { min-width: 8; width: auto; margin-right: 1; }
+    AssistantScreen #as-route-result { height: auto; max-height: 3; }
+    AssistantScreen #as-route-result.-empty { display: none; }
     AssistantScreen #as-error { height: auto; max-height: 3; color: $error; }
     AssistantScreen #as-error.-empty { display: none; }
     AssistantScreen #as-check-result { height: auto; max-height: 12; }
@@ -128,6 +133,7 @@ class AssistantScreen(ModalScreen):
         try:
             self._initial = actions.policy(conn)
             self._history = requests.history(conn, limit=50)
+            self._routes = router.history(conn, limit=router.HISTORY_LIMIT)
             self._reminders = reminders.pending(conn)
             self._memory = memory.show()
             self._waiting = waiting.settings(conn)
@@ -308,6 +314,22 @@ class AssistantScreen(ModalScreen):
                 key=str(request.id),
             )
 
+        routes_table = DataTable(id="as-routes", cursor_type="row")
+        routes_table.add_column("Time", key="time")
+        routes_table.add_column("Text", key="text")
+        routes_table.add_column("Route", key="route")
+        routes_table.add_column("Agent", key="agent")
+        routes_table.add_column("Seconds", key="seconds")
+        for found in self._routes:
+            routes_table.add_row(
+                _cell(str(found["created"])[:16].replace("T", " ")),
+                _cell(" ".join(str(found["text"]).split())[:60]),
+                _cell(found["route"]),
+                _cell(found["agent"]),
+                _cell(f"{found['seconds']:.1f}"),
+                key=str(found["id"]),
+            )
+
         waiting_table = DataTable(id="as-waiting-cards", cursor_type="row")
         waiting_table.add_column("Repo", key="repo")
         waiting_table.add_column("Kind", key="kind")
@@ -379,6 +401,17 @@ class AssistantScreen(ModalScreen):
                        classes="as-open-settings -hidden"),
                 Static(brief.SEND_WARNING, id="as-brief-setup-warning", markup=False),
                 *self._brief_setup_widgets(),
+                Static("Also used to route messages.", id="as-brief-route-note", markup=False),
+                Label("Routing", classes="as-section", id="as-routes-title"),
+                routes_table,
+                Horizontal(
+                    *[
+                        Button(f"Wrong? {name}", id=f"as-route-wrong-{name}")
+                        for name in router.REFILE_ROUTES
+                    ],
+                    id="as-route-wrong",
+                ),
+                Static("", id="as-route-result", markup=False, classes="-empty"),
                 Label("History", classes="as-section", id="as-history-title"),
                 table,
                 id="as-body",
@@ -465,6 +498,25 @@ class AssistantScreen(ModalScreen):
             self.query_one("#as-brief-setup", Button).label = "Update"
         result.set_class(False, "-empty")
 
+    def _refile_route(self, route: str) -> None:
+        """Run the function `whyline idea routes refile` runs, on the selected row."""
+        result = self.query_one("#as-route-result", Static)
+        table = self.query_one("#as-routes", DataTable)
+        try:
+            key = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+            route_id = int(key)
+        except Exception:
+            result.update("Select a routed message first.")
+        else:
+            conn = store.connect()
+            try:
+                result.update(router.refile(conn, route_id, route))
+            except router.RefileError as exc:
+                result.update(str(exc))
+            finally:
+                conn.close()
+        result.set_class(False, "-empty")
+
     def action_cancel(self) -> None:
         self.dismiss(None)
 
@@ -479,6 +531,9 @@ class AssistantScreen(ModalScreen):
         elif button_id == "as-save":
             event.stop()
             self._save()
+        elif button_id.startswith("as-route-wrong-"):
+            event.stop()
+            self._refile_route(button_id.rsplit("-", 1)[1])
         elif button_id == "as-brief-grant":
             event.stop()
             self._brief_preview()

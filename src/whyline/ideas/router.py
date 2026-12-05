@@ -3,7 +3,7 @@
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from whyline.ideas import actions, assistant, paths, store
@@ -139,6 +139,65 @@ def add_example(conn: sqlite3.Connection, text: str, route: str) -> None:
         )
 
 
+REFILE_ROUTES = ("idea", "task", "question")
+KEEP_DAYS = 30
+HISTORY_LIMIT = 50
+
+
+def record(
+    conn: sqlite3.Connection,
+    text: str,
+    routed: Routed,
+    *,
+    chat_id: int | str,
+    turn_id: int | None,
+    seconds: float,
+) -> None:
+    """Write one routing row and delete rows older than ``KEEP_DAYS``."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    with store._txn(conn):
+        conn.execute(
+            "INSERT INTO routes (turn_id, chat_id, text, route, action, agent, confidence, seconds, created) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                turn_id,
+                str(chat_id),
+                str(text)[:EXAMPLE_CHARS],
+                routed.route,
+                routed.action,
+                routed.agent,
+                routed.confidence,
+                round(seconds, 2),
+                store._now(),
+            ),
+        )
+        conn.execute("DELETE FROM routes WHERE created < ?", (cutoff,))
+
+
+def history(conn: sqlite3.Connection, limit: int = HISTORY_LIMIT) -> list[sqlite3.Row]:
+    """The newest routing rows, newest first."""
+    return conn.execute("SELECT * FROM routes ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+
+class RefileError(ValueError):
+    pass
+
+
+def refile(conn: sqlite3.Connection, route_id: int, route: str) -> str:
+    """Teach the router the right route for a past message. Returns a one-line result."""
+    if route not in REFILE_ROUTES:
+        raise RefileError(f"route must be one of {', '.join(REFILE_ROUTES)}, not {route!r}")
+    row = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
+    if row is None:
+        raise RefileError(f"no routing row {route_id}")
+    text = str(row["text"])
+    add_example(conn, text, route)
+    if route == "idea":
+        idea = store.add(conn, text, source="routing", source_ref=f"route:{route_id}")
+        return f"Filed as idea {idea.id}."
+    return f"Learned: this is a {route}."
+
+
 def _now() -> datetime:
     return datetime.now().astimezone()
 
@@ -215,6 +274,13 @@ def decide(
     else:
         reason = f"{first} didn't answer"
     return Routed(route="unclear", error=reason, skipped=passed)
+
+
+def preview(conn: sqlite3.Connection, text: str, *, run_fn: Callable | None = None) -> Routed:
+    """Route one text as the bot would, without acting, recording or learning."""
+    allowed = assistant.allowlist(conn)
+    prompt = build_prompt(text, recent=[], examples=examples(conn), allowed=allowed, memory="")
+    return validate(decide(conn, prompt, chat_id="preview", run_fn=run_fn), allowed)
 
 
 def footer(routed: Routed, skipped: Mapping[str, datetime | None] | None = None) -> str:

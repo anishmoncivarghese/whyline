@@ -1125,3 +1125,37 @@ async def test_feedback_delay_outside_0_to_60_is_refused(assistant_home):
     conn = store.connect()
     assert feedback.working_delay(conn) == 8
     conn.close()
+
+
+async def test_routing_table_and_wrong_button_call_refile(assistant_home):
+    from whyline.ideas import router
+
+    conn = store.connect()
+    try:
+        router.record(
+            conn, "call mum", router.Routed(route="question", agent="claude", confidence=0.9),
+            chat_id=1, turn_id=None, seconds=2.0,
+        )
+    finally:
+        conn.close()
+    app = _Host()
+    async with app.run_test(size=(120, 60)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+        table = screen.query_one("#as-routes", DataTable)
+        assert table.row_count == 1
+        assert "Also used to route messages." in str(screen.query_one("#as-brief-route-note").render())
+        screen._refile_route("idea")
+        await pilot.pause()
+    conn = store.connect()
+    try:
+        assert router.examples(conn) == [("call mum", "idea")]
+        assert len(store.list_ideas(conn)) == 1
+        try:
+            router.refile(conn, 1, "chat")
+        except router.RefileError:
+            pass
+        else:
+            raise AssertionError("chat must be refused")
+    finally:
+        conn.close()

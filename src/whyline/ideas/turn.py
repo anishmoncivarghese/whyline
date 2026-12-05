@@ -441,8 +441,17 @@ def _route(conn, row, routed: intent.Intent, run_fn) -> None:
         memory="",
         instruction=_ASK_INSTRUCTION.get(forced, ""),
     )
+    started = time.monotonic()
     decided = router.validate(
         router.decide(conn, prompt, chat_id=chat_id, run_fn=run_fn), allowed
+    )
+    router.record(
+        conn,
+        routed.text,
+        decided,
+        chat_id=chat_id,
+        turn_id=_turn_id(conn, row),
+        seconds=time.monotonic() - started,
     )
     if forced:
         _forced(conn, row, routed, decided, forced, allowed)

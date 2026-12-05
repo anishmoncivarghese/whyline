@@ -262,7 +262,7 @@ def test_doctor_reads_an_existing_ledger_without_changing_it(ideas_home, capsys)
     _code, out, err = invoke(["idea", "doctor"], capsys)
 
     text = out + err
-    assert "ok     schema: schema version 9" in text
+    assert "ok     schema: schema version 10" in text
     if os.name != "nt":  # Windows files have no POSIX mode bits
         assert f"ok     folder: {ideas_home} mode 0700" in text
         assert database.stat().st_mode & 0o777 == mode

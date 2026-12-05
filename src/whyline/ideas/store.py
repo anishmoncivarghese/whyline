@@ -9,7 +9,7 @@ from pathlib import Path
 
 from whyline.ideas import paths
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 STATUSES = (
     "captured",
@@ -268,6 +268,24 @@ _SCHEMA_9 = (
     """,
 )
 
+# Schema 10: one row per routed chat message, kept for 30 days.
+_SCHEMA_10 = (
+    """
+    CREATE TABLE IF NOT EXISTS routes (
+      id INTEGER PRIMARY KEY,
+      turn_id INTEGER,
+      chat_id TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL,
+      route TEXT NOT NULL,
+      action TEXT NOT NULL DEFAULT '',
+      agent TEXT NOT NULL DEFAULT '',
+      confidence REAL NOT NULL DEFAULT 0,
+      seconds REAL NOT NULL DEFAULT 0,
+      created TEXT NOT NULL
+    )
+    """,
+)
+
 
 class IllegalMove(Exception):
     pass
@@ -408,6 +426,11 @@ def _apply_schema_9(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _apply_schema_10(conn: sqlite3.Connection) -> None:
+    for statement in _SCHEMA_10:
+        conn.execute(statement)
+
+
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
     found = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if column not in found:
@@ -451,6 +474,8 @@ def _check_schema(conn: sqlite3.Connection) -> None:
             _apply_schema_8(conn)
         if version < 9:
             _apply_schema_9(conn)
+        if version < 10:
+            _apply_schema_10(conn)
         if version == 0:
             conn.execute(
                 "INSERT INTO kv (key, value) VALUES ('schema_version', ?)",
