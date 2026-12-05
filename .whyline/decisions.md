@@ -52681,3 +52681,83 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 3d3c77ed046f44e3a843b9eaab4f3af7 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-04T00:17:39.391Z"} -->
+
+## 2026-12-04 — Ask-card taps queue a forced turn (kv turn:force:<update_id>) instead of calling the router in the poll
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-5
+
+**Because:** router.decide runs an agent and must not block the poll; the copy turn reuses typing/Working feedback and RT-3 task handling
+
+**Rejected:**
+
+- Run router.decide inside bot.handle — blocks the poll for up to 30s per agent
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: df275eb174274d26ab3484841beb4f8c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-04T08:19:46.848Z"} -->
+
+## 2026-12-04 — RT-5 test failed: 20 regressions in tests/ideas plus missing Do-it success test
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-5
+
+**Because:** uv run pytest -q tests/ideas/ failed 21 tests (20 RT-5 regressions + 1 pre-existing test_waiting_queue failure): schema version 9 broke test_cli.py::test_doctor_reads_an_existing_ledger_without_changing_it (still checks version 8), and unclear-with-no-error now asking instead of falling back to assistant.propose broke 17 tests in test_bot.py, 1 in test_brainstorm.py, and 1 in test_watch.py (including test_an_unclear_route_falls_back_to_the_assistant and harnesses in conftest.py/test_bot.py/test_brainstorm.py). Also tests/ideas/test_turn_ask.py lacks a test for the 'Do it' button succeeding as a task and recording a 'task' example.
+
+**Files:** tests/ideas/test_turn_ask.py, tests/ideas/test_bot.py, tests/ideas/test_cli.py
+
+<!-- whyline-event: 92024106d83544ad834d8638d4c36ae1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-04T12:56:57.873Z"} -->
+
+## 2026-12-04 — Old unclear-fallback tests keep assistant.propose via a conftest fixture that swaps turn._ask_card for bot.free_turn
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-5
+
+**Because:** RT-5 makes unclear-without-error ask; ~19 older tests script the assistant behind an unclear route and are not about the card
+
+**Rejected:**
+
+- Rewrite each of the 19 tests to tap the card — churn unrelated to RT-5
+
+**Files:** tests/ideas/conftest.py
+
+<!-- whyline-event: 3cfed675135f474e8bd1fccd6ed4bc54 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-04T16:43:10.105Z"} -->
+
+## 2026-12-05 — RT-5 tests passed: all ask-card behaviors, schema v9, and cross-module tests pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-5
+
+**Because:** All 8 tests in tests/ideas/test_turn_ask.py pass (including the newly added Do-it task success test), all 20 previously failing tests in tests/ideas/ now pass (only the pre-existing test_waiting_queue.py::test_queue_goahead_text_buttons_and_key fails), and all 13 non-ideas test files importing whyline.ideas pass completely
+
+**Files:** tests/ideas/test_turn_ask.py, tests/ideas/conftest.py, tests/ideas/test_cli.py
+
+<!-- whyline-event: f2496018ca8547eb8559667656f72f8e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T09:57:48.405Z"} -->
+
+## 2026-12-05 — Approve RT-5 ask-card, route_examples schema v9, and teaching taps
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-5
+
+**Because:** Named tests cover wait-before-tap, each button, the 20-example cap, a stale tap, and examples in the next prompt; the code matches the spec; uv run pytest -q failed only the pre-existing waiting_queue go-ahead test
+
+**Rejected:**
+
+- Reject for the full-suite failure — that test is outside RT-5 files and predates this change
+
+**Verdict:** approved
+**Test:** uv run pytest -q: 1 failed (pre-existing tests/ideas/test_waiting_queue.py:: test_queue_goahead_text_buttons_and_key); remaining suite passed
+
+**Files:** src/whyline/ideas/turn.py, src/whyline/ideas/router.py, src/whyline/ideas/bot.py, src/whyline/ideas/store.py, tests/ideas/test_turn_ask.py
+
+<!-- whyline-event: 4433b6bbcb4d466ca2638ee24f415242 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T10:29:31.581Z"} -->

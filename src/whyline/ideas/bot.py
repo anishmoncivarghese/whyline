@@ -267,6 +267,12 @@ def handle(
         _say(conn, inbound, turns.handle_tap(conn, callback, int(chat_id)))
         _mark_handled(conn, inbound)
         return
+    if turns.is_ask_tap(callback):
+        reply = turns.handle_ask_tap(conn, callback, int(chat_id))
+        if reply:
+            _say(conn, inbound, reply)
+        _mark_handled(conn, inbound)
+        return
     if goahead.is_tap(callback):
         reply = goahead.handle_tap(conn, callback, int(chat_id))
         if isinstance(reply, tuple):

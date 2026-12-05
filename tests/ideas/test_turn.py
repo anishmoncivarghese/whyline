@@ -20,6 +20,24 @@ def conn(tmp_path, monkeypatch):
     return store.connect()
 
 
+@pytest.fixture(autouse=True)
+def _no_agent_set(monkeypatch):
+    """No assistant agent: the router errors, and the turn falls back to propose.
+
+    Without an error an unclear message asks the user instead (test_turn_ask.py).
+    """
+    from whyline.ideas import router
+
+    real = router.decide
+
+    def decide(*args, **kwargs):
+        if kwargs.get("run_fn") is not None:
+            return real(*args, **kwargs)
+        return router.Routed(route="unclear", error="no assistant agent is set")
+
+    monkeypatch.setattr(router, "decide", decide)
+
+
 def _inbound(conn, update_id, text="use grok to implement", chat_id=CHAT):
     conn.execute(
         "INSERT INTO inbound (update_id, chat_id, at, kind, text, message_id) "

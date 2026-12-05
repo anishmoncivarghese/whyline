@@ -32,3 +32,21 @@ def _router_says_unclear(monkeypatch):
             output='```inbox-proposal\n{"route":"unclear","confidence":0}\n```',
         ),
     )
+
+
+@pytest.fixture(autouse=True)
+def _unclear_falls_back_to_propose(request, monkeypatch):
+    """Older tests script the assistant's proposal behind an ``unclear`` route.
+
+    The ask card (RT-5) is tested in test_turn_ask.py; everywhere else an unclear
+    route still goes to ``assistant.propose`` through ``bot.free_turn``.
+    """
+    if request.node.fspath.basename in ("test_turn_ask.py", "test_turn.py"):
+        return
+    from whyline.ideas import bot, turn
+
+    monkeypatch.setattr(
+        turn,
+        "_ask_card",
+        lambda conn, row, routed, run_fn: bot.free_turn(conn, row, routed, run_fn),
+    )

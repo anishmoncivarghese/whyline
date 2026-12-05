@@ -14,11 +14,21 @@ import threading
 import time
 
 from whyline.agents import telegram
-from whyline.ideas import feedback, intent, store
+from whyline.ideas import confirm, feedback, intent, store
 
 TYPING_SECONDS = 4.0
 RETRY_PREFIX = "turn:retry:"
 UNREAD_KEY = "unread_idea:"
+ASK_PREFIX = "turn:ask:"
+FORCE_KEY = "turn:force:"
+ASK_SCOPE = "ask"
+OUT_OF_DATE = "This card is out of date."
+CANT_DO = "I couldn't turn that into something I can do. Try: help"
+_ASK_CHOICES = {"i": "idea", "d": "task", "a": "question"}
+_ASK_INSTRUCTION = {
+    "task": "the user says this is a task",
+    "question": "the user says this is a question",
+}
 STOPPED = "Stopped without an answer (the Mac slept or the agent was cut off)."
 _MESSAGE_LIMIT = 4096
 
@@ -46,6 +56,75 @@ def enqueue(conn: sqlite3.Connection, row) -> int | None:
 
 def is_tap(data: str | None) -> bool:
     return bool(data) and data.startswith(RETRY_PREFIX)
+
+
+def is_ask_tap(data: str | None) -> bool:
+    return bool(data) and data.startswith(ASK_PREFIX)
+
+
+def _ask_card(conn, row, routed: intent.Intent, run_fn) -> None:
+    """Unclear message: ask what to do. Nothing is captured or requested yet."""
+    from whyline.ideas import bot
+
+    chat_id = int(bot._field(row, "chat_id"))
+    turn_id = _turn_id(conn, row)
+    if turn_id is None:
+        bot.free_turn(conn, row, routed, run_fn)
+        return
+    code = confirm.issue(
+        conn, scope=ASK_SCOPE, subject=f"ask:{turn_id}", actor=str(chat_id)
+    )
+    cells = []
+    for label, key in (("Save as idea", "i"), ("Do it", "d"), ("Just answer", "a")):
+        data = f"{ASK_PREFIX}{key}:{turn_id}:{code}"
+        if len(data.encode("utf-8")) > bot.CALLBACK_DATA_LIMIT:
+            raise ValueError(f"callback_data exceeds {bot.CALLBACK_DATA_LIMIT} bytes: {data!r}")
+        cells.append({"text": label, "callback_data": data})
+    lines = routed.text.strip().splitlines()
+    first = lines[0].strip()[:100] if lines else ""
+    bot._say(conn, row, f"What should I do with this?\n\n{first}", [cells])
+
+
+def handle_ask_tap(conn, data: str, chat_id: int) -> str | None:
+    """Settle an unclear message. Returns text to say, or None when a card says it."""
+    from whyline.ideas import bot, router
+
+    parts = data[len(ASK_PREFIX):].split(":")
+    if len(parts) != 3 or parts[0] not in _ASK_CHOICES or not parts[1].isdigit():
+        return OUT_OF_DATE
+    choice, turn_id, code = _ASK_CHOICES[parts[0]], int(parts[1]), parts[2]
+    old = conn.execute(
+        "SELECT * FROM turns WHERE id = ? AND chat_id = ?", (turn_id, chat_id)
+    ).fetchone()
+    row = (
+        conn.execute(
+            "SELECT * FROM inbound WHERE update_id = ?", (old["update_id"],)
+        ).fetchone()
+        if old is not None
+        else None
+    )
+    if row is None or not confirm.consume(
+        conn, code, scope=ASK_SCOPE, subject=f"ask:{turn_id}", actor=str(chat_id)
+    ):
+        return OUT_OF_DATE
+    text = row["text"] or ""
+    if choice == "idea":
+        bot._capture(conn, row, intent.capture(text))
+        router.add_example(conn, text, "idea")
+        return None
+    update_id = -(10**9 + turn_id)
+    conn.execute(
+        "INSERT OR IGNORE INTO inbound "
+        "(update_id, chat_id, at, kind, text, message_id, handled) "
+        "VALUES (?, ?, ?, 'message', ?, ?, 1)",
+        (update_id, chat_id, store._now(), text, old["message_id"]),
+    )
+    bot._kv_put(conn, FORCE_KEY + str(update_id), choice)
+    copy = conn.execute(
+        "SELECT * FROM inbound WHERE update_id = ?", (update_id,)
+    ).fetchone()
+    enqueue(conn, copy)
+    return "On it." if choice == "task" else "Answering."
 
 
 def one_line(reason: object) -> str:
@@ -292,37 +371,92 @@ def _drop_unread(conn, row, route: str) -> None:
     bot._kv_put(conn, f"{UNREAD_KEY}{-int(update_id)}", "")
 
 
+def _do_task(conn, row, decided, allowed) -> None:
+    from whyline.ideas import actions, assistant, bot
+
+    chat_id = int(bot._field(row, "chat_id"))
+    idea = bot._latest_for_chat(conn, chat_id)
+    parsed = assistant.Proposal(
+        kind=decided.action,
+        fields=decided.fields,
+        summary=actions.REGISTRY[decided.action].summary,
+        agent=decided.agent or None,
+    )
+    proposal = assistant.accept(
+        conn,
+        parsed,
+        current=idea,
+        allowed=allowed,
+        chat_id=chat_id,
+        channel="telegram",
+        actor=str(chat_id),
+    )
+    bot.deliver_proposal(conn, row, idea, proposal)
+
+
+def _forced(conn, row, routed, decided, forced: str, allowed) -> None:
+    """The user settled an unclear message: run it as they said."""
+    from whyline.ideas import bot, router
+
+    if forced == "task":
+        if decided.route != "task" or decided.error:
+            bot._say(conn, row, CANT_DO)
+            return
+        _do_task(conn, row, decided, allowed)
+        router.add_example(conn, routed.text, "task")
+        return
+    if decided.error:
+        bot._say(conn, row, decided.error)
+        return
+    text = decided.reply.strip() or "I don't have an answer for that."
+    note = router.footer(decided)
+    bot._say(conn, row, f"{text}\n\n{note}" if note else text)
+    router.add_example(conn, routed.text, "question")
+
+
 def _route(conn, row, routed: intent.Intent, run_fn) -> None:
     """Place one message: an idea shortcut stays local, the rest asks the router."""
-    from whyline.ideas import actions, assistant, bot, router
+    from whyline.ideas import assistant, bot, router
 
     if routed.kind == "capture":
         bot._capture(conn, row, routed)
         return
     chat_id = int(bot._field(row, "chat_id"))
     allowed = assistant.allowlist(conn)
+    update_id = bot._field(row, "update_id")
+    forced = bot._kv(conn, FORCE_KEY + str(update_id)) or ""
     recent = [
         str(found["text"])
         for found in conn.execute(
             "SELECT text FROM inbound WHERE chat_id = ? AND update_id != ? "
             "AND COALESCE(text, '') != '' ORDER BY update_id DESC LIMIT ?",
-            (chat_id, bot._field(row, "update_id"), router.MAX_RECENT),
+            (chat_id, update_id, router.MAX_RECENT),
         ).fetchall()
     ][::-1]
     prompt = router.build_prompt(
-        routed.text, recent=recent, examples=[], allowed=allowed, memory=""
+        routed.text,
+        recent=recent,
+        examples=router.examples(conn),
+        allowed=allowed,
+        memory="",
+        instruction=_ASK_INSTRUCTION.get(forced, ""),
     )
     decided = router.validate(
         router.decide(conn, prompt, chat_id=chat_id, run_fn=run_fn), allowed
     )
+    if forced:
+        _forced(conn, row, routed, decided, forced, allowed)
+        return
     route = decided.route
     if route == "unclear" and decided.error and decided.skipped and not decided.agent:
         _keep_unread(conn, row, routed, decided.error)
         return
     if route not in ("idea", "unclear") and not decided.error:
         _drop_unread(conn, row, route)
+    if route == "unclear" and not decided.error:
+        _ask_card(conn, row, routed, run_fn)
+        return
     if route == "unclear":
-        # RT-5 replaces this with a question back to the user.
         bot.free_turn(conn, row, routed, run_fn)
         return
     if decided.error:
@@ -334,23 +468,7 @@ def _route(conn, row, routed: intent.Intent, run_fn) -> None:
         idea = bot._capture(conn, row, routed)
         bot._open_brainstorm(conn, row, store.get(conn, idea.id) or idea)
     elif route == "task":
-        idea = bot._latest_for_chat(conn, chat_id)
-        parsed = assistant.Proposal(
-            kind=decided.action,
-            fields=decided.fields,
-            summary=actions.REGISTRY[decided.action].summary,
-            agent=decided.agent or None,
-        )
-        proposal = assistant.accept(
-            conn,
-            parsed,
-            current=idea,
-            allowed=allowed,
-            chat_id=chat_id,
-            channel="telegram",
-            actor=str(chat_id),
-        )
-        bot.deliver_proposal(conn, row, idea, proposal)
+        _do_task(conn, row, decided, allowed)
     else:
         text = decided.reply.strip() or "I don't have an answer for that."
         note = router.footer(decided)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from whyline.ideas import paths
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 STATUSES = (
     "captured",
@@ -255,6 +255,19 @@ _SCHEMA_8 = (
     """,
 )
 
+# Schema 9: messages the user settled when the router was unsure, and the route
+# they chose. The router prompt carries the newest few.
+_SCHEMA_9 = (
+    """
+    CREATE TABLE IF NOT EXISTS route_examples (
+      id INTEGER PRIMARY KEY,
+      text TEXT NOT NULL,
+      route TEXT NOT NULL,
+      created TEXT NOT NULL
+    )
+    """,
+)
+
 
 class IllegalMove(Exception):
     pass
@@ -390,6 +403,11 @@ def _apply_schema_8(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _apply_schema_9(conn: sqlite3.Connection) -> None:
+    for statement in _SCHEMA_9:
+        conn.execute(statement)
+
+
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
     found = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if column not in found:
@@ -431,6 +449,8 @@ def _check_schema(conn: sqlite3.Connection) -> None:
             _apply_schema_7(conn)
         if version < 8:
             _apply_schema_8(conn)
+        if version < 9:
+            _apply_schema_9(conn)
         if version == 0:
             conn.execute(
                 "INSERT INTO kv (key, value) VALUES ('schema_version', ?)",

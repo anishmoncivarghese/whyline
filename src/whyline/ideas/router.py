@@ -6,13 +6,14 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from whyline.ideas import actions, assistant, paths
+from whyline.ideas import actions, assistant, paths, store
 from whyline.ideas import analyse as scoring
 
 ROUTES = ("idea", "brainstorm", "task", "question", "chat", "unclear")
 CONFIDENT = 0.7
 MAX_RECENT = 5
 MAX_EXAMPLES = 20
+EXAMPLE_CHARS = 300
 MAX_REPLY = 1000
 TURN_SECONDS = 30
 DEFAULT_LIMIT = timedelta(hours=1)
@@ -52,6 +53,7 @@ def build_prompt(
     examples: list[tuple[str, str]],
     allowed: assistant.Allowed,
     memory: str,
+    instruction: str = "",
 ) -> str:
     """Return the router prompt. Everything the user wrote sits in a data block."""
     message = "" if text is None else str(text)
@@ -72,6 +74,8 @@ def build_prompt(
     ]
     if memory:
         blocks.append(memory)
+    if instruction:
+        blocks.append("Note from the user about the message: " + instruction)
     blocks.append(_INSTRUCTIONS)
     return "\n\n".join(blocks)
 
@@ -111,6 +115,28 @@ def validate(routed: Routed, allowed: assistant.Allowed) -> Routed:
     if routed.route != "unclear" and confidence < CONFIDENT:
         return replace(result, route="unclear", reply="")
     return result
+
+
+def examples(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """The newest ``MAX_EXAMPLES`` settled messages as (text, route), newest first."""
+    rows = conn.execute(
+        "SELECT text, route FROM route_examples ORDER BY id DESC LIMIT ?", (MAX_EXAMPLES,)
+    ).fetchall()
+    return [(str(row["text"]), str(row["route"])) for row in rows]
+
+
+def add_example(conn: sqlite3.Connection, text: str, route: str) -> None:
+    """Remember one settled message, and forget all but the newest ``MAX_EXAMPLES``."""
+    with store._txn(conn):
+        conn.execute(
+            "INSERT INTO route_examples (text, route, created) VALUES (?, ?, ?)",
+            (str(text)[:EXAMPLE_CHARS], route, store._now()),
+        )
+        conn.execute(
+            "DELETE FROM route_examples WHERE id NOT IN "
+            "(SELECT id FROM route_examples ORDER BY id DESC LIMIT ?)",
+            (MAX_EXAMPLES,),
+        )
 
 
 def _now() -> datetime:
