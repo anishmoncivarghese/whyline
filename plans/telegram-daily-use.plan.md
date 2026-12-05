@@ -562,7 +562,7 @@ Rules every task keeps:
   4. Assistant screen: a **Routing** table of the last 50 rows (time, text, route, agent, seconds), and a **Wrong?** button on the selected row with the three routes, calling `refile`. The main and backup agent selects already on this screen get the line `Also used to route messages.`
   Tests: one row per turn, the 30-day trim, `route` does not record or act, CLI and console call `refile`, and an unknown route is refused.
 
-- [ ] RT-8: Research as a route, and research before a brainstorm
+- [x] RT-8: Research as a route, and research before a brainstorm
   Edit `src/whyline/ideas/router.py`, `src/whyline/ideas/turn.py`, `src/whyline/ideas/bot.py`, `src/whyline/ideas/cli.py`, `src/whyline/console/assistant_screen.py` and their tests only. It needs `plans/research.plan.md` done (`whyline.research`, the `research` action and command, RSR-11).
   1. `ROUTES` gains `research`. The prompt describes it as `a question about the outside world that needs looking up, with sources`. A `research` route carries `fields.question` (the text when empty) and `fields.depth` (`quick` unless the message asks for more).
   2. A `brainstorm` route also carries `needs_facts: bool`: true when the idea depends on facts the user hasn't given (prices, competitors, laws, what exists already). `validate` keeps it only on `brainstorm`.
