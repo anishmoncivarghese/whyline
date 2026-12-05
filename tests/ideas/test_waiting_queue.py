@@ -88,6 +88,8 @@ def held_queue(root, reason="tests failed"):
 
 
 def scan(root, **kw):
+    # Asks are saved at T0, so scan at T0 too; the real clock adds a reminder after six hours.
+    kw.setdefault("clock", lambda: T0)
     return waiting.scan([("app", root)], relay_state=lambda r: None, relay_live=lambda r: None,
                         release_state=lambda r: None, **kw)
 
