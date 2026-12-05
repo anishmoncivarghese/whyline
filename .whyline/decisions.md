@@ -52923,3 +52923,39 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 6e4455b954eb4c26a6c27e994d36d2ba -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-05T15:23:53.363Z"} -->
+
+## 2026-12-05 — Unblock release: split fake test secrets in source and allow their commit-range findings
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-security
+
+**Because:** All 7 blocking findings were made-up ghp_/secret_key values used to test redaction (plus a WAIT-2 note quoting one); the release scan reads origin/main..HEAD commits, so splitting the strings clears the sdist copies and future scans but the existing commits still need an allow
+
+**Rejected:**
+
+- Allow all 7 only — sdist fingerprints change every version, so they would block again next release
+- Rewrite branch history to drop the values — fake values, not worth rewriting a relay branch
+
+**Files:** tests/ideas/test_goahead.py, tests/ideas/test_waiting.py, .whyline/security-allow.toml
+
+<!-- whyline-event: bb0ed56429ac4f24973efc77bfe17b50 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T15:37:55.980Z"} -->
+
+## 2026-12-05 — Queue waiting tests scan at T0 by default instead of the real clock
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-security
+
+**Because:** asks are saved at fixed T0; with the real clock a six-hour reminder card appeared once T0 was in the past, failing test_queue_goahead_text_buttons_and_key
+
+**Rejected:**
+
+- freeze time per test — the helper default covers every scan call in the file and tests can still pass a later clock
+- move T0 to now — the reminder tests need a fixed base time
+
+**Files:** tests/ideas/test_waiting_queue.py
+
+<!-- whyline-event: f0bd5d92d6464020ab237051f9d754d0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T16:52:49.552Z"} -->

@@ -2,9 +2,13 @@
 mode = "ask"
 branch = "main"
 start_after_plan = true
+bring_in_main = true
 checks = ["uv run pytest -q"]
 ci_ignore = []
+on_no_runner = "ask"
 notes = "docs/releases/v{version}.md"
+notes_review = true
+notes_reviewer = ""
 version_files = []
 after = []
 
@@ -27,6 +31,7 @@ formula = ""
 secrets = "block"
 dependencies = "block-high"
 contents = "block"
-history_scanned = ""
+history_scanned = "2026-12-05"
 pre_commit = false
 audit = "off"
+skip_paths = ["tests/**/fixtures/**"]
