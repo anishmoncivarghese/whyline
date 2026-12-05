@@ -115,6 +115,8 @@ class AssistantScreen(ModalScreen):
     AssistantScreen #as-brief-setup-result.-empty { display: none; }
     AssistantScreen #as-history { height: 12; min-height: 4; }
     AssistantScreen #as-routes { height: 12; min-height: 4; }
+    AssistantScreen #as-router-facts-row { height: auto; }
+    AssistantScreen #as-router-facts { width: 16; }
     AssistantScreen #as-route-wrong { height: auto; }
     AssistantScreen #as-route-wrong Button { min-width: 8; width: auto; margin-right: 1; }
     AssistantScreen #as-route-result { height: auto; max-height: 3; }
@@ -138,6 +140,8 @@ class AssistantScreen(ModalScreen):
             self._memory = memory.show()
             self._waiting = waiting.settings(conn)
             self._reactions = feedback.enabled(conn)
+            self._facts = router.facts(conn)
+            self._auto_research = router.auto_research(conn)
             self._working_delay = feedback.working_delay(conn)
             self._waiting_cards = [
                 (row["repo"], row["kind"], waiting.card_text(conn, row),
@@ -343,6 +347,18 @@ class AssistantScreen(ModalScreen):
             VerticalScroll(
                 Label("Actions", classes="as-section", id="as-actions-title"),
                 *action_rows,
+                Label("Router", classes="as-section", id="as-router-title"),
+                Horizontal(
+                    Label("A brainstorm that needs facts"),
+                    Select(
+                        [(mode, mode) for mode in router.FACTS_MODES],
+                        value=self._facts,
+                        allow_blank=False,
+                        id="as-router-facts",
+                    ),
+                    id="as-router-facts-row",
+                ),
+                Checkbox("Research without asking", value=self._auto_research, id="as-router-auto"),
                 Label("Waiting on you", classes="as-section", id="as-waiting-title"),
                 *[
                     Checkbox(kind, value=self._waiting[kind], id=f"as-waiting-{kind}")
@@ -1022,6 +1038,14 @@ class AssistantScreen(ModalScreen):
             if delay != self._working_delay:
                 feedback.set_working_delay(conn, delay)
                 self._working_delay = delay
+            facts = str(self.query_one("#as-router-facts", Select).value)
+            if facts != self._facts:
+                router.set_facts(conn, facts)
+                self._facts = facts
+            auto = bool(self.query_one("#as-router-auto", Checkbox).value)
+            if auto != self._auto_research:
+                router.set_auto_research(conn, auto)
+                self._auto_research = auto
             for kind in waiting.KINDS:
                 on = bool(self.query_one(f"#as-waiting-{kind}", Checkbox).value)
                 if on != self._waiting[kind]:

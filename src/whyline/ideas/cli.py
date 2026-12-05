@@ -230,6 +230,13 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     refile_p.add_argument("id", type=int, help="Routing row id")
     refile_p.add_argument("route", help="idea, task or question")
 
+    router_p = sub.add_parser("router", help="Router settings")
+    router_sub = router_p.add_subparsers(dest="idea_router_command", required=True)
+    facts_p = router_sub.add_parser("facts", help="What a brainstorm that needs facts does")
+    facts_p.add_argument("mode", choices=("ask", "both", "brainstorm"))
+    auto_p = router_sub.add_parser("auto-research", help="Start research without asking when the router is unsure")
+    auto_p.add_argument("state", choices=("on", "off"))
+
     brief_p = sub.add_parser("brief", help="Morning brief files")
     brief_sub = brief_p.add_subparsers(dest="idea_brief_command", required=True)
     cal = brief_sub.add_parser("calendar", help="Write today's calendar to today.md")
@@ -1968,6 +1975,22 @@ def cmd_route(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_router(args: argparse.Namespace) -> int:
+    from whyline.ideas import router
+
+    conn = store.connect()
+    try:
+        if args.idea_router_command == "facts":
+            router.set_facts(conn, args.mode)
+            print(f"A brainstorm that needs facts: {args.mode}.")
+        else:
+            router.set_auto_research(conn, args.state == "on")
+            print(f"Auto research: {args.state}.")
+    finally:
+        conn.close()
+    return EXIT_OK
+
+
 def route_line(row) -> str:
     text = " ".join(str(row["text"]).split())[:60]
     return (
@@ -2065,5 +2088,6 @@ _COMMANDS = {
     "memory": cmd_memory,
     "route": cmd_route,
     "routes": cmd_routes,
+    "router": cmd_router,
     "brief": cmd_brief,
 }

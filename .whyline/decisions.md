@@ -52812,3 +52812,67 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 8a27421f1b2d4323991b1c5eddcc1bbf -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-05T11:35:43.398Z"} -->
+
+## 2026-12-05 — Research this and the facts buttons share one turn:facts: callback family bound to the turn by a confirm code
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-8
+
+**Because:** one handler, one code scope, and the question and depth are kept in kv per turn so a tap needs no router call
+
+**Rejected:**
+
+- separate prefix per card — more dispatch code for the same behaviour
+
+**Files:** src/whyline/ideas/turn.py
+
+<!-- whyline-event: 155ca7d485604b6fa69dfa6ddca0a146 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T11:41:08.100Z"} -->
+
+## 2026-12-05 — A research route at 0.9 confidence or more starts the job even with router_auto_research off; the reply field is kept for research
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RT-8
+
+**Because:** the task text only gates the below-0.9 case on the setting; the reply is the line shown above Research this
+
+**Rejected:**
+
+- never start without the setting — contradicts the below 0.9 wording
+
+**Files:** src/whyline/ideas/router.py
+
+<!-- whyline-event: 64ec420c3a1d4967b555f5076802b3f5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T11:41:09.203Z"} -->
+
+## 2026-12-05 — RT-8 passed testing: research route, needs_facts flow, auto-research gate, CLI, and assistant screen settings all behave per spec
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RT-8
+
+**Because:** All 59 targeted tests in tests/ideas/test_router_research.py and tests/console/test_assistant_screen.py pass, CLI subcommands are wired, and the full pytest suite passes except one pre-existing date-sensitive failure in tests/ideas/test_waiting_queue.py::test_queue_goahead_text_buttons_and_key unrelated to RT-8
+
+**Files:** src/whyline/ideas/router.py, src/whyline/ideas/turn.py, src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: 1990c5a5e6204c918618d96825e4a04f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T12:10:18.843Z"} -->
+
+## 2026-12-05 — Approve RT-8 research route and facts-first brainstorm flow
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RT-8
+
+**Because:** The named files match the task: research route and fields, needs_facts only on brainstorm, ask/both/brainstorm and auto-research settings, confirm-bound buttons, CLI and console calling the same setters. Independent uv run pytest -q failed only on the pre-existing date-sensitive test_queue_goahead_text_buttons_and_key.
+
+**Rejected:**
+
+- request changes for Router settings not sitting next to the brief agent selects — they are on the assistant screen, save through the same functions, and a dedicated Router section is the clearer layout
+
+**Files:** src/whyline/ideas/router.py, src/whyline/ideas/turn.py, src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: 3682ec7bc4c543b7ab63b2450088997a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-05T12:41:44.713Z"} -->

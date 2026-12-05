@@ -273,6 +273,12 @@ def handle(
             _say(conn, inbound, reply)
         _mark_handled(conn, inbound)
         return
+    if turns.is_facts_tap(callback):
+        reply = turns.handle_facts_tap(conn, callback, int(chat_id))
+        if reply:
+            _say(conn, inbound, reply)
+        _mark_handled(conn, inbound)
+        return
     if goahead.is_tap(callback):
         reply = goahead.handle_tap(conn, callback, int(chat_id))
         if isinstance(reply, tuple):
@@ -958,8 +964,12 @@ def _research_begin(
     depth: str,
     packs: list[str],
     idea_id: int | None = None,
+    brainstorm_after: bool = False,
 ) -> None:
-    """``jobs.create`` and the detached child, then one status message to edit."""
+    """``jobs.create`` and the detached child, then one status message to edit.
+
+    ``brainstorm_after`` opens the idea's brainstorm card when the job ends.
+    """
     from whyline.research import cli, jobs
 
     data = _research_all(conn)
@@ -972,6 +982,7 @@ def _research_begin(
         "depth": depth,
         "packs": list(packs),
         "idea_id": idea_id,
+        "brainstorm_after": bool(brainstorm_after and idea_id),
         "state": "watching",
         "started": datetime.now().timestamp(),
         "edited": datetime.now().timestamp(),
@@ -1106,6 +1117,11 @@ def _research_deliver(conn, key: str, record: dict, job) -> bool:
         path = job.path / name
         if path.is_file():
             _enqueue(conn, chat_id, "document", name, document_path=str(path))
+    if record.get("brainstorm_after"):
+        record["brainstorm_after"] = False
+        idea = store.get(conn, int(record["idea_id"]))
+        if idea is not None:
+            _open_brainstorm(conn, {"chat_id": chat_id}, idea)
     return True
 
 

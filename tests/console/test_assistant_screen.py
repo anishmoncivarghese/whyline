@@ -1159,3 +1159,22 @@ async def test_routing_table_and_wrong_button_call_refile(assistant_home):
             raise AssertionError("chat must be refused")
     finally:
         conn.close()
+
+
+async def test_router_settings_save_through_the_router_setters(monkeypatch, assistant_home):
+    from whyline.ideas import router
+
+    calls = []
+    monkeypatch.setattr(router, "set_facts", lambda conn, v: calls.append(("facts", v)))
+    monkeypatch.setattr(router, "set_auto_research", lambda conn, v: calls.append(("auto", v)))
+    app = _Host()
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+        assert screen.query_one("#as-router-facts", tui.Select).value == "ask"
+        assert screen.query_one("#as-router-auto", tui.Checkbox).value is False
+        screen.query_one("#as-router-facts", tui.Select).value = "both"
+        screen.query_one("#as-router-auto", tui.Checkbox).value = True
+        await pilot.click("#as-save")
+        await pilot.pause()
+    assert calls == [("facts", "both"), ("auto", True)]

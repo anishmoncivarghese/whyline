@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from whyline.ideas import actions, assistant, paths, store
 from whyline.ideas import analyse as scoring
 
-ROUTES = ("idea", "brainstorm", "task", "question", "chat", "unclear")
+ROUTES = ("idea", "brainstorm", "task", "question", "research", "chat", "unclear")
 CONFIDENT = 0.7
 MAX_RECENT = 5
 MAX_EXAMPLES = 20
@@ -18,13 +18,22 @@ MAX_REPLY = 1000
 TURN_SECONDS = 30
 DEFAULT_LIMIT = timedelta(hours=1)
 LIMIT_PREFIX = "router_limit:"
-_REPLY_ROUTES = frozenset({"question", "chat"})
+FACTS_KEY = "router_facts"
+FACTS_MODES = ("ask", "both", "brainstorm")
+AUTO_KEY = "router_auto_research"
+AUTO_CONFIDENCE = 0.9
+DEPTHS = ("quick", "standard", "deep")
+_REPLY_ROUTES = frozenset({"question", "chat", "research"})
 
 _ROUTE_LINES = {
     "idea": "idea: the user wants something captured for later",
     "brainstorm": "brainstorm: the user wants an idea explored or discussed in depth",
     "task": "task: the user wants a registered action run (give action and fields)",
     "question": "question: the user asks something you can answer in a short reply",
+    "research": (
+        "research: a question about the outside world that needs looking up, with sources "
+        "(fields.question, fields.depth: quick unless the message asks for more)"
+    ),
     "chat": "chat: small talk or thanks, answered in a short reply",
     "unclear": "unclear: you cannot tell what the user wants",
 }
@@ -41,6 +50,8 @@ class Routed:
     reply: str = ""
     agent: str = ""
     error: str = ""
+    # A brainstorm that depends on facts the user has not given.
+    needs_facts: bool = False
     # Agents passed over before ``agent`` answered, in order: the reset time of
     # a usage limit, or None when they simply gave no block.
     skipped: Mapping[str, datetime | None] = field(default_factory=dict)
@@ -95,6 +106,7 @@ def parse(text: str) -> Routed | None:
         fields=dict(fields) if isinstance(fields, dict) else {},
         confidence=_number(data.get("confidence")),
         reply=str(data.get("reply") or ""),
+        needs_facts=data.get("needs_facts") is True,
     )
 
 
@@ -104,7 +116,18 @@ def validate(routed: Routed, allowed: assistant.Allowed) -> Routed:
     if routed.route not in ROUTES:
         return replace(routed, confidence=confidence, reply="", error=f"unknown route {routed.route}")
     reply = routed.reply[:MAX_REPLY] if routed.route in _REPLY_ROUTES else ""
-    result = replace(routed, confidence=confidence, reply=reply)
+    result = replace(
+        routed,
+        confidence=confidence,
+        reply=reply,
+        needs_facts=routed.needs_facts and routed.route == "brainstorm",
+    )
+    if routed.route == "research":
+        depth = str(routed.fields.get("depth") or "").strip().lower()
+        question = str(routed.fields.get("question") or "").strip()
+        result = replace(
+            result, fields={"question": question, "depth": depth if depth in DEPTHS else "quick"}
+        )
     if routed.route == "task":
         if routed.action not in actions.REGISTRY:
             return replace(result, error=f"unknown action {routed.action}")
@@ -115,6 +138,26 @@ def validate(routed: Routed, allowed: assistant.Allowed) -> Routed:
     if routed.route != "unclear" and confidence < CONFIDENT:
         return replace(result, route="unclear", reply="")
     return result
+
+
+def facts(conn: sqlite3.Connection) -> str:
+    """What a brainstorm that needs facts does: ask, both or brainstorm."""
+    value = assistant._kv(conn, FACTS_KEY)
+    return value if value in FACTS_MODES else "ask"
+
+
+def set_facts(conn: sqlite3.Connection, value: str) -> None:
+    if value not in FACTS_MODES:
+        raise ValueError(f"facts must be one of {', '.join(FACTS_MODES)}, not {value!r}")
+    assistant._kv_set(conn, FACTS_KEY, value)
+
+
+def auto_research(conn: sqlite3.Connection) -> bool:
+    return assistant._kv(conn, AUTO_KEY) == "on"
+
+
+def set_auto_research(conn: sqlite3.Connection, on: bool) -> None:
+    assistant._kv_set(conn, AUTO_KEY, "on" if on else "off")
 
 
 def examples(conn: sqlite3.Connection) -> list[tuple[str, str]]:
@@ -391,11 +434,13 @@ def _examples_text(examples: list[tuple[str, str]]) -> str:
 
 _INSTRUCTIONS = """\
 End with one fenced inbox-proposal block. Inside it, one JSON object with:
-route, one of idea, brainstorm, task, question, chat, unclear;
+route, one of idea, brainstorm, task, question, research, chat, unclear;
 action, a registry action name, only for a task;
-fields, an object, only for a task;
+fields, an object, only for a task or research (research: question, depth quick, standard or deep);
+needs_facts, true or false, only for a brainstorm that depends on facts the user has not given
+(prices, competitors, laws, what exists already);
 confidence, a number from 0 to 1;
-reply, a short answer, only for a question or chat.
+reply, a short answer, only for a question, chat or research (a line to say before looking it up).
 Use only allowed values. Say unclear when you are not sure.
 
 ```inbox-proposal

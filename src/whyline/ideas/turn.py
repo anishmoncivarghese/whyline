@@ -8,6 +8,7 @@ While it runs the child shows typing, and after a short delay a
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
@@ -22,6 +23,10 @@ UNREAD_KEY = "unread_idea:"
 ASK_PREFIX = "turn:ask:"
 FORCE_KEY = "turn:force:"
 ASK_SCOPE = "ask"
+FACTS_PREFIX = "turn:facts:"
+FACTS_SCOPE = "facts"
+FACTS_ASK = "This may need some facts first."
+RESEARCH_THIS = "Research this"
 OUT_OF_DATE = "This card is out of date."
 CANT_DO = "I couldn't turn that into something I can do. Try: help"
 _ASK_CHOICES = {"i": "idea", "d": "task", "a": "question"}
@@ -60,6 +65,88 @@ def is_tap(data: str | None) -> bool:
 
 def is_ask_tap(data: str | None) -> bool:
     return bool(data) and data.startswith(ASK_PREFIX)
+
+
+def is_facts_tap(data: str | None) -> bool:
+    return bool(data) and data.startswith(FACTS_PREFIX)
+
+
+def _start_research(
+    conn, chat_id: int, question: str, depth: str, *, idea_id: int | None = None,
+    brainstorm_after: bool = False,
+) -> str | None:
+    """Start the research job. Returns text to say when research cannot start."""
+    from whyline.ideas import actions, bot
+
+    if not actions.policy(conn)["research"]["enabled"]:
+        return "research is turned off in the console."
+    if not question.strip():
+        return "research needs a question."
+    bot._research_begin(
+        conn, chat_id, question.strip()[:2000], depth, [], idea_id, brainstorm_after=brainstorm_after
+    )
+    return None
+
+
+def _facts_card(conn, row, routed: intent.Intent, decided, text: str, choices, question: str, depth: str):
+    """A card whose buttons carry a code bound to this turn. Nothing starts before a tap."""
+    from whyline.ideas import bot
+
+    chat_id = int(bot._field(row, "chat_id"))
+    turn_id = _turn_id(conn, row)
+    if turn_id is None:
+        return False
+    code = confirm.issue(
+        conn, scope=FACTS_SCOPE, subject=f"facts:{turn_id}", actor=str(chat_id)
+    )
+    bot._kv_put(conn, f"{FACTS_PREFIX}{turn_id}", json.dumps({"question": question, "depth": depth}))
+    cells = []
+    for label, key in choices:
+        data = f"{FACTS_PREFIX}{key}:{turn_id}:{code}"
+        if len(data.encode("utf-8")) > bot.CALLBACK_DATA_LIMIT:
+            raise ValueError(f"callback_data exceeds {bot.CALLBACK_DATA_LIMIT} bytes: {data!r}")
+        cells.append({"text": label, "callback_data": data})
+    bot._say(conn, row, text, [cells])
+    return True
+
+
+def handle_facts_tap(conn, data: str, chat_id: int) -> str | None:
+    """Settle a facts card or a Research this button. Returns text to say, or None."""
+    from whyline.ideas import bot, router
+
+    parts = data[len(FACTS_PREFIX):].split(":")
+    if len(parts) != 3 or parts[0] not in "rbos" or len(parts[0]) != 1 or not parts[1].isdigit():
+        return OUT_OF_DATE
+    key, turn_id, code = parts[0], int(parts[1]), parts[2]
+    old = conn.execute(
+        "SELECT * FROM turns WHERE id = ? AND chat_id = ?", (turn_id, chat_id)
+    ).fetchone()
+    row = (
+        conn.execute("SELECT * FROM inbound WHERE update_id = ?", (old["update_id"],)).fetchone()
+        if old is not None
+        else None
+    )
+    if row is None or not confirm.consume(
+        conn, code, scope=FACTS_SCOPE, subject=f"facts:{turn_id}", actor=str(chat_id)
+    ):
+        return OUT_OF_DATE
+    text = row["text"] or ""
+    try:
+        saved = json.loads(bot._kv(conn, f"{FACTS_PREFIX}{turn_id}") or "{}")
+    except ValueError:
+        saved = {}
+    question = str(saved.get("question") or text)
+    depth = str(saved.get("depth") or "quick")
+    if key == "b":
+        idea = bot._capture(conn, row, intent.capture(text))
+        bot._open_brainstorm(conn, row, store.get(conn, idea.id) or idea)
+        router.add_example(conn, text, "brainstorm")
+        return None
+    router.add_example(conn, text, "research")
+    if key in ("r", "s"):
+        return _start_research(conn, chat_id, question, depth)
+    idea = bot._capture(conn, row, intent.capture(text))
+    return _start_research(conn, chat_id, question, depth, idea_id=idea.id, brainstorm_after=True)
 
 
 def _ask_card(conn, row, routed: intent.Intent, run_fn) -> None:
@@ -414,6 +501,46 @@ def _forced(conn, row, routed, decided, forced: str, allowed) -> None:
     router.add_example(conn, routed.text, "question")
 
 
+def _brainstorm(conn, row, routed: intent.Intent, decided) -> None:
+    from whyline.ideas import bot, router
+
+    mode = router.facts(conn) if decided.needs_facts else "brainstorm"
+    if mode == "ask":
+        if _facts_card(
+            conn, row, routed, decided, FACTS_ASK,
+            (("Research", "r"), ("Brainstorm", "b"), ("Both", "o")), routed.text, "quick",
+        ):
+            return
+        mode = "brainstorm"
+    idea = bot._capture(conn, row, routed)
+    if mode == "both":
+        problem = _start_research(
+            conn, int(bot._field(row, "chat_id")), routed.text, "quick",
+            idea_id=idea.id, brainstorm_after=True,
+        )
+        if problem is None:
+            return
+        bot._say(conn, row, problem)
+    bot._open_brainstorm(conn, row, store.get(conn, idea.id) or idea)
+
+
+def _research(conn, row, routed: intent.Intent, decided) -> None:
+    from whyline.ideas import bot, router
+
+    question = str(decided.fields.get("question") or "").strip() or routed.text
+    depth = str(decided.fields.get("depth") or "quick")
+    if router.auto_research(conn) or decided.confidence >= router.AUTO_CONFIDENCE:
+        problem = _start_research(conn, int(bot._field(row, "chat_id")), question, depth)
+        if problem:
+            bot._say(conn, row, problem)
+        return
+    text = decided.reply.strip() or "This looks like something to look up."
+    note = router.footer(decided)
+    text = f"{text}\n\n{note}" if note else text
+    if not _facts_card(conn, row, routed, decided, text, ((RESEARCH_THIS, "s"),), question, depth):
+        bot._say(conn, row, text)
+
+
 def _route(conn, row, routed: intent.Intent, run_fn) -> None:
     """Place one message: an idea shortcut stays local, the rest asks the router."""
     from whyline.ideas import assistant, bot, router
@@ -474,8 +601,9 @@ def _route(conn, row, routed: intent.Intent, run_fn) -> None:
     if route == "idea":
         bot._capture(conn, row, routed)
     elif route == "brainstorm":
-        idea = bot._capture(conn, row, routed)
-        bot._open_brainstorm(conn, row, store.get(conn, idea.id) or idea)
+        _brainstorm(conn, row, routed, decided)
+    elif route == "research":
+        _research(conn, row, routed, decided)
     elif route == "task":
         _do_task(conn, row, decided, allowed)
     else:
