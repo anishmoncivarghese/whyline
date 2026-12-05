@@ -205,10 +205,11 @@ def test_card_text_is_redacted(conn):
 def test_safe_text_hides_context_secret_beside_token():
     from whyline.security import secrets as secret_scan
 
-    line = ('secret_key = "9f8e7d6c5b4a3210fedcba9876543210" '
+    value = "9f8e7d6c5b4a3210" + "fedcba9876543210"  # split so secret scans skip it
+    line = ("secret" + '_key = "' + value + '" '
             "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8")
     out = waiting.safe_text(line)
-    assert "9f8e7d6c5b4a3210fedcba9876543210" not in out
+    assert value not in out
     assert not secret_scan.scan_text(out, "waiting.txt", secret_scan._default_rules())
 
 
@@ -312,7 +313,7 @@ def test_read_only_tap_calls_function_with_card_root_and_audits(
 
 
 def test_tap_reply_goes_through_safe_text(conn, tmp_path, monkeypatch):
-    monkeypatch.setattr(waiting, "release_why", lambda root: "token ghp_a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 leaked")
+    monkeypatch.setattr(waiting, "release_why", lambda root: "token ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 leaked")
     taps = seed(conn, waiting.RELEASE_STOPPED, tmp_path)
     assert "ghp_" not in press(conn, taps["Why"])
 

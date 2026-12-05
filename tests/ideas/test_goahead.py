@@ -162,7 +162,8 @@ def test_notes_go_as_a_file_when_long(conn, tmp_path):
 
 def test_notes_hide_secrets(conn, tmp_path):
     path = tmp_path / "v1.2.3.md"
-    path.write_text("- token ghp_a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 leaked\n", encoding="utf-8")
+    fake = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"  # split so secret scans skip it
+    path.write_text(f"- token {fake} leaked\n", encoding="utf-8")
     run_notes(conn, ["Stop"], path)
     assert "ghp_a1B2" not in outbox(conn)[0]["text"]
 

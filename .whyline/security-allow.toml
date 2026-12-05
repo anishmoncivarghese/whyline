@@ -4,3 +4,31 @@ rule = "generic-api-key"
 path = "whyline-0.3.71.tar.gz:whyline-0.3.71/tests/console/test_recovery.py"
 reason = "Fake value in a test"
 added = "2026-11-12"
+
+[[allow]]
+fingerprint = "68a80b9c72ed3885"
+rule = "generic-api-key"
+path = ".whyline/decisions.md"
+reason = "Fake value in a test: WAIT-2 tester note quotes the made-up secret_key from tests/ideas/test_waiting.py"
+added = "2026-12-05"
+
+[[allow]]
+fingerprint = "0774f66df9c6cee3"
+rule = "github-pat"
+path = "tests/ideas/test_goahead.py"
+reason = "Fake value in a test (made-up ghp_/secret_key used to test redaction; split in source since)"
+added = "2026-12-05"
+
+[[allow]]
+fingerprint = "2269fc58b74892a5"
+rule = "github-pat"
+path = "tests/ideas/test_waiting.py"
+reason = "Fake value in a test (made-up ghp_/secret_key used to test redaction; split in source since)"
+added = "2026-12-05"
+
+[[allow]]
+fingerprint = "0243e778692c6436"
+rule = "generic-api-key"
+path = "tests/ideas/test_waiting.py"
+reason = "Fake value in a test (made-up ghp_/secret_key used to test redaction; split in source since)"
+added = "2026-12-05"
