@@ -13,7 +13,8 @@ from whyline.release import github
 from whyline.release.github import StepError
 from whyline.release.ready import default_run
 
-TAG_RUN_TIMEOUT_SECONDS = 45 * 60
+# release.yml's ci-passed job waits up to 150 minutes for ci before publishing.
+TAG_RUN_TIMEOUT_SECONDS = 180 * 60
 
 _PUSH = re.compile(r"^(\s*)push\s*:(.*)$")
 
@@ -83,7 +84,7 @@ def wait_for_tag_run(
     on_detail: Callable[[str], None] | None = None,
 ) -> bool | None:
     """Poll the workflow run for `tag` until it passes (None), is cancelled (False),
-    or raise StepError if it fails or is still going after 45 minutes."""
+    or raise StepError if it fails or is still going after three hours."""
     root = Path(root)
     name = Path(workflow_file).name
     cancel = cancel_event or threading.Event()
@@ -98,8 +99,7 @@ def wait_for_tag_run(
             "status,conclusion,url,databaseId"])
         if runs is None:
             if now() - started >= TAG_RUN_TIMEOUT_SECONDS:
-                raise StepError(
-                    f"{name} is still running after 45 minutes; resume to keep waiting")
+                raise _timeout(name, "")
             sleep(github.POLL_SECONDS)
             continue
         latest = runs[0] if runs else None
@@ -115,6 +115,12 @@ def wait_for_tag_run(
         else:
             detail(f"{name} is {latest.get('status', 'running')}")
         if now() - started >= TAG_RUN_TIMEOUT_SECONDS:
-            raise StepError(
-                f"{name} is still running after 45 minutes; resume to keep waiting")
+            raise _timeout(name, str((latest or {}).get("url", "")))
         sleep(github.POLL_SECONDS)
+
+
+def _timeout(name: str, url: str) -> StepError:
+    """The publish run has not failed, only not finished: Resolve offers to keep waiting."""
+    minutes = TAG_RUN_TIMEOUT_SECONDS // 60
+    return StepError(f"{name} is still running after {minutes} minutes; resume to keep waiting",
+                     kind="publish-timeout", data={"url": url, "minutes": minutes})

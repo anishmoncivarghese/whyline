@@ -1412,6 +1412,42 @@ async def test_resolve_opens_for_each_stop_kind(tmp_path, monkeypatch, kind):
         assert seen == [kind]
 
 
+async def test_a_ci_timeout_resolves_to_keep_waiting_or_open_the_run(tmp_path, monkeypatch):
+    from whyline.console.release_screens import ResolveScreen
+
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    monkeypatch.setattr(app, "_saved_failure", lambda: None)
+    url = "https://github.com/o/r/actions/runs/9"
+
+    def boom(cancel):
+        raise release_github.StepError(
+            "CI is still running after 120 minutes (0 of 1 checks); resume to keep waiting",
+            kind="ci-timeout", data={"sha": "abc", "url": url, "minutes": 120})
+
+    _fake_plan(monkeypatch, [_step("ci", "CI", False, boom)])
+    opened = []
+    async with app.run_test() as pilot:
+        await _begin(app, pilot, "ask")
+        await _until(pilot, lambda: _screen_is(app, ReleaseFailedScreen)
+                     and app.screen.query("#release-resolve"))
+        failed = app.screen
+        failed._open_url = opened.append
+        failed.query_one("#release-resolve", tui.Button).press()
+        await _until(pilot, lambda: _resolve_ready(app))
+        labels = [str(b.label) for b in app.screen.query("#resolve-options Button")]
+        assert labels == ["Keep waiting", "Open the run"]
+        app.screen.query_one("#resolve-opt-1", tui.Button).press()
+        await _until(pilot, lambda: opened == [url])
+        assert app.screen is failed  # the stop stays after opening the run
+        resumed = []
+        monkeypatch.setattr(app, "_run_release", lambda **kw: resumed.append(kw))
+        failed.query_one("#release-resolve", tui.Button).press()
+        await _until(pilot, lambda: _resolve_ready(app))
+        app.screen.query_one("#resolve-opt-0", tui.Button).press()
+        await _until(pilot, lambda: resumed == [{"resume": True}])
+        assert not isinstance(app.screen, ResolveScreen)
+
+
 async def test_a_ci_failure_keeps_the_old_buttons_only(tmp_path, monkeypatch):
     from whyline.release import ci_failure
 

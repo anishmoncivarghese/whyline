@@ -2521,13 +2521,17 @@ class ReleaseFailedScreen(ModalScreen):
             self.dismiss(RESUME)
         elif result[0] == "fix":
             self.dismiss(result[1])  # a FixAsk; the console starts the Fix turn
+        elif result[0] == "open" and getattr(result[1], "url", ""):
+            self._open(result[1].url)  # the stop stays; Resume or Resolve again after
 
     def _rerun_answer(self, rerun: bool | None) -> None:
         if rerun:
             self.dismiss(RERUN)
 
     def _open_run(self) -> None:
-        url = self._failure.url if self._failure else ""
+        self._open(self._failure.url if self._failure else "")
+
+    def _open(self, url: str) -> None:
         if not url:
             return
         opener = self._open_url or (lambda target: subprocess.run(["open", target], check=False))

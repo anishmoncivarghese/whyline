@@ -32,6 +32,7 @@ class Option:
     needs: str = ""  # "" or "message"
     recommended: bool = False
     command: str = ""  # rerun: the configured check to run again
+    url: str = ""  # open-run: the GitHub run to open
 
 
 @dataclass(frozen=True)
@@ -460,7 +461,22 @@ def _explain_stop(root: Path, cfg: ReleaseConfig, version: str, kind: str, data:
         return _stop_taken(root, cfg, version, kind, reason, run, get)
     if kind == "publish-failed":
         return _stop_publish(root, cfg, version, reason, run, fetch)
+    if kind in ("ci-timeout", "publish-timeout"):
+        return _stop_waiting(kind, data, reason)
     return Resolution(kind, reason, (reason,))
+
+
+def _stop_waiting(kind: str, data: dict, reason: str) -> Resolution:
+    """A wait ran out while the run was still going: nothing failed yet."""
+    what = "CI" if kind == "ci-timeout" else "The publish run"
+    facts = [reason, f"{what} has not failed; it is still running",
+             "Keep waiting resumes the release and waits for it again"]
+    url = str(data.get("url", "") or "")
+    options = [Option("recheck", "Keep waiting", "recheck", recommended=True)]
+    if url:
+        facts.append(f"Run: {url}")
+        options.append(Option("open-run", "Open the run", "open", url=url))
+    return Resolution(kind, reason, tuple(facts), _opts(*options))
 
 
 # --- running an option ------------------------------------------------------

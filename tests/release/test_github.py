@@ -361,9 +361,22 @@ def test_ci_times_out_resumably(repo):
     step, clock, _ = ci_step(repo, [item("a", "in_progress", "")])
     with pytest.raises(StepError) as exc:
         step.run(EVENT)
-    assert "60 minutes" in str(exc.value) and "resume" in str(exc.value)
-    assert clock.t >= 3600
+    assert "120 minutes (0 of 1 checks)" in str(exc.value) and "resume" in str(exc.value)
+    assert clock.t >= 120 * 60
+    assert exc.value.kind == "ci-timeout"
+    assert exc.value.data["url"] == "u/a" and exc.value.data["sha"]
     assert not step.done_check()
+
+
+def test_ci_does_not_call_an_unpushed_commit_no_ci(repo):
+    (repo / "b.txt").write_text("2")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "after the push")
+    step, clock, seen = ci_step(repo, [])
+    with pytest.raises(StepError) as exc:
+        step.run(EVENT)
+    assert "is not on origin/main" in str(exc.value) and "resume" in str(exc.value)
+    assert "no CI configured" not in seen
 
 
 def test_ci_cancel(repo):

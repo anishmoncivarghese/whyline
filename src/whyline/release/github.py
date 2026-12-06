@@ -25,7 +25,8 @@ RunShell = Callable[[str, Path, Callable[[str], None]], "tuple[int, list[str]]"]
 
 POLL_SECONDS = 15
 NO_CI_SECONDS = 2 * 60
-CI_TIMEOUT_SECONDS = 60 * 60
+# ci.yml with Windows takes 65-75 minutes; two hours leaves room for a slow queue.
+CI_TIMEOUT_SECONDS = 120 * 60
 NETWORK_TIMEOUT = 300.0
 GH_RETRIES = 5
 _FAILED = {"failure", "cancelled", "timed_out", "startup_failure", "action_required", "stale"}
@@ -42,6 +43,16 @@ class StepError(RuntimeError):
         self.failure = failure
         self.kind = kind
         self.data = dict(data or {})
+
+
+def _ci_timeout(sha: str, progress: str, runs: list[dict] | None = None) -> StepError:
+    """CI has not failed, only not finished: Resolve offers to keep waiting."""
+    minutes = CI_TIMEOUT_SECONDS // 60
+    url = next((str(r.get("url", "")) for r in runs or []
+                if r.get("status") != "completed" and r.get("url")), "")
+    return StepError(
+        f"CI is still running after {minutes} minutes{progress}; resume to keep waiting",
+        kind="ci-timeout", data={"sha": sha, "url": url, "minutes": minutes})
 
 
 def _out(proc: object, name: str = "stdout") -> str:
@@ -316,8 +327,7 @@ def build_steps(
                                          "databaseId,name,status,conclusion,url"])
             if runs is None:
                 if now() - started >= CI_TIMEOUT_SECONDS:
-                    raise StepError(
-                        "CI is still running after 60 minutes; resume to keep waiting")
+                    raise _ci_timeout(sha, "")
                 sleep(POLL_SECONDS)
                 continue
             # A name in ci_ignore is a whole workflow or one job inside one.
@@ -333,13 +343,16 @@ def build_steps(
                 detail(f"{finished} of {len(runs)} checks")
                 return None
             if not runs and elapsed >= NO_CI_SECONDS:
+                if not pushed():
+                    # CI only runs on pushed commits: without this, a commit made after
+                    # the push step would be tagged untested as "no CI configured".
+                    raise StepError(
+                        f"{sha[:7]} is not on origin/{branch}, so no CI ran on it; "
+                        f"push it to {branch}, then resume")
                 detail("no CI configured")
                 return None
             if elapsed >= CI_TIMEOUT_SECONDS:
-                raise StepError(
-                    f"CI is still running after 60 minutes ({finished} of {len(runs)} "
-                    "checks); resume to keep waiting"
-                )
+                raise _ci_timeout(sha, f" ({finished} of {len(runs)} checks)", runs)
             detail(f"{finished} of {len(runs)} checks" if runs else "Waiting for CI to start")
             sleep(POLL_SECONDS)
 

@@ -590,6 +590,20 @@ def _stop(tmp_path, kind, data=None, table=None, reason="stopped", **kw):
                                 fetch=kw.pop("fetch", _fetch), **kw)
 
 
+@pytest.mark.parametrize("kind", ["ci-timeout", "publish-timeout"])
+def test_stop_timeout_offers_keep_waiting_and_the_run(tmp_path, kind):
+    res = _stop(tmp_path, kind, {"url": "https://github.com/o/r/actions/runs/9"},
+                reason="still running after 120 minutes")
+    assert _ids(res) == ["recheck", "open-run"]
+    assert res.options[0].label == "Keep waiting" and res.options[0].recommended
+    assert res.options[1].url == "https://github.com/o/r/actions/runs/9"
+    assert any("has not failed" in fact for fact in res.facts)
+
+
+def test_stop_timeout_without_a_url_only_keeps_waiting(tmp_path):
+    assert _ids(_stop(tmp_path, "ci-timeout", {})) == ["recheck"]
+
+
 def test_stop_merge_conflict_lists_files(tmp_path):
     res = _stop(tmp_path, "merge-conflict", {"files": ["a.py", "b.py"]})
     assert res.facts == ("bringing it in conflicts in:", "a.py", "b.py")

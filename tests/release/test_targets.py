@@ -157,8 +157,9 @@ def test_wait_times_out_resumably(tmp_path):
     clock = Clock()
     with pytest.raises(StepError) as exc:
         wait(tmp_path, run, clock=clock)
-    assert "45 minutes" in str(exc.value) and "resume" in str(exc.value)
-    assert clock.t >= 45 * 60
+    assert "180 minutes" in str(exc.value) and "resume" in str(exc.value)
+    assert clock.t >= 180 * 60
+    assert exc.value.kind == "publish-timeout"
 
 
 def test_wait_cancel(tmp_path):
