@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 
 from whyline import cli as main_cli
-from whyline.ideas import bot, router, store, turn
+from whyline.ideas import bot, brainstorm, router, store, turn
 from whyline.research import cli as research_cli
 from whyline.research import jobs
 
@@ -33,6 +33,8 @@ def _isolate(monkeypatch, tmp_path):
     home.mkdir()
     monkeypatch.setattr(account.paths, "global_whyline_dir", lambda: home)
     monkeypatch.setattr(jobs, "home", lambda: tmp_path / "research")
+    # Opening a brainstorm needs an unattended agent; CI has none installed.
+    monkeypatch.setattr(brainstorm, "_detected_agents", lambda: ["claude"])
 
 
 @pytest.fixture

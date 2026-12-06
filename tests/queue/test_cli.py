@@ -243,7 +243,11 @@ def test_spawn_runner_is_detached_and_logs(root, monkeypatch):
     monkeypatch.setattr(qcli.subprocess, "Popen", Popen)
     qcli._spawn_runner(root)
     assert seen["argv"][-2:] == ["queue", "run"]
-    assert seen["start_new_session"] is True
+    if qcli.os.name == "nt":
+        assert seen["creationflags"] == (
+            qcli.subprocess.DETACHED_PROCESS | qcli.subprocess.CREATE_NEW_PROCESS_GROUP)
+    else:
+        assert seen["start_new_session"] is True
     assert seen["stdout"].name.endswith("queue.log")
 
 
