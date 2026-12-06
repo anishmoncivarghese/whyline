@@ -302,7 +302,13 @@ async def test_template_in_to_shows_error_and_blocks_save(tmp_path, work):
         app.push_screen(screen)
         await pilot.pause()
         select_step(screen, "yes")
-        await pilot.pause(0.3)
+        # The `to` Select posts Changed for its first value when it mounts. Let that land
+        # before setting the field, or it can arrive after and put "file" back.
+        await _until(pilot, lambda: any(s.is_mounted for s in screen.query("#wf-to")),
+                     "the to select is mounted")
+        await pilot.pause()
+        await pilot.pause()
+        assert screen._steps[screen._selected()].fields["to"] == "file"
         screen._set_field("to", "{{ x }}")  # `to` is a select, so set it as the form would
         await press(pilot, "#wb-save")
         assert "Not saved" in status(screen)
