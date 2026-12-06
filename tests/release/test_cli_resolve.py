@@ -225,7 +225,7 @@ def test_keep_rejects_unknown_files_and_choices(root, monkeypatch, capsys):
 def say_setup(monkeypatch, status="proposal"):
     fake = Resolver(monkeypatch)
     log = []
-    monkeypatch.setattr(release_plan, "default_ask_agent", lambda root: (lambda prompt: ""))
+    monkeypatch.setattr(release_plan, "default_ask_agent", lambda root, **kw: (lambda prompt: ""))
     monkeypatch.setattr(release_resolve, "propose", lambda *a, **k: release_resolve.Proposal(
         "a.py is not committed", ("Commit a.py",), ("git push (whyline won't do that)",)))
     monkeypatch.setattr(release_resolve, "record_fix", lambda *a, **k: log.append(a[3]))
@@ -324,3 +324,14 @@ def test_history_prints_the_log(root, monkeypatch, capsys):
     monkeypatch.setattr(release_resolve, "history", lambda *a, **k: [])
     assert release_cli.main(["resolve", "--history"]) == 0
     assert "Nothing has been resolved" in capsys.readouterr().out
+
+
+def test_say_with_no_answer_shows_the_notes_and_takes_no_steps(root, monkeypatch, capsys):
+    fake, fixes, log, snap = say_setup(monkeypatch)
+    monkeypatch.setattr(release_resolve, "propose", lambda *a, **k: release_resolve.Proposal(
+        "I'll read the release code next.", answered=False))
+    assert release_cli.main(["resolve", "clean", "--say", "fix it"]) != 0
+    out = capsys.readouterr().out
+    assert "The agent didn't give an answer." in out
+    assert "I'll read the release code next." in out and "Cause:" not in out
+    assert fixes == []

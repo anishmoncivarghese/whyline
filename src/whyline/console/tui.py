@@ -6829,7 +6829,8 @@ class WhylineConsoleApp(App):
             agent = agent_choice.pick(root, None).agent or ""
         except Exception:  # noqa: BLE001 - the name is only for the message
             pass
-        ask_agent = getattr(self, "_release_ask_agent", None) or release_plan.default_ask_agent(root)
+        ask_agent = (getattr(self, "_release_ask_agent", None)
+                     or release_plan.default_ask_agent(root, in_repo=True))
         run = getattr(self, "_release_run", release_ready.default_run)
         self.render_event(SessionEvent(kind="output", text=f"Asking {agent or 'the agent'}…"))
         self._set_busy(True, f"asking {agent or 'the agent'}")

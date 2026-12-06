@@ -114,3 +114,25 @@ def test_default_ask_agent_none_exposes_picked_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(relay_ask, "extract", lambda r, cli, raw, f: raw)
     ask = release_plan.default_ask_agent(repo)
     assert ask.agent == "claude"
+
+
+def test_ask_agent_in_repo_reads_the_repository_read_only(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    head = git(repo, "rev-parse", "HEAD")
+    seen = {}
+
+    monkeypatch.setattr(agent_choice, "pick", lambda r, a=None: SimpleNamespace(agent="claude"))
+    monkeypatch.setattr(relay_ask, "command", lambda r, cli: ["claude", "--read-only", "-p"])
+
+    def fake_run(argv, text, **kwargs):
+        seen.update(argv=argv, cwd=Path(kwargs["cwd"]), log=Path(kwargs["log_path"]))
+        return SimpleNamespace(exit_code=0, output="<cause>c</cause>")
+
+    monkeypatch.setattr("whyline_relay.agents.run", fake_run)
+    monkeypatch.setattr(relay_ask, "extract", lambda r, cli, raw, f: raw)
+
+    release_plan.default_ask_agent(repo, in_repo=True)("p")
+
+    assert seen["cwd"] == repo and seen["argv"][:2] == ["claude", "--read-only"]
+    assert repo not in seen["log"].parents  # its log stays out of the repository
+    assert git(repo, "rev-parse", "HEAD") == head

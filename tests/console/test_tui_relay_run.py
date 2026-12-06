@@ -1470,6 +1470,97 @@ async def test_ask_shows_cause_steps_and_refused_steps(tmp_path, monkeypatch):
         assert "resolve-close" in _shown_buttons(app)
 
 
+class _SlowAgent:
+    """An ask agent named grok that answers only once the test lets it."""
+
+    agent = "grok"
+
+    def __init__(self, reply=REPLY):
+        import threading
+
+        self.go = threading.Event()
+        self.reply = reply
+
+    def __call__(self, prompt):
+        self.go.wait(10)
+        return self.reply
+
+
+async def _ask_slowly(app, pilot, text="fix it"):
+    app.screen.query_one("#release-resolve", tui.Button).press()
+    await _until(pilot, lambda: _resolve_ready(app))
+    app.screen.query_one("#resolve-say", tui.Input).value = text
+    await pilot.pause()
+    app.screen.query_one("#resolve-ask-go", tui.Button).press()
+    await _until(pilot, lambda: "grok is working" in str(
+        app.screen.query_one("#resolve-asking").render()))
+
+
+async def test_ask_shows_the_question_and_who_is_working(tmp_path, monkeypatch):
+    slow = _SlowAgent()
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    _stopped_on(monkeypatch, app, "check-failed", ask=slow)
+    async with app.run_test() as pilot:
+        await _begin(app, pilot, "ask")
+        await _until(pilot, lambda: _screen_is(app, ReleaseFailedScreen)
+                     and app.screen.query("#release-resolve"))
+        await _ask_slowly(app, pilot)
+        asking = app.screen.query_one("#resolve-asking")
+        assert not asking.has_class("-hidden")
+        assert "You asked: fix it" in str(asking.render())
+        assert app.screen.query_one("#resolve-say", tui.Input).value == ""
+        assert not app.screen.query_one("#resolve-close", tui.Button).disabled
+        slow.go.set()
+        await _until(pilot, lambda: _resolve_ready(app)
+                     and not app.screen.query_one("#resolve-proposal").has_class("-hidden"))
+        shown = str(asking.render())
+        assert "You asked: fix it" in shown and "working" not in shown
+        app.screen.query_one("#resolve-change", tui.Button).press()
+        await pilot.pause()
+        assert app.screen.query_one("#resolve-say", tui.Input).value == "fix it"
+
+
+@pytest.mark.parametrize("key", ["close", "escape"])
+async def test_close_and_escape_work_while_the_agent_answers(tmp_path, monkeypatch, key):
+    from whyline.console.release_screens import ResolveScreen
+
+    slow = _SlowAgent()
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    _stopped_on(monkeypatch, app, "check-failed", ask=slow)
+    async with app.run_test() as pilot:
+        await _begin(app, pilot, "ask")
+        await _until(pilot, lambda: _screen_is(app, ReleaseFailedScreen)
+                     and app.screen.query("#release-resolve"))
+        await _ask_slowly(app, pilot)
+        resolve = app.screen
+        if key == "close":
+            resolve.query_one("#resolve-close", tui.Button).press()
+        else:
+            await pilot.press("escape")
+        await _until(pilot, lambda: not isinstance(app.screen, ResolveScreen))
+        slow.go.set()  # the late answer is dropped, not shown on a closed window
+        await _until(pilot, lambda: not resolve._asking or resolve._gone)
+        assert not isinstance(app.screen, ResolveScreen)
+
+
+async def test_a_reply_without_an_answer_says_so_and_shows_the_notes(tmp_path, monkeypatch):
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    _stopped_on(monkeypatch, app, "check-failed",
+                ask=lambda p: "I'll read the release watcher code next.")
+    async with app.run_test() as pilot:
+        await _begin(app, pilot, "ask")
+        await _until(pilot, lambda: _screen_is(app, ReleaseFailedScreen)
+                     and app.screen.query("#release-resolve"))
+        app.screen.query_one("#release-resolve", tui.Button).press()
+        await _until(pilot, lambda: _resolve_ready(app))
+        await _propose(app, pilot)
+        shown = str(app.screen.query_one("#resolve-proposal").render())
+        assert "The agent didn't give an answer." in shown
+        assert "Its notes:" in shown and "release watcher code" in shown
+        assert "Cause:" not in shown and "No steps to take." not in shown
+        assert _shown_buttons(app) == {"resolve-change", "resolve-close"}
+
+
 async def test_cancel_a_proposal_closes_resolve(tmp_path, monkeypatch):
     from whyline.console.release_screens import ResolveScreen
 

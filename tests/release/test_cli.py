@@ -433,7 +433,7 @@ def test_ask_prints_the_answer(root, monkeypatch, capsys):
     release_state.save(root, release_state.State(
         version="1.2.3", step_ids=["a"], failed_id="a", failure=failure.to_dict()))
     seen = []
-    monkeypatch.setattr(release_plan, "default_ask_agent", lambda r: lambda p: seen.append(p) or
+    monkeypatch.setattr(release_plan, "default_ask_agent", lambda r, **kw: lambda p: seen.append(p) or
                         "<answer>Fix it.</answer>\nNEEDS_CODE_FIX: yes")
     monkeypatch.setattr(release_ready, "default_run",
                         lambda args, cwd=None, **kw: SimpleNamespace(returncode=1, stdout="", stderr=""))

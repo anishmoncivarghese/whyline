@@ -56,13 +56,15 @@ def absolute_settings(argv: list[str], root: Path) -> list[str]:
     return out
 
 
-def default_ask_agent(root: Path, *, agent: str | None = None) -> Callable[[str], str]:
+def default_ask_agent(root: Path, *, agent: str | None = None,
+                      in_repo: bool = False) -> Callable[[str], str]:
     """Run the agent chat would use once, read-only, in an empty temporary folder.
 
     Nothing it does can touch the repository, so drafting notes never edits files or
     commits. Any failure raises, and notes fall back to the commit list.
     Pass agent to use that CLI; with None, pick as today. The returned function
-    exposes the chosen name as .agent.
+    exposes the chosen name as .agent. With in_repo the agent works in the repository,
+    still in its read-only mode, so it can read the code and logs a diagnosis needs.
     """
     from whyline.relaychat import agent_choice
 
@@ -94,7 +96,8 @@ def default_ask_agent(root: Path, *, agent: str | None = None) -> Callable[[str]
             except Exception:  # noqa: BLE001 - no adapter: read the output as it is
                 answer_file = None
             result = agents.run(
-                argv, prompt, cwd=folder, log_path=folder / "output.log",
+                argv, prompt, cwd=Path(root) if in_repo else folder,
+                log_path=folder / "output.log",
                 timeout_seconds=300, capture=True, echo=False, agent_name=chosen,
                 env={"GIT_OPTIONAL_LOCKS": "0"},
             )

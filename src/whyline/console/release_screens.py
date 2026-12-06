@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -1573,6 +1574,7 @@ class ResolveScreen(ModalScreen):
     #resolve-options, #resolve-actions, #resolve-after, #resolve-ask,
     #resolve-propose-actions { height: auto; }
     #resolve-title { text-style: bold; }
+    #resolve-asking { height: auto; margin-top: 1; color: $accent; }
     #resolve-say { width: 1fr; }
     .-hidden { display: none; }
     """
@@ -1599,10 +1601,16 @@ class ResolveScreen(ModalScreen):
         self._acted = False
         self._snapshot = ""
         self._working = False
+        self._asking = False
+        self._asked_at = 0.0
+        self._asked_by = ""
+        self._ticker = None
+        self._gone = False
 
     def compose(self) -> ComposeResult:
         with Vertical(id="resolve-box"):
             yield Static(self._item.text, id="resolve-title", markup=False)
+            yield Static("", id="resolve-asking", classes="-hidden", markup=False)
             with VerticalScroll(id="resolve-body"):
                 yield Static("Reading…", id="resolve-facts", markup=False)
                 yield Vertical(id="resolve-options")
@@ -1638,7 +1646,8 @@ class ResolveScreen(ModalScreen):
     def _busy(self, busy: bool) -> None:
         self._working = busy
         for button in self._controls():
-            button.disabled = busy
+            # An agent asked only reads, so Close stays usable while it answers.
+            button.disabled = busy and not (self._asking and button.id == "resolve-close")
         self._sync_ask()
 
     def _sync_ask(self) -> None:
@@ -1677,10 +1686,47 @@ class ResolveScreen(ModalScreen):
                              variant="primary" if index == 0 else "default"))
         self._busy(False)
 
+    # -- ask --------------------------------------------------------------
+
+    def _ask(self, text: str) -> None:
+        """Show what was asked and who is working on it, then ask."""
+        self._typed = text
+        self._asking = True
+        self._asked_at = time.monotonic()
+        self._asked_by = ""
+        self.query_one("#resolve-say", Input).value = ""
+        self.query_one("#resolve-result", Static).update("")
+        self.query_one("#resolve-asking").remove_class("-hidden")
+        self._tick()
+        self._ticker = self.set_interval(1, self._tick)
+        self._work(self._propose_in_thread, text)
+
+    def _tick(self) -> None:
+        who = self._asked_by or "The agent"
+        seconds = int(time.monotonic() - self._asked_at)
+        self.query_one("#resolve-asking", Static).update(
+            f"You asked: {self._typed}\n{who} is working… {seconds}s")
+
+    def _named(self, agent: str) -> None:
+        if not self._gone and self._asking and agent:
+            self._asked_by = agent
+            self._tick()
+
+    def _asked(self) -> None:
+        """The agent answered or failed: keep the question, drop the working line."""
+        self._asking = False
+        if self._ticker is not None:
+            self._ticker.stop()
+            self._ticker = None
+        self.query_one("#resolve-asking", Static).update(f"You asked: {self._typed}")
+
     def _propose_in_thread(self, text: str) -> None:
         try:
             ask = (self._ask_agent or getattr(self.app, "_release_ask_agent", None)
-                   or release_plan.default_ask_agent(self.root))
+                   or release_plan.default_ask_agent(self.root, in_repo=True))
+            agent = getattr(ask, "agent", None)
+            if isinstance(agent, str):
+                self.app.call_from_thread(self._named, agent)
             proposal = release_resolve.propose(self.root, self._res, text, ask_agent=ask,
                                                run=self._run)
         except Exception as exc:  # noqa: BLE001 - the agent may be missing or time out
@@ -1689,19 +1735,28 @@ class ResolveScreen(ModalScreen):
         self.app.call_from_thread(self._show_proposal, proposal, text)
 
     def _propose_failed(self, message: str) -> None:
+        if self._gone:
+            return
+        self._asked()
         self.query_one("#resolve-result", Static).update(
             f"The agent could not answer: {message}")
         self._busy(False)
 
     def _show_proposal(self, proposal: release_resolve.Proposal, text: str) -> None:
+        if self._gone:
+            return
+        self._asked()
         self._proposal = proposal
         self._typed = text
-        lines = [f"Cause: {proposal.cause or '(not known)'}", ""]
-        if proposal.steps:
-            lines.append("Steps:")
+        if not proposal.answered:
+            lines = ["The agent didn't give an answer. Change it to ask again."]
+            if proposal.cause:
+                lines += ["", "Its notes:", proposal.cause]
+        elif proposal.steps:
+            lines = [f"Cause: {proposal.cause or '(not known)'}", "", "Steps:"]
             lines += [f"{n}. {step}" for n, step in enumerate(proposal.steps, 1)]
         else:
-            lines.append("No steps to take.")
+            lines = [f"Cause: {proposal.cause or '(not known)'}", "", "No steps to take."]
         if proposal.refused:
             lines += ["", "Not done:"]
             lines += [f"- {release_resolve.refusal(step)}" for step in proposal.refused]
@@ -1720,6 +1775,7 @@ class ResolveScreen(ModalScreen):
     def _leave_proposal(self) -> None:
         """Back to the box; what was typed stays."""
         self._proposal = None
+        self.query_one("#resolve-say", Input).value = self._typed
         self.query_one("#resolve-proposal").add_class("-hidden")
         self.query_one("#resolve-propose-actions").add_class("-hidden")
         self.query_one("#resolve-options").remove_class("-hidden")
@@ -1780,7 +1836,7 @@ class ResolveScreen(ModalScreen):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         button_id = event.button.id or ""
-        if self._working:
+        if self._working and not (self._asking and button_id == "resolve-close"):
             return
         if button_id in self._buttons:
             self._pick(self._buttons[button_id])
@@ -1791,8 +1847,7 @@ class ResolveScreen(ModalScreen):
         elif button_id == "resolve-undo":
             self._work(self._undo_in_thread, self._snapshot)
         elif button_id == "resolve-ask-go":
-            self._work(self._propose_in_thread,
-                       self.query_one("#resolve-say", Input).value.strip())
+            self._ask(self.query_one("#resolve-say", Input).value.strip())
         elif button_id == "resolve-dothis":
             self._do_this()
         elif button_id == "resolve-change":
@@ -1848,8 +1903,13 @@ class ResolveScreen(ModalScreen):
         self.query_one("#resolve-result", Static).update("")
 
     def action_close(self) -> None:
-        if self._working:
+        if self._working and not self._asking:
             return
+        # The agent may still answer; its reply is dropped once the window is gone.
+        self._gone = True
+        if self._ticker is not None:
+            self._ticker.stop()
+            self._ticker = None
         self.dismiss(("recheck", None) if self._acted else None)
 
 

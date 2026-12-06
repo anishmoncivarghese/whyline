@@ -775,9 +775,14 @@ def test_eight_steps_kept_of_ten(tmp_path):
     assert len(p.steps) == 8 and p.steps[-1] == "step 8"
 
 
-def test_no_markers_whole_answer_is_the_cause(tmp_path):
+def test_no_markers_is_no_answer_and_keeps_the_notes(tmp_path):
     p = _propose(tmp_path, "\n".join(f"line {n}" for n in range(60)))
+    assert not p.answered
     assert p.steps == () and len(p.cause.splitlines()) == 40
+
+
+def test_markers_are_an_answer(tmp_path):
+    assert _propose(tmp_path, "<cause>c</cause><steps>1. Edit a.txt</steps>").answered
 
 
 def test_text_is_cut_to_2000_characters(tmp_path):

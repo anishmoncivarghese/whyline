@@ -695,9 +695,15 @@ def _say(args, root: Path, cfg, version: str, res, stopped: bool) -> int:
     _err("Asking the agent…")
     try:
         proposal = release_resolve.propose(
-            root, res, args.say, ask_agent=release_plan.default_ask_agent(root), run=run)
+            root, res, args.say, ask_agent=release_plan.default_ask_agent(root, in_repo=True),
+            run=run)
     except Exception as error:  # noqa: BLE001 - no agent or it failed: say so, don't crash
         _err(f"The agent could not answer: {error}")
+        return EXIT_ERROR
+    if not proposal.answered:
+        print("The agent didn't give an answer.")
+        if proposal.cause:
+            print(f"Its notes:\n{proposal.cause}")
         return EXIT_ERROR
     print(f"Cause: {proposal.cause or '(not known)'}")
     for number, step in enumerate(proposal.steps, 1):

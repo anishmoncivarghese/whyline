@@ -824,6 +824,8 @@ class Proposal:
     cause: str
     steps: tuple[str, ...] = ()
     refused: tuple[str, ...] = ()
+    # False when the reply had no <cause> or <steps>: cause then holds the agent's notes.
+    answered: bool = True
 
 
 def _text_cut(text: str) -> str:
@@ -856,7 +858,7 @@ def parse_proposal(reply: str, typed: str = "") -> Proposal:
     cause = _CAUSE.search(reply or "")
     steps = _STEPS.search(reply or "")
     if cause is None and steps is None:
-        return Proposal(_cause_cut(reply or ""), (), _split([], typed)[1])
+        return Proposal(_cause_cut(reply or ""), (), _split([], typed)[1], answered=False)
     lines = []
     for raw in (steps.group(1) if steps else "").splitlines():
         line = _BULLET.sub("", raw).strip()
