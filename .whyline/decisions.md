@@ -53025,3 +53025,68 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 19e24a7a6fd7460ea472b8df1b1e8f8e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-06T12:59:47.905Z"} -->
+
+## 2026-12-06 — Release waits: CI 120 minutes, PyPI publish 180 minutes
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-followups
+
+**Because:** ci with Windows takes 65-75 minutes and release.yml's ci-passed waits up to 150, so 60 and 45 stopped healthy releases (v0.3.85, v0.3.86)
+
+**Rejected:**
+
+- no limit — a stuck run would hold the console forever
+- a setting — one more knob nobody would tune; Keep waiting covers the rare slow run
+
+**Files:** src/whyline/release/github.py, src/whyline/release/workflows.py
+
+<!-- whyline-event: a5b00a8a10b149978f2dd632682eb199 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T13:39:09.615Z"} -->
+
+## 2026-12-06 — CI and publish timeouts get kinds so Resolve offers Keep waiting and Open the run
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-followups
+
+**Because:** a timeout is not a failure; with no kind Resolve showed no options and the user only had Ask
+
+**Rejected:**
+
+- reuse Rerun failed jobs — nothing failed, so there is nothing to rerun
+
+**Files:** src/whyline/release/resolve.py, src/whyline/console/release_screens.py
+
+<!-- whyline-event: 7fbf9cffca974130b489cfc0b90659eb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T13:39:09.779Z"} -->
+
+## 2026-12-06 — The CI wait stops when HEAD is not on origin instead of reporting no CI configured
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-followups
+
+**Because:** v0.3.86 tagged a commit made after the push step: no CI runs existed for it, so the wait called it 'no CI configured' and tagged untested code
+
+**Rejected:**
+
+- push HEAD from the CI step — pushing belongs to the push step and its confirmation
+
+**Files:** src/whyline/release/github.py
+
+<!-- whyline-event: b0bd5caefb6741b6bdc837e33bfc38f8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T13:39:09.927Z"} -->
+
+## 2026-12-06 — Builder template test waits for the Select's mount-time Changed, not a fixed pause
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-followups
+
+**Because:** the Changed event could land after the test set the field and reset it, failing at random
+
+**Files:** tests/console/test_workflows_builder.py
+
+<!-- whyline-event: 3edc437dfbd24d74be84e893b0b5c2f8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T13:39:10.074Z"} -->
