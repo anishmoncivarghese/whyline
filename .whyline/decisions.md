@@ -52959,3 +52959,69 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f0bd5d92d6464020ab237051f9d754d0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-05T16:52:49.552Z"} -->
+
+## 2026-12-06 — release.yml ci-passed waits up to five minutes for a ci run to be listed
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-ask
+
+**Because:** the tag push starts ci and release together; v0.3.86 ci-passed checked before the ci run existed and failed in 3 seconds
+
+**Files:** .github/workflows/release.yml
+
+<!-- whyline-event: 1ad50545160e4ff2a11d684e0bce549c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T12:59:40.087Z"} -->
+
+## 2026-12-06 — Resolve and CI-failure Ask run the agent read-only in the repo, not an empty folder
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-ask
+
+**Because:** in an empty folder the agent spent its 5 minutes looking for the release code and answered with its search notes; the read-only mode is the one relay Chat already uses in the repo
+
+**Rejected:**
+
+- pass the code and logs in the prompt — the agent cannot know in advance which files a diagnosis needs
+- switch release notes too — notes need nothing from the repo, and the empty folder keeps them unable to touch it
+
+**Files:** src/whyline/release/plan.py, src/whyline/console/release_screens.py, src/whyline/console/tui.py, src/whyline/release/cli.py
+
+<!-- whyline-event: 303ca118b825493c86ad0202acdadb4d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T12:59:47.602Z"} -->
+
+## 2026-12-06 — A Resolve reply without cause/steps tags is shown as no answer plus the agent's notes
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-ask
+
+**Because:** showing the raw output as Cause made narration look like a diagnosis
+
+**Rejected:**
+
+- drop the output — the notes can still help the user ask a better question
+
+**Files:** src/whyline/release/resolve.py
+
+<!-- whyline-event: 127cd7fad77f476c80b241903ecd0ee3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T12:59:47.756Z"} -->
+
+## 2026-12-06 — Resolve Ask keeps Close and Esc usable while the agent works; a late answer is dropped
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-ask
+
+**Because:** the agent can take minutes and the user asked to see it working and not be locked in; it only reads, so closing early is safe
+
+**Rejected:**
+
+- cancel the agent on close — thread workers cannot be cancelled, and dropping the answer is enough
+- name the flag _closed — Textual's message pump uses _closed, and setting it froze the console on Esc
+
+**Files:** src/whyline/console/release_screens.py
+
+<!-- whyline-event: 19e24a7a6fd7460ea472b8df1b1e8f8e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-06T12:59:47.905Z"} -->
