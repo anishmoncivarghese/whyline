@@ -35,13 +35,21 @@ jobs:
         run: |
           set -eu
           RUNS="repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=50"
-          for _ in $(seq 1 150); do
+          for i in $(seq 1 150); do
             PASSED=$(gh api "$RUNS" --jq '[.workflow_runs[]|select(.conclusion=="success")]|length')
             if [ "$PASSED" -gt 0 ]; then
               echo "ci passed on $SHA"
               exit 0
             fi
             LIVE=$(gh api "$RUNS" --jq '[.workflow_runs[]|select(.status!="completed")]|length')
+            TOTAL=$(gh api "$RUNS" --jq '.workflow_runs|length')
+            # The tag push starts ci and this workflow together, so ci may not be
+            # listed yet: give it a few minutes to appear before giving up.
+            if [ "$TOTAL" -eq 0 ] && [ "$i" -le 5 ]; then
+              echo "no ci run on $SHA yet; waiting for it to start"
+              sleep 60
+              continue
+            fi
             if [ "$LIVE" -eq 0 ]; then
               echo "::error::no passing ci run for $SHA; rerun ci, then rerun this workflow"
               exit 1
