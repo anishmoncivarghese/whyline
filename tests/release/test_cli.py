@@ -518,3 +518,25 @@ def test_release_stage_runs_every_step(root, monkeypatch, head, bring):
     assert release_cli.main(["run", "--mode", "auto", "--yes"]) == 0
     assert ids[0] == ids[1] and ids[0]
     assert ("bring-in-main" in ids[0]) is bring
+
+
+def test_a_cli_plan_has_the_same_target_steps_as_the_console(tmp_path):
+    """`whyline release resume` refused a console-started release on 2026-12-07: the
+    console imports the target modules, the CLI did not, so its plan had no pypi or
+    verify step. Run in a fresh interpreter so no earlier import registers them."""
+    import subprocess
+    import sys
+
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1.2.3"\n')
+    script = (
+        "from pathlib import Path\n"
+        "from whyline.release import cli, plan\n"
+        "from whyline.release.config import ReleaseConfig, Targets\n"
+        "cfg = ReleaseConfig(targets=Targets(pypi=True))\n"
+        f"built = plan.build(Path({str(tmp_path)!r}), cfg, '1.2.4')\n"
+        "print(' '.join(s.id for s in built.steps))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    ids = out.stdout.split()
+    assert "pypi" in ids and "verify" in ids, ids

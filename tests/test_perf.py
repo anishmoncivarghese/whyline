@@ -27,7 +27,10 @@ from whyline import events, paths
 # time would import few modules and slip past a count check.
 IMPORT_MODULE_BUDGET = 60
 IMPORT_TIME_CAP_SECONDS = 0.20
-COMMAND_CEILING_SECONDS = 0.5
+# windows-latest starts processes several times slower, and `explain` spawns `git
+# blame` on top of the interpreter: it missed 0.5 s by 2 ms on 2026-12-06 with nothing
+# wrong. Windows gets a full second; elsewhere the ceiling stays at 0.5 s.
+COMMAND_CEILING_SECONDS = 1.0 if sys.platform == "win32" else 0.5
 
 
 def _median_run(args: list[str], runs: int = 5) -> float:

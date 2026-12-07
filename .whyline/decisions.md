@@ -53090,3 +53090,54 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 3edc437dfbd24d74be84e893b0b5c2f8 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-06T13:39:10.074Z"} -->
+
+## 2026-12-07 — Released 0.3.87 by resuming the console's stopped release from a script that imports the release targets first
+
+**Actor:** claude
+**Role:** releaser
+**Task:** release-resolve-followups
+
+**Because:** whyline release resume builds a plan without pypi/verify (targets register only on console import) and refuses a saved run that has them
+
+**Rejected:**
+
+- Pressing Resume in the 0.3.85 console — its 60-minute CI wait times out before the ~80-minute Windows job ends
+
+**Files:** src/whyline/release/cli.py
+
+<!-- whyline-event: 2dcaa4123c9b42a9b4e0b12fd3f67a45 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-07T03:14:06.730Z"} -->
+
+## 2026-12-07 — Import the release target modules in release/plan.py so the CLI plan has pypi/verify like the console
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-followups
+
+**Because:** targets register on import and only the console imported them, so whyline release resume refused a console-started release
+
+**Rejected:**
+
+- Lazy-load builtins inside targets.enabled() — test_targets swaps REGISTRY for a fake, and a first import would register into it
+
+**Files:** src/whyline/release/plan.py
+
+<!-- whyline-event: f6676aab022f477abb7569c8d9f521b1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-07T05:55:54.496Z"} -->
+
+## 2026-12-07 — Windows gets a 1.0 s command ceiling in test_perf; others keep 0.5 s
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-resolve-followups
+
+**Because:** explain spawns git blame and windows-latest missed 0.5 s by 2 ms with nothing wrong, failing the 0.3.87 release CI
+
+**Rejected:**
+
+- Raise the ceiling everywhere — loses the tighter check on macOS/Linux
+
+**Files:** tests/test_perf.py
+
+<!-- whyline-event: dda4a30984254083aba538dd2ad2daa2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-07T05:55:54.649Z"} -->

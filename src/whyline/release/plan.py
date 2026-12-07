@@ -16,6 +16,10 @@ from whyline.release import version as release_version
 from whyline.release.config import ReleaseConfig
 from whyline.release.engine import Plan, Step
 from whyline.release.github import StepError
+# Each target registers itself on import. Importing them here, where the plan is
+# built, gives the CLI the same pypi/verify steps as the console; before this only the
+# console imported them, so `whyline release resume` refused a console release.
+from whyline.release.targets import custom, docker, homebrew, npm, pypi  # noqa: F401, E402
 
 Say = Callable[[str], None]
 # () -> (bot token, chat id), or None when the assistant's Telegram is not set up
