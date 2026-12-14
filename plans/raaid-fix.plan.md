@@ -37,7 +37,7 @@ Inputs that must not break (each has a test in the task named):
 
 ## Part 1: Settings and sources
 
-- [ ] RFX-1: SDLC Auto with build off returns the plan
+- [x] RFX-1: SDLC Auto with build off returns the plan
   Edit `src/whyline/sdlc/runner.py` and its tests only.
   A set created with `docset.create(..., build=False)` already stops before the build stages (`runner.run`: `if not found.build: return outcome("done")`). This task makes that usable from code:
   1. `RunOutcome` gains `plan_path: str = ""`. When `run` returns `done` for a set with build off, `plan_path` is the approved plan's path under `plans/`.
