@@ -1,7 +1,14 @@
 <!-- whyline-plan v1 | source: hand | drafted-by: claude | created: 2026-11-02T12:00:00+05:30 -->
 # Self-improvement: scheduled self-checks that find, plan, fix and report, across chosen repos — 1: settings, checks, GitHub and the workspace
 
-Runs after `plans/job-search-5d-after-apply.plan.md`, and before `plans/self-improvement-2-fix.plan.md`. Split on 2026-11-15 from `self-improvement.plan.md` (37 tasks) into three plans, so each relay is short and ends with a release. This file builds: Parts 1 and 2 (IMP-1..10). Design: `docs/superpowers/specs/2026-11-02-self-improvement-design.md`. Read it before any task. Where this plan and the design differ, this plan wins. Where a name in the repository has moved, follow the repository and keep the design's behaviour.
+Runs after `plans/job-search-5d-after-apply.plan.md`, and before `plans/self-improvement-2-fix.plan.md`. Needs `plans/raaid-fix.plan.md` (the RAAID log and its fix run). Split on 2026-11-15 from `self-improvement.plan.md` (37 tasks) into three plans, so each relay is short and ends with a release. This file builds: Parts 1 and 2 (IMP-1..10). Design: `docs/superpowers/specs/2026-11-02-self-improvement-design.md`. Read it before any task. Where this plan and the design differ, this plan wins. Where a name in the repository has moved, follow the repository and keep the design's behaviour.
+
+**Changed 2026-12-15 by `docs/superpowers/specs/2026-12-15-raaid-fix-design.md` (this wins over the task text below and over the 2026-11-02 design).** There is now one fix engine, `plans/raaid-fix.plan.md`, which runs much earlier (group 3). Self-improvement finds and reports; it no longer plans, fixes or asks to push. The user decided that every finding waits for their tick, like any other RAAID item:
+- **Levels** are **Report only** (digest and report) and **Report and log** (default; also adds findings to the repository's RAAID log). **Plan** and **Fix and ask** are gone, with their `allows` lines.
+- **Findings go to the RAAID log.** A finding chosen for action (IMP-12) is added with `whyline.raaid.store.add(repo.path, "issue", <title>, detail=<evidence and suggested fix>, severity=<blocker|major|nit from the finding>, source={"type": "self-check", "ref": <finding id>}, key="self-check:<finding fingerprint>", by="whyline self-check")`; a vulnerability likewise, with severity blocker for high or critical, else major, and key `self-check:vuln:<id>:<package>`. A dismissed or disputed finding (IMP-42) is not added. This append to the user's `.whyline/raaid.jsonl` is the one write self-improvement makes to the user's checkout.
+- **Fixing** happens only when the user ticks those items and the repository's RAAID fix run (Fixing on) picks them up. The digest says `N findings added to the RAAID log → tick Fix it on the ones to fix`.
+- **Moved to raaid-fix and removed here:** IMP-1 (RFX-1), IMP-13 and IMP-14 (RFX-5, RFX-6), IMP-16 and IMP-17 (RFX-7; `report.redact` stays and is built in IMP-24 here), IMP-20 to IMP-23 (RFX-9, RFX-10, RFX-13), IMP-27 (the Fix ready card, RFX-9), and the change review in IMP-33 (RFX-15). IMP-15 (build record for the fix set) is dropped.
+- **What stays changes like this:** IMP-3's capability hash drops `never_touch`. IMP-10 keeps the clone and skip reasons but drops held fixes and `fix_blocked`. IMP-18 runs: checks, vulnerabilities, review, second opinion, choose, add to the log, report. IMP-19 and the digest lose the 🔧 ⏳ ✋ lines and gain `📝 N added to the RAAID log`. IMP-24 drops `pr_body` and the fix state, and lists the RAAID ids it added. IMP-25 drops guard-refusal alerts. IMP-33 keeps only its **Vulnerabilities…** table (item 5). IMP-43 drops the fix step's model. IMP-36's end-to-end test ends with the items in the log, not a waiting change.
 
 This file is the plan Relay runs. Each task is one `- [ ] ID: title` item. Detail lines stay indented. Do not add another checkbox line anywhere in this file. Do not implement from this plan until Relay starts the task.
 
@@ -50,19 +57,6 @@ Rules every task keeps:
 **Reuse what exists now (decided 2026-11-15; this wins over the task text below).** This plan was written on 2026-11-02, before these existed:
 - **IMP-6, CI status:** when the latest run failed, get the reason from `whyline.release.ci_failure.diagnose` (cause and plain sentence) and put that in the tail, instead of only the URL. Keep `ci_status`'s own signature.
 - **IMP-8 and IMP-9, dependencies and vulnerabilities:** `whyline.security.deps` already reads lock files and queries OSV with a cache (`check`, `severity_of`). Build `improve/deps.py` and `improve/vulns.py` as thin layers over it, adding only what it lacks (the `fixed` versions, `direct`, Dependabot alerts, and "what's new since the last run"). Do not write a second OSV client or a second severity mapping.
-
-## Part 1: Ready
-
-- [ ] IMP-1: SDLC Auto with build off
-  Edit `src/whyline/sdlc/runner.py` and its tests only.
-  1. `run(...)` gets a keyword `build: bool = True`.
-     - With `build=False`, Auto stops after the plan stage. The plan is approved and written under `plans/`, and `run` returns the plan path.
-     - It does no Auto preflight, never calls `relay_ops.select_plan`, never calls `launcher`, and never writes `.whyline/relay/config.toml`.
-  2. Add `run_build_record(root, slug, *, progress) -> StageResult`, which runs only the build-record stage for a set whose plan was built outside the console.
-  Tests:
-  - `build=False` writes the plan and test plan, and leaves `config.toml` byte-identical
-  - the launcher stub is never called
-  - `run_build_record` adds a build-record version
 
 ## Part 2: Settings, checks, GitHub and the workspace
 

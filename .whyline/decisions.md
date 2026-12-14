@@ -53141,3 +53141,22 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: dda4a30984254083aba538dd2ad2daa2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-07T05:55:54.649Z"} -->
+
+## 2026-12-14 — RAAID log becomes the one fix engine: ticked items become a weekly fix plan (plans/raaid-fix.plan.md), self-improvement only reports into the log
+
+**Actor:** claude
+**Role:** planner
+**Task:** raaid-fix
+
+**Because:** user wants any problem (GitHub, AI, human) taken care of without driving it; one engine avoids two drifting fix paths and arrives in group 3 instead of 9
+
+**Rejected:**
+
+- Passive log with the engine later inside self-improvement — two engines, autonomy only from group 9
+- Agent-raised or self-check items skip the tick — an agent's wrong finding becomes an unasked-for fix; user chose tick everything
+- Fully automatic GitHub issues — a stranger's text would steer an agent with shell access
+
+**Files:** plans/raaid-fix.plan.md, plans/raaid-log.plan.md, docs/superpowers/specs/2026-12-15-raaid-fix-design.md
+
+<!-- whyline-event: c2df41b287e84a76b2de11cd940c0aed -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T20:22:22.001Z"} -->

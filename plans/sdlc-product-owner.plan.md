@@ -5,7 +5,7 @@ Spec: `docs/superpowers/specs/2026-11-14-sdlc-upgrade-design.md`, Part 2. Read i
 - **Send back reopens tasks by unticking them in the plan** and recording why. It does not start the relay; the user presses Run.
 - **Evidence in the Accept table** is the test plan's scenarios and their state in this plan. Whyline-read test results and demo captures arrive with `plans/sdlc-evidence.plan.md`.
 
-Runs after `plans/sdlc-git-flow.plan.md`, and before `plans/sdlc-evidence.plan.md`.
+Runs after `plans/raaid-fix.plan.md`, and before `plans/sdlc-evidence.plan.md`.
 
 This file is the plan Relay runs. Each task is one `- [ ] ID: title` item. Detail lines stay indented. Do not add another checkbox line anywhere in this file. Do not implement from this plan until Relay starts the task.
 

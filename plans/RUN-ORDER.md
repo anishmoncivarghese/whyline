@@ -17,9 +17,10 @@ Finished plans are in `plans/done/`.
 | 1d | Release Resolve | `release-resolve.plan.md` | RSO-1..10 | quick-fixes released (RDF-1, the trial merge) |
 | 1e | Research | `research.plan.md` | RSR-1..12 | watch-agents (WCH-3, the page fetch), agent-tools (knowledge packs). Replaces `assistant-research.plan.md` (RES-1..5) |
 | 2 | Telegram daily use | `telegram-daily-use.plan.md` | WAIT-1..7, QUE-1..11, FB-1..7, RT-1..8 (33) | research (RT-8, the research route) |
-| 3 | Process | `raaid-log.plan.md` | RAAID-1..14 | |
+| 3 | Process | `raaid-log.plan.md` | RAAID-1..14 | Upgraded 2026-12-15 with the fix fields and **Fix it** (`docs/superpowers/specs/2026-12-15-raaid-fix-design.md`) |
 | 3 | | `sdlc-git-flow.plan.md` | GIT-1..16 | telegram-daily-use (WAIT, for the ready-to-merge card and GIT-10's go-ahead verbs). Revised 2026-11-22: plan worktrees, one pull request per plan, Who merges, Projects, Park and Reopen |
-| 3 | | `sdlc-product-owner.plan.md` | PO-1..6 | |
+| 3 | | `raaid-fix.plan.md` | RFX-1..16 | raaid-log, sdlc-git-flow (worktrees, pull requests). Added 2026-12-15: ticked RAAID items become a weekly fix plan, a relay fix and a pull request after your OK; GitHub issues as a source. The one fix engine: self-improvement's fix steps moved here |
+| 3 | | `sdlc-product-owner.plan.md` | PO-1..6 | raaid-fix (order only) |
 | 3 | | `sdlc-evidence.plan.md` | EVD-1..5 | sdlc-product-owner |
 | 3 | | `sdlc-done.plan.md` | DONE-1..6 | sdlc-evidence |
 | 3b | Release hardening | `security-earlier.plan.md` | SEA-1..6 | |
@@ -36,9 +37,9 @@ Finished plans are in `plans/done/`.
 | 8 | | `job-search-5b-saved-searches.plan.md` | SRCH-1..6, CHK-1..3 | 5a |
 | 8 | | `job-search-5c-results-apply.plan.md` | JRUN-1..5, PACK-1..2, ASF-1, JSD-1 | 5b |
 | 8 | | `job-search-5d-after-apply.plan.md` | JAA-1..10 | 5c, research (JAA-8) |
-| 9 | Self-improvement | `self-improvement-1-checks.plan.md` | IMP-1..10, IMP-38..39 | |
-| 9 | | `self-improvement-2-fix.plan.md` | IMP-11..23, IMP-40..43 | part 1, sdlc-git-flow, whyline-relay 0.2.43 (model overrides) |
-| 9 | | `self-improvement-3-report-console.plan.md` | IMP-24..37, IMP-44..46 | part 2, telegram-daily-use (WAIT), watch-agents (CKN-3, quiet hours), sdlc-done, sdlc-product-owner and raaid-log (suggestions) |
+| 9 | Self-improvement | `self-improvement-1-checks.plan.md` | IMP-2..10, IMP-38..39 | raaid-fix (findings go to the RAAID log). IMP-1 moved to raaid-fix (RFX-1) |
+| 9 | | `self-improvement-2-fix.plan.md` | IMP-11, IMP-12, IMP-18, IMP-19, IMP-40..43 | part 1, whyline-relay 0.2.43 (model overrides). IMP-13..17 and IMP-20..23 moved to raaid-fix |
+| 9 | | `self-improvement-3-report-console.plan.md` | IMP-24..26, IMP-28..37, IMP-44..46 (IMP-27 moved to raaid-fix) | part 2, telegram-daily-use (WAIT), watch-agents (CKN-3, quiet hours), sdlc-done, sdlc-product-owner and raaid-log (suggestions) |
 | 10 | Trading desk | `trading-desk.plan.md` | TRD-1..15 | |
 | Any time | Done | `done/windows-release-gate.plan.md` | WIN-1 | done 2026-11-23: three green CI runs on 30c6fa8 with Windows gating; release.yml tests Windows; released as whyline 0.3.82 |
 

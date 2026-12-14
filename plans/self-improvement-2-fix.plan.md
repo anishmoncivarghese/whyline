@@ -3,6 +3,13 @@
 
 Runs after `plans/self-improvement-1-checks.plan.md`, and before `plans/self-improvement-3-report-console.plan.md`. Split on 2026-11-15 from `self-improvement.plan.md` (37 tasks) into three plans, so each relay is short and ends with a release. This file builds: Part 3 (IMP-11..23). Design: `docs/superpowers/specs/2026-11-02-self-improvement-design.md`. Read it before any task. Where this plan and the design differ, this plan wins. Where a name in the repository has moved, follow the repository and keep the design's behaviour.
 
+**Changed 2026-12-15 by `docs/superpowers/specs/2026-12-15-raaid-fix-design.md` (this wins over the task text below and over the 2026-11-02 design).** There is now one fix engine, `plans/raaid-fix.plan.md`, which runs much earlier (group 3). Self-improvement finds and reports; it no longer plans, fixes or asks to push. The user decided that every finding waits for their tick, like any other RAAID item:
+- **Levels** are **Report only** (digest and report) and **Report and log** (default; also adds findings to the repository's RAAID log). **Plan** and **Fix and ask** are gone, with their `allows` lines.
+- **Findings go to the RAAID log.** A finding chosen for action (IMP-12) is added with `whyline.raaid.store.add(repo.path, "issue", <title>, detail=<evidence and suggested fix>, severity=<blocker|major|nit from the finding>, source={"type": "self-check", "ref": <finding id>}, key="self-check:<finding fingerprint>", by="whyline self-check")`; a vulnerability likewise, with severity blocker for high or critical, else major, and key `self-check:vuln:<id>:<package>`. A dismissed or disputed finding (IMP-42) is not added. This append to the user's `.whyline/raaid.jsonl` is the one write self-improvement makes to the user's checkout.
+- **Fixing** happens only when the user ticks those items and the repository's RAAID fix run (Fixing on) picks them up. The digest says `N findings added to the RAAID log → tick Fix it on the ones to fix`.
+- **Moved to raaid-fix and removed here:** IMP-1 (RFX-1), IMP-13 and IMP-14 (RFX-5, RFX-6), IMP-16 and IMP-17 (RFX-7; `report.redact` stays and is built in IMP-24 here), IMP-20 to IMP-23 (RFX-9, RFX-10, RFX-13), IMP-27 (the Fix ready card, RFX-9), and the change review in IMP-33 (RFX-15). IMP-15 (build record for the fix set) is dropped.
+- **What stays changes like this:** IMP-3's capability hash drops `never_touch`. IMP-10 keeps the clone and skip reasons but drops held fixes and `fix_blocked`. IMP-18 runs: checks, vulnerabilities, review, second opinion, choose, add to the log, report. IMP-19 and the digest lose the 🔧 ⏳ ✋ lines and gain `📝 N added to the RAAID log`. IMP-24 drops `pr_body` and the fix state, and lists the RAAID ids it added. IMP-25 drops guard-refusal alerts. IMP-33 keeps only its **Vulnerabilities…** table (item 5). IMP-43 drops the fix step's model. IMP-36's end-to-end test ends with the items in the log, not a waiting change.
+
 This file is the plan Relay runs. Each task is one `- [ ] ID: title` item. Detail lines stay indented. Do not add another checkbox line anywhere in this file. Do not implement from this plan until Relay starts the task.
 
 There is no publish task (removed 2026-11-11). When the relay finishes, press **Release**: it sets the version, writes the notes, runs the checks and the security scan, pushes, waits for CI, tags and publishes. This repository's relay has no `release` profile, so a publish task would only bump the version.
@@ -115,25 +122,6 @@ Rules every task keeps:
   3. The report gets one line, `<n> dismissed findings not shown`, and lists them only with `--show-dismissed` (CLI) or **Show dismissed** (console).
   Tests: a dismissed finding not taken and not counted, an expired dismissal taken again, a disputed finding reported with both views, and the report line.
 
-- [ ] IMP-13: Write the fix plan
-  Create `src/whyline/improve/fix.py` and its tests.
-  `write_plan(clone, repo, take, *, today, sdlc) -> PlanResult(branch, plan_path, docset_slug, error)`:
-  1. It runs `git checkout -b improve/<yyyy-mm-dd>` in the clone, adding `-2`, `-3` when that exists.
-  2. The description is one paragraph per finding: title, evidence and suggested fix. It ends with "Keep every change small. Don't change tests except to add new ones. Don't touch: <never_touch>."
-  3. It starts an SDLC set with size small, mode auto and slug `improve-<date>`, then runs it with `build=False` (IMP-1). The set and the plan are committed on the branch by the SDLC code.
-  4. Questions or an error from SDLC fill `error`, and the repo stops there with that text.
-  Tests: branch naming, the description text, `build=False` passed, and an SDLC error surfaced.
-
-- [ ] IMP-14: Run the fix with the relay
-  Edit `src/whyline/improve/fix.py` and its tests only.
-  `run_fix(clone, repo, plan_path, branch, *, popen, clock, agent_budget) -> FixResult(state, reason, agent_starts)`:
-  1. It starts `whyline-relay start --repo <clone> --plan <plan_path> --branch <branch> --max-rounds <repo cap or config>` with `start_new_session=True`. The output goes to the run folder's `relay.log`.
-  2. Exit 0 → `done`. Exit 2 → `paused`, with the reason from `whyline-relay status --repo <clone>` (first line). Anything else → `failed`, with the last 20 lines of the log.
-  3. **Time limit:** at `max_minutes`, it runs `whyline-relay stop --repo <clone>`, waits up to 2 minutes, then kills the process group. The result is `stopped`, with reason "time limit".
-  4. **Agent budget:** it counts agent starts from lines in the relay log that start an agent. When `agent_budget` is used up, it stops the relay the same way, with reason "agent limit".
-  5. **Held fix:** `paused` and `stopped` call `workspace.hold`.
-  Tests: each exit code, the time limit with a fake clock (stop then kill), the agent limit, and hold called.
-
 - [ ] IMP-43: The right model for each step
   Edit `src/whyline/improve/review.py`, `src/whyline/improve/fix.py` and their tests only.
   1. **Review (IMP-11):** the `AgentDef` gets `model = modellevels.model(agent, settings.models["review"])`. The run record stores the agent and the model used.
@@ -146,41 +134,6 @@ Rules every task keeps:
   4. The relay roles in the clone put a different agent on reviewer than on implementer when two are enabled. With one enabled agent the run goes on and the report says `<agent> reviewed its own fix (only one agent is enabled)`.
   5. An empty model name means the CLI's own default, and nothing is passed.
   Tests: each step's model from the levels, the override file's content, the same-agent rule and its report line, the single-agent line, and an empty model passing no flag.
-
-- [ ] IMP-15: Build record
-  Edit `src/whyline/improve/fix.py` and its tests only.
-  After `done`, `record(clone, docset_slug, *, sdlc)` calls `sdlc.run_build_record` (IMP-1) and commits through the SDLC code. A failure is reported as a warning and doesn't stop the PR.
-  Tests: called after done, never after paused, and a failure becomes a warning.
-
-- [ ] IMP-16: The guard
-  Create `src/whyline/improve/guard.py` and its tests.
-  `check(clone, base, repo) -> list[str]` returns refusal lines from `git diff --name-status` and `git diff -U0`, each run as `<base>...HEAD`:
-  - a deleted or renamed-away file under `tests/`, `test/` or named `test_*.py` / `*_test.py` / `*.test.*` / `*.spec.*`
-  - an added line matching `pytest.mark.skip`, `pytest.skip(`, `xfail`, `@unittest.skip`, `.only(`, `it.skip`, `describe.skip`, or `--cov-fail-under` / `fail_under` lowered
-  - a changed path matching `never_touch` (fnmatch). Paths under `docs/sdlc/improve-*`, `plans/improve-*` and `.whyline/decisions.md` are always allowed.
-  - a changed lock file or dependency manifest (`uv.lock`, `poetry.lock`, `requirements*.txt`, `pyproject.toml` dependency lines, `package.json` dependency lines, `package-lock.json`, `pnpm-lock.yaml`), unless a taken finding has kind `security` or names a dependency. Even then, only the packages those findings name may change version. This is checked by comparing `vulns.dependencies` before and after: any other package whose version changed is refused.
-  - more than `max_changed_lines` added plus removed, not counting the always-allowed paths
-  Tests: each rule on a real temporary repo, with one clean diff that passes.
-  Review focus (the complete list): the five rules above, each with a test on a real temporary repo. The guard is a tripwire for honest mistakes by the fixing agent, behind the relay's own sandbox, not a proof against a hostile agent. Skips written some other way (a `conftest.py` hook, a renamed marker, a deselect in config) are out of scope.
-  A gap outside this list is not a reason to reject. The reviewer records it with `whyline handoff IMP-16 --issue "follow-up: <gap>"` and approves; the follow-ups become a later task.
-
-- [ ] IMP-17: Secrets in the diff and in reports
-  Edit `src/whyline/improve/guard.py` and create `src/whyline/improve/report.py` with `redact` only, plus tests.
-  1. **Guard:** the guard also refuses added lines matching a small built-in set:
-     - AWS key ids
-     - `ghp_` / `github_pat_` / `gho_` tokens
-     - `xox[bp]-` Slack tokens
-     - Telegram bot tokens `\d{8,10}:[A-Za-z0-9_-]{35}`
-     - `-----BEGIN .*PRIVATE KEY-----`
-     - `sk-` keys of 20 or more characters
-
-     A refusal names the file and line, and shows the secret only as `first4…last2 (N chars)`.
-  2. **`redact(text) -> str`:**
-     - replaces the same patterns, the stored Telegram token (`telegram.token_get`), and stored credential values (`whyline.credentials.redaction_values` when that module exists) with `[redacted]`
-     - never raises
-  Tests: each pattern, the masked display, a token read through a fake, and redaction idempotent.
-  Review focus (the complete list): the six patterns, the masked display, the stored Telegram token and stored credentials. Secrets split across lines, encoded (base64, hex) or of other kinds are out of scope here; the release-button plan's full scanner (SEC-3) covers more.
-  A gap outside this list is not a reason to reject. The reviewer records it with `whyline handoff IMP-17 --issue "follow-up: <gap>"` and approves; the follow-ups become a later task.
 
 - [ ] IMP-18: One repo, start to end
   Create `src/whyline/improve/runner.py` and its tests.
@@ -216,58 +169,4 @@ Rules every task keeps:
   4. **Dry run:** it does checks, vulnerability lookup and review only, and never plans, fixes, offers changes or sends.
   5. It writes `run.json` with the per-repo steps, and returns the results.
   Tests: lock held, stale lock, run time limit, pause mid-run, the shared budget, dry run with no `push` or `send` calls, and `only`.
-
-- [ ] IMP-20: Waiting changes and the change summary
-  Create `src/whyline/improve/changes.py` and its tests.
-  1. `offer(repo, clone, branch, result) -> Waiting`:
-     - It writes `home()/waiting/<name>.json` with branch, head sha, base sha, date, findings and vulnerabilities resolved, checks before and after, and the guard result.
-     - It writes `<run_dir>/<name>.patch` (`git format-patch --stdout <base>..<head>`, redacted) and `<run_dir>/<name>-changes.md`.
-  2. `summary(clone, base, head, findings) -> str` is a plain list:
-     - one entry per finding: what changed, why, and the finding or vulnerability id
-     - files and lines changed (`git diff --stat`)
-
-     It is built from the commit messages and the finding text, with no agent call.
-  3. `waiting(repo) -> Waiting | None` and `all_waiting()`.
-  Tests: offer writes the record and the patch, the summary text for two findings, the patch redacted, and `waiting` round-trip.
-
-- [ ] IMP-21: Approve: pull, recheck, push and open the PR
-  Edit `src/whyline/improve/changes.py` and its tests only.
-  `approve(name, sha, *, by, deps) -> ApproveResult(state, pr, reason)`:
-  1. It refuses unless `sha` equals the waiting change's head sha: "This change was updated after you saw it. Review it again." `by` ("console", "cli", "telegram", "email") is recorded.
-  2. It runs `git fetch origin`. If `origin/<default>` moved past the change's base:
-     - rebase the branch onto it
-     - rerun the checks and the guard
-     - on a conflict, a failure or a refusal: abort the rebase, keep the change waiting with the reason, and return `not pushed`
-     - after a clean rebase the sha changes, so it returns `needs approval again`, with the new sha and a new summary, and doesn't push
-  3. Otherwise it calls `github.push`, then `github.create_pr` with `report.pr_body`. It moves the record to `home()/prs/<name>.json` with the PR number, and returns `pr opened`.
-  4. `can_push` is checked first. Without push rights, nothing happens and the reason is returned.
-  Tests, on real temp repos with a bare origin (`gh` faked):
-  - a wrong sha refused
-  - origin unchanged → pushed and PR created
-  - origin moved, clean → rebased, `needs approval again`, not pushed
-  - origin moved with a conflict → not pushed and still waiting
-  - no push rights
-  - the approval logged with `by`
-
-- [ ] IMP-22: Ask for changes, discard, merge and close
-  Edit `src/whyline/improve/changes.py` and its tests only.
-  1. `revise(name, feedback, *, deps)` runs detached:
-     - It appends one task to the change's `plans/improve-<date>.plan.md`: `Apply the reviewer's feedback: <feedback>`, with the feedback marked as the user's words.
-     - It then runs `fix.run_fix` on the same branch, then the guard and the recheck, then `offer` again, which gives a new sha and a new summary.
-     - It notifies with the new summary and a new approval card.
-  2. `discard(name)` removes the waiting record, deletes the local branch in the clone, and resets it. Nothing remote is touched.
-  3. `merge(name, number, *, by)`:
-     - It refuses unless `pr_state` is open with CI green: "CI is not green yet (<state>)."
-     - It then calls `github.merge` and records it.
-  4. `close(name, number, *, by)` calls `github.close` and records it.
-  5. `refresh_prs()` updates each open PR's state for the digest. A PR merged or closed on GitHub clears its record.
-  Tests: revise appends the task and offers a new sha, discard leaves the remote untouched, merge refused when red and allowed when green, close, refresh clearing a merged PR.
-
-- [ ] IMP-23: Nothing reaches GitHub without an approval
-  Create `tests/improve/test_human_in_loop.py` only.
-  1. An AST scan of `src/whyline/improve/` checks that `github.push`, `github.create_pr`, `github.merge` and `github.close` are called only inside `changes.approve`, `changes.merge` and `changes.close`.
-  2. A full fake run at level `fix` with one finding ends with the change waiting and zero calls to the fake push, PR and merge.
-  3. Approve with the shown sha pushes once. Approve with an older sha pushes nothing.
-  Review focus (the complete list): the AST scan finds direct calls written as `github.<name>(…)` and `from …github import <name>` followed by a call to that name. Calls hidden by `getattr`, aliasing a module through a variable, or `exec` are out of scope; the fake-run checks in 2 and 3 are the behavioural guarantee.
-  A gap outside this list is not a reason to reject. The reviewer records it with `whyline handoff IMP-23 --issue "follow-up: <gap>"` and approves; the follow-ups become a later task.
 

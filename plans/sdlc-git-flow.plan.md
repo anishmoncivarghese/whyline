@@ -5,7 +5,7 @@ Spec: `docs/superpowers/specs/2026-11-14-sdlc-upgrade-design.md`, Part 1 and Par
 - **Publish plan (plan-only pull requests) is not built here.** Plan-only commits go straight to `main` while it is unprotected. It is a follow-up.
 - **The acceptance table, evidence and checklist in the pull request body** arrive with the later sdlc plans. This plan's body holds the plan, its tasks, and the document set links.
 
-Runs after `plans/raaid-log.plan.md`, and before `plans/sdlc-product-owner.plan.md`. Needs `plans/telegram-daily-use.plan.md` (WAIT, for the "ready to merge" card and the go-ahead verbs).
+Runs after `plans/raaid-log.plan.md`, and before `plans/raaid-fix.plan.md`. Needs `plans/telegram-daily-use.plan.md` (WAIT, for the "ready to merge" card and the go-ahead verbs).
 
 This file is the plan Relay runs. Each task is one `- [ ] ID: title` item. Detail lines stay indented. Do not add another checkbox line anywhere in this file. Do not implement from this plan until Relay starts the task.
 

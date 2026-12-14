@@ -3,6 +3,13 @@
 
 Runs after `plans/self-improvement-2-fix.plan.md`, and before `plans/trading-desk.plan.md`. Split on 2026-11-15 from `self-improvement.plan.md` (37 tasks) into three plans, so each relay is short and ends with a release. This file builds: Parts 4 to 6 (IMP-24..37). Design: `docs/superpowers/specs/2026-11-02-self-improvement-design.md`. Read it before any task. Where this plan and the design differ, this plan wins. Where a name in the repository has moved, follow the repository and keep the design's behaviour.
 
+**Changed 2026-12-15 by `docs/superpowers/specs/2026-12-15-raaid-fix-design.md` (this wins over the task text below and over the 2026-11-02 design).** There is now one fix engine, `plans/raaid-fix.plan.md`, which runs much earlier (group 3). Self-improvement finds and reports; it no longer plans, fixes or asks to push. The user decided that every finding waits for their tick, like any other RAAID item:
+- **Levels** are **Report only** (digest and report) and **Report and log** (default; also adds findings to the repository's RAAID log). **Plan** and **Fix and ask** are gone, with their `allows` lines.
+- **Findings go to the RAAID log.** A finding chosen for action (IMP-12) is added with `whyline.raaid.store.add(repo.path, "issue", <title>, detail=<evidence and suggested fix>, severity=<blocker|major|nit from the finding>, source={"type": "self-check", "ref": <finding id>}, key="self-check:<finding fingerprint>", by="whyline self-check")`; a vulnerability likewise, with severity blocker for high or critical, else major, and key `self-check:vuln:<id>:<package>`. A dismissed or disputed finding (IMP-42) is not added. This append to the user's `.whyline/raaid.jsonl` is the one write self-improvement makes to the user's checkout.
+- **Fixing** happens only when the user ticks those items and the repository's RAAID fix run (Fixing on) picks them up. The digest says `N findings added to the RAAID log → tick Fix it on the ones to fix`.
+- **Moved to raaid-fix and removed here:** IMP-1 (RFX-1), IMP-13 and IMP-14 (RFX-5, RFX-6), IMP-16 and IMP-17 (RFX-7; `report.redact` stays and is built in IMP-24 here), IMP-20 to IMP-23 (RFX-9, RFX-10, RFX-13), IMP-27 (the Fix ready card, RFX-9), and the change review in IMP-33 (RFX-15). IMP-15 (build record for the fix set) is dropped.
+- **What stays changes like this:** IMP-3's capability hash drops `never_touch`. IMP-10 keeps the clone and skip reasons but drops held fixes and `fix_blocked`. IMP-18 runs: checks, vulnerabilities, review, second opinion, choose, add to the log, report. IMP-19 and the digest lose the 🔧 ⏳ ✋ lines and gain `📝 N added to the RAAID log`. IMP-24 drops `pr_body` and the fix state, and lists the RAAID ids it added. IMP-25 drops guard-refusal alerts. IMP-33 keeps only its **Vulnerabilities…** table (item 5). IMP-43 drops the fix step's model. IMP-36's end-to-end test ends with the items in the log, not a waiting change.
+
 This file is the plan Relay runs. Each task is one `- [ ] ID: title` item. Detail lines stay indented. Do not add another checkbox line anywhere in this file. Do not implement from this plan until Relay starts the task.
 
 There is no publish task (removed 2026-11-11). When the relay finishes, press **Release**: it sets the version, writes the notes, runs the checks and the security scan, pushes, waits for CI, tags and publishes. This repository's relay has no `release` profile, so a publish task would only bump the version.
@@ -122,30 +129,6 @@ Rules every task keeps:
   3. **Stay awake.** With `keep_awake`, a run starts `whyline.console.awake.start()` when nothing is already keeping the Mac awake, and stops it at the end, on a failure and on a time limit. It never stops an Awake the user started. On battery below the relay safety limit (`whyline.relaysafety.load().battery_percent`) the run doesn't start: it is skipped with `on battery at <n>%`, and tried at the next tick while still inside the catch-up window.
   4. The missed-run alert adds one line: `To have the Mac wake for it, set a wake time in System Settings → Battery → Schedule.` Whyline never changes the Mac's wake schedule.
   Tests: a due time 3 hours old runs once as a catch-up with the digest line, one 13 hours old is missed, several missed give one run, no catch-up near the next due time, awake started and stopped on success, failure and time limit, the user's own Awake left running, and the battery skip then retry.
-
-- [ ] IMP-27: Approval cards by Telegram and email
-  Edit `src/whyline/ideas/actions.py`, `src/whyline/ideas/worker.py`, `src/whyline/improve/notify.py` and their tests only.
-  1. Register the action `improve_change` in `actions.REGISTRY`:
-     - payload `{"repo": name, "op": "push"|"discard"|"merge"|"close", "sha": head_sha, "number": N}`
-     - its policy always needs a confirming tap or `yes <code>` reply, and the console can't set it to none (the editor shows it fixed)
-  2. The worker handler calls `changes.approve(name, sha, by=<channel>)`, `discard`, `merge` or `close`, and replies with the result. For example:
-     - "PR #212 opened: <url>"
-     - "This change was updated after you saw it. Review it again."
-     - "CI is not green yet (running)."
-  3. After the digest, `notify.offer_cards(run)` offers one request per decision:
-     - a new or still-waiting change: **Push and open PR** / **Discard**, with the summary's first 10 lines in the card
-     - an open PR with green CI: **Merge #N** / **Close #N**
-     - **Telegram:** through `bot.offer_request` when the assistant bot is bound to the delivery's chat
-     - **Email:** through `email_in.offer_request` when assistant email is set up
-     - **Neither:** the digest ends with `Approve in the console (Settings → Self-improvement) or run: whyline improve approve <repo>`
-     - The confirm TTL runs until the next scheduled run, or 24 hours.
-  Tests:
-  - registry entry and fixed policy
-  - the handler for each op with fake `changes`, including a stale sha
-  - cards for a matching chat only
-  - an email card
-  - the fallback line
-  - the TTL
 
 - [ ] IMP-28: `pause improvement` and `resume improvement` from Telegram and email
   Edit `src/whyline/ideas/actions.py`, `src/whyline/ideas/worker.py`, `src/whyline/ideas/intent.py` and their tests only.
