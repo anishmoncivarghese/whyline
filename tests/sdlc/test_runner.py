@@ -414,3 +414,48 @@ def test_attachments_without_research_are_unchanged(env):
     made = make(env.root, brainstorm_first=True)
     runner.run_stage(env.root, made, Stage("brainstorm", "B"), progress=print)
     assert [p.name for p in runner._attachments(env.root, made, "spec")] == ["brainstorm.md"]
+
+
+def test_run_build_record_runs_only_that_stage(env):
+    made = make(env.root, "small", build=False)
+    docset.add_version(env.root, made, "plan", "# Plan\n", author="claude", note="")
+    docset.approve(env.root, made, "plan", approver="anish")
+    plan = env.root / "plans" / f"{made.slug}.plan.md"
+    plan.parent.mkdir(parents=True, exist_ok=True)
+    plan.write_text("# Plan\n\n- [x] T-1: do it\n")
+    result = runner.run_build_record(env.root, made.slug, progress=print)
+    assert result.done
+    assert [call[0] for call in env.drafts] == ["build-record"]
+    assert docset.load(env.root, made.slug).document("build-record")["version"] == 1
+
+
+@pytest.mark.parametrize("docset_test, config_test", [("codex", ""), ("", "codex")])
+def test_build_off_approve_plan_follows_the_sets_test_planner(
+    env, plan_env, monkeypatch, docset_test, config_test
+):
+    import tomllib
+
+    from whyline_relay import config, testplan
+
+    cfg = config.relay_dir(env.root) / "config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(
+        f'[planner]\ndraft = "codex"\nreview = "claude"\ntest = "{config_test}"\n', encoding="utf-8"
+    )
+
+    def current(root):
+        return tomllib.loads(cfg.read_text(encoding="utf-8"))["planner"]
+
+    monkeypatch.setattr(relay_ops, "planner_agents", lambda root: ("codex", "claude", current(root)["test"]))
+    monkeypatch.setattr(
+        relay_ops, "_settings", lambda root: SimpleNamespace(planner=SimpleNamespace(**current(root)))
+    )
+    made = _approved_spec_set(env)
+    made.build = False
+    made.roles["test_planner"] = docset_test
+    before = cfg.read_bytes()
+    runner.run_stage(env.root, made, Stage("plan", "Plan"), progress=print)
+    target = runner.approve_plan(env.root, made, approver="anish")
+    assert target == env.root / "plans" / f"{made.slug}.plan.md"
+    assert testplan.path_for(target).is_file() == bool(docset_test)
+    assert cfg.read_bytes() == before

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -243,8 +244,31 @@ def _sync_test_planner(docs: Path, docset: DocSet) -> str:
     test = str(docset.roles.get("test_planner") or "")
     draft, review, current = relay_ops.planner_agents(docs)
     if test != current:
-        relay_ops.save_planner(docs, draft, review, test)
+        if docset.build:
+            relay_ops.save_planner(docs, draft, review, test)
+        else:
+            # uncommitted; _config_kept puts the file back once the stage is done
+            from whyline_relay import setup
+
+            setup.write_planner(docs, str(draft), str(review), test, commit=False)
     return test
+
+
+@contextmanager
+def _config_kept(docs: Path, docset: DocSet):
+    """For a build-off set, put config.toml back as it was: no build reads it afterwards."""
+    from whyline_relay import config
+
+    path = config.relay_dir(docs) / "config.toml"
+    before = path.read_bytes() if path.is_file() else None
+    try:
+        yield
+    finally:
+        if not docset.build:
+            if before is None:
+                path.unlink(missing_ok=True)
+            elif not path.is_file() or path.read_bytes() != before:
+                path.write_bytes(before)
 
 
 def _tests_history(docs: Path, docset: DocSet, number: int) -> Path:
@@ -271,6 +295,11 @@ def _draft_tests(draft, test_planner: str) -> str:
 
 
 def _run_plan(docs: Path, docset: DocSet, progress) -> StageResult:
+    with _config_kept(docs, docset):
+        return _run_plan_synced(docs, docset, progress)
+
+
+def _run_plan_synced(docs: Path, docset: DocSet, progress) -> StageResult:
     test_planner = _sync_test_planner(docs, docset)
     draft = relay_ops.draft_plan(
         docs,
@@ -294,6 +323,11 @@ def revise_plan(
     doc = docset.document("plan")
     if doc is None:
         return _error("This set has no plan to revise.")
+    with _config_kept(docs, docset):
+        return _revise_plan_synced(docs, docset, doc, feedback, progress)
+
+
+def _revise_plan_synced(docs: Path, docset: DocSet, doc, feedback: str, progress) -> StageResult:
     test_planner = _sync_test_planner(docs, docset)
     text = docset_mod._current_text(docs, docset, doc)
     # relay_ops only maps the document kinds it ships; the plan kind is the relay's own.
@@ -330,16 +364,18 @@ def approve_plan(root: Path, docset: DocSet, *, approver: str) -> Path:
         tests_staged.write_text(tests.read_text(encoding="utf-8"), encoding="utf-8")
     source = _spec_source(docs, docset)
     try:
-        target = relay_ops._approve_marked(
-            docs,
-            staged.read_text(encoding="utf-8"),
-            name=docset.slug,
-            source="draft",
-            drafted_by=str(doc.get("written_by") or _author(docset)),
-            replace=True,
-            spec=source.relative_to(docs).as_posix() if source else "",
-            draft_path=staged,
-        )
+        with _config_kept(docs, docset):
+            _sync_test_planner(docs, docset)
+            target = relay_ops._approve_marked(
+                docs,
+                staged.read_text(encoding="utf-8"),
+                name=docset.slug,
+                source="draft",
+                drafted_by=str(doc.get("written_by") or _author(docset)),
+                replace=True,
+                spec=source.relative_to(docs).as_posix() if source else "",
+                draft_path=staged,
+            )
     finally:
         staged.unlink(missing_ok=True)
         tests_staged.unlink(missing_ok=True)
@@ -394,6 +430,7 @@ class RunOutcome:
     message: str = ""
     reviews: tuple[str, ...] = ()
     build_base: str = ""
+    plan_path: str = ""
 
 
 def _launch_build(root: Path, docs: Path, found: DocSet, *, progress, launcher) -> RunOutcome:
@@ -415,6 +452,20 @@ def _launch_build(root: Path, docs: Path, found: DocSet, *, progress, launcher) 
     found.build_base = base
     docset_mod.save(docs, found)
     return RunOutcome("launched", "implement", build_base=base)
+
+
+def run_build_record(root: Path, slug: str, *, progress=None) -> StageResult:
+    """Run only the build-record stage, for a set whose plan was built outside the console."""
+    docs = workspace.docs_root(root)
+    found = docset_mod.load(docs, slug)
+    return run_stage(root, found, "build-record", progress=progress)
+
+
+def _built_plan(docs: Path, found: DocSet) -> str:
+    """The approved plan's path under plans/, for a set that stops before the build."""
+    if found.build:
+        return ""
+    return str(docs / "plans" / f"{found.slug}.plan.md")
 
 
 def _record_approved(found: DocSet) -> bool:
@@ -486,11 +537,11 @@ def run(root: Path, slug: str, *, progress=None, cancel_event=None, launcher=Non
         found.design_reviewed = design_reviewed  # not stored: GFR-3 owns this marker
         stage = next_stage(found)
         if stage is None:
-            return outcome("done")
+            return outcome("done", plan_path=_built_plan(docs, found))
         kind = stage.kind
         if kind in ("implement", "test", "review", "release"):
             if not found.build:
-                return outcome("done")
+                return outcome("done", plan_path=_built_plan(docs, found))
             result = _launch_build(root, docs, found, progress=progress, launcher=launcher)
             result.reviews = tuple(reviews)
             return result

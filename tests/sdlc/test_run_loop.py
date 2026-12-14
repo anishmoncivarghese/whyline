@@ -455,3 +455,63 @@ def test_run_never_opens_a_pull_request(auto, monkeypatch):
     monkeypatch.setattr(close, "close", lambda root, slug: close.CloseResult(error="stop"))
     monkeypatch.setattr(close, "open_pr", lambda *a, **k: pytest.fail("open_pr is a user action"))
     assert runner.run(auto.project, made.slug).state == "error"
+
+
+def test_build_off_returns_the_plan_and_never_touches_the_relay(auto, monkeypatch):
+    config = auto.project / ".whyline" / "relay" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_bytes(b"[agents]\nimplementer = \"claude\"\n")
+    before = config.read_bytes()
+    made = docset.create(auto.root, "Login", "small", "auto", roles=ROLES, prd_mode="none", build=False)
+    made.description = "Let people log in."
+    docset.save(auto.root, made)
+    plan = auto.root / "plans" / f"{made.slug}.plan.md"
+
+    def approve_plan(root, found, *, approver):
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text("# Plan\n", encoding="utf-8")
+        plan.with_name(f"{made.slug}.tests.md").write_text("# Tests\n", encoding="utf-8")
+        docset.approve(auto.root, found, "plan", approver=approver)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the build must not start")
+
+    monkeypatch.setattr(runner, "approve_plan", approve_plan)
+    monkeypatch.setattr(auto_run, "_preflight_phase", refuse)
+    monkeypatch.setattr(auto_run, "_launch", refuse)
+    monkeypatch.setattr(runner.relay_ops, "select_plan", refuse)
+    outcome = runner.run(auto.project, made.slug, launcher=lambda argv: auto.launches.append(argv))
+    assert outcome.state == "done"
+    assert outcome.plan_path == str(plan)
+    assert plan.is_file() and plan.with_name(f"{made.slug}.tests.md").is_file()
+    assert config.read_bytes() == before
+    assert auto.launches == [] and auto.preflights == [] and auto.copies == []
+    assert docset.load(auto.root, made.slug).build_base in ("", None)
+
+
+def test_build_off_plan_stage_leaves_config_toml_alone(auto, monkeypatch):
+    from whyline_relay import config
+
+    roles = dict(ROLES, test_planner="codex")
+    made = docset.create(auto.root, "Login", "small", "auto", roles=roles, prd_mode="none", build=False)
+    made.description = "Let people log in."
+    docset.save(auto.root, made)
+    cfg = config.relay_dir(auto.root) / "config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text('[planner]\ndraft = "codex"\nreview = "claude"\ntest = ""\n', encoding="utf-8")
+    before = cfg.read_bytes()
+    seen = []
+
+    def draft_plan(docs, request, attachments, *, progress, spec):
+        seen.append(runner.relay_ops.planner_agents(docs)[2])
+        path = auto.root / "draft.md"
+        path.write_text("# Plan\n", encoding="utf-8")
+        return SimpleNamespace(text="# Plan\n", path=path)
+
+    monkeypatch.setattr(runner.relay_ops, "draft_plan", draft_plan)
+    monkeypatch.setattr(runner.relay_ops, "discard_draft", lambda *a: None)
+    monkeypatch.setattr(runner, "_finish_plan", lambda *a, **k: runner.StageResult(done=True, version=1))
+    found = docset.load(auto.root, made.slug)
+    assert runner._run_plan(auto.root, found, None).done
+    assert seen == ["codex"]  # the plan stage still saw the set's test planner
+    assert cfg.read_bytes() == before

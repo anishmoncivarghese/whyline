@@ -53160,3 +53160,118 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: c2df41b287e84a76b2de11cd940c0aed -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-14T20:22:22.001Z"} -->
+
+## 2026-12-14 — plan_path for build-off sets is docs-root plans/<slug>.plan.md, computed in run()
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-1
+
+**Because:** approve writes the plan there and build-off never copies it to the project
+
+**Rejected:**
+
+- copy plan to root — that touches the project, which build-off must not
+
+**Files:** src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 382186210fbb4ca8baf5cb632423cc1d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T20:37:45.178Z"} -->
+
+## 2026-12-14 — Fail RFX-1: build-off run() still writes .whyline/relay/config.toml via _sync_test_planner
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-1
+
+**Because:** RFX-1 requires that for build=False, run() never writes .whyline/relay/config.toml. Both _run_plan and revise_plan call _sync_test_planner -> relay_ops.save_planner -> setup.write_planner, which overwrites config.toml whenever docset.roles.test_planner differs from config.toml's planner.test (reproduced directly). test_build_off_returns_the_plan_and_never_touches_the_relay missed this because it stubbed out both runner.run_stage and runner.approve_plan.
+
+**Rejected:**
+
+- pass — violates RFX-1 requirement 2 (config.toml must stay byte-identical for build=False)
+
+**Files:** src/whyline/sdlc/runner.py, tests/sdlc/test_run_loop.py
+
+<!-- whyline-event: 36e283eb57434083b21fb05f8204b7d1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T20:41:59.986Z"} -->
+
+## 2026-12-14 — Build-off plan stages write the test planner uncommitted and restore config.toml afterwards
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-1
+
+**Because:** draft_plan reads [planner].test from config.toml, so the set's test planner must be visible during the stage, but build-off must leave the file and git history untouched
+
+**Rejected:**
+
+- skip _sync_test_planner when build is off — the test plan would silently not be drafted
+
+**Files:** src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 0117bd29133e4af49f24a8aa5c81efe0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T20:42:58.663Z"} -->
+
+## 2026-12-14 — Fail RFX-1: build-off approve_plan drops test plan or raises PlanError when test_planner differs from config.toml
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-1
+
+**Because:** _run_plan restores config.toml via _config_kept, but approve_plan calls relay_ops._approve_marked without calling _sync_test_planner inside _config_kept. Reproduced: (1) docset test_planner='codex' with config.toml test='' writes plans/<slug>.plan.md but never writes plans/<slug>.tests.md; (2) docset test_planner='' with config.toml test='codex' raises PlanError: no test plan at approved-plan.tests.md.
+
+**Rejected:**
+
+- pass — violates RFX-1 requirement that a build-off auto set writes both the plan and test plan while keeping config.toml byte-identical
+
+**Files:** src/whyline/sdlc/runner.py, tests/sdlc/test_run_loop.py
+
+<!-- whyline-event: 291e7a8994db46f593f453c395698ce9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T20:46:25.035Z"} -->
+
+## 2026-12-14 — approve_plan syncs the set's test planner inside _config_kept
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-1
+
+**Because:** _approve_marked reads planner.test from config.toml, so with build off it dropped the test plan or raised PlanError when the set differed; config.toml is still restored afterwards
+
+**Rejected:**
+
+- read test plan outside _approve_marked — duplicates relay approval logic
+
+**Files:** src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 5f60c8a7c0674db7850a872c38477223 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T20:47:41.687Z"} -->
+
+## 2026-12-14 — Pass RFX-1: build-off auto returns plan_path, keeps config.toml byte-identical, writes plan and test plan per set test_planner, and run_build_record works
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-1
+
+**Because:** Full test suite passed (uv run pytest -q, exit 0), 58/58 SDLC runner/run_loop tests passed, and end-to-end verification in a real git repo confirmed both (test_planner='codex', config='') and (test_planner='', config='codex') write the expected plan/test plan files, leave config.toml byte-identical and uncommitted, never call preflight/select_plan/launcher, return plan_path under plans/, and run_build_record adds build-record v1.
+
+**Files:** src/whyline/sdlc/runner.py, tests/sdlc/test_runner.py, tests/sdlc/test_run_loop.py
+
+<!-- whyline-event: 94ed9c1dae68417484554015f9e45063 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T21:16:46.699Z"} -->
+
+## 2026-12-14 — Approve RFX-1: build-off auto returns plan_path, restores config.toml, and run_build_record works
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-1
+
+**Because:** RunOutcome.plan_path is set on both done paths, run() never calls preflight/select_plan/launcher for build-off, _config_kept restores config.toml after plan/approve so the set's test planner is visible without leaving the file changed, run_build_record runs only that stage, and uv run pytest -q exited 0
+
+**Rejected:**
+
+- request changes for the temporary config.toml write — relay_ops reads planner.test from the file and this task cannot edit relay_ops; tests pin byte-identical after the call
+
+**Files:** src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 5553b065f9b549d78ddf54dcb1f57905 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T21:48:57.985Z"} -->
