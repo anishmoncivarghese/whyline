@@ -53275,3 +53275,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5553b065f9b549d78ddf54dcb1f57905 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-14T21:48:57.985Z"} -->
+
+## 2026-12-14 — raaid settings import whyline.delivery lazily inside fix_available
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-2
+
+**Because:** whyline.delivery comes from the sdlc-git-flow plan and does not exist on this branch yet; a lazy import keeps the module importable, tests inject a fake module
+
+**Rejected:**
+
+- top-level import — breaks import of raaid.settings until git-flow lands
+
+**Files:** src/whyline/raaid/settings.py
+
+<!-- whyline-event: ec93193fe0b54382885a1faf3431b37a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T21:50:20.241Z"} -->
+
+## 2026-12-14 — Pass RFX-2 testing: settings load/save, atomic repos.json registry, fix_available, and triggers all verified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-2
+
+**Because:** All 28 tests in tests/raaid/test_settings.py pass covering defaults, round-trip, key-named SettingsError validation, atomic register/unregister, both fix_available refusals and pass, and daily/weekly Trigger compatibility with next_due; the full test suite passes (the 2 tests in tests/release/test_github.py that failed when invoked without .venv/bin on PATH pass 42/42 under uv run pytest)
+
+**Files:** src/whyline/raaid/settings.py, tests/raaid/test_settings.py
+
+<!-- whyline-event: 82c49d0994d542f980e40136ed946334 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-14T22:19:36.854Z"} -->
+
+## 2026-12-15 — Approve RFX-2 settings, registry, fix_available, and triggers
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-2
+
+**Because:** Implementation matches the task: missing-file defaults, SettingsError names the bad key, atomic repos.json register/unregister, both fix_available refusals and the pass, and daily/weekly Trigger with next_due. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Request changes for unlocked repos.json RMW — spec asks for atomic writes, which _write_atomic already provides
+- Request changes for lazy whyline.delivery import — documented and required until git-flow lands
+
+**Files:** src/whyline/raaid/settings.py, tests/raaid/test_settings.py
+
+<!-- whyline-event: 0e3cbc6899b9433ba5b617fd0dc18ab0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T02:27:53.108Z"} -->
