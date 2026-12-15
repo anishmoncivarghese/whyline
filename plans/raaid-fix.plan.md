@@ -124,7 +124,7 @@ Inputs that must not break (each has a test in the task named):
   Tests on real temporary repositories: each rule, a named package allowed and another refused, the secret masked, and one clean diff passing.
   Review focus (the complete list): the six rules above, each with a test. The guard is a tripwire for honest mistakes by the fixing agent, behind the relay's own safeguards, not a proof against a hostile one. A gap outside this list is not a reason to reject: record it with `whyline raaid add action "follow-up: <gap>" --task RFX-7 --by <you>` and approve.
 
-- [ ] RFX-8: One run, start to end
+- [x] RFX-8: One run, start to end
   Edit `src/whyline/raaid/fixrun.py` and its tests only.
   `run_once(root, *, deps, now) -> RunState` (deps bundles run, popen, clock, sdlc, pid_alive, relay_running, queue_running, notify):
   1. `skip_reason` set → returns without writing state, and logs the reason to `.whyline/raaid-fix/runs.log`.
