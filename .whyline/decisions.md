@@ -53323,3 +53323,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 0e3cbc6899b9433ba5b617fd0dc18ab0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T02:27:53.108Z"} -->
+
+## 2026-12-15 — github import reaches raaid.store through a lazy importlib lookup
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-3
+
+**Because:** raaid/store.py is not on this branch yet (raaid-log plan unshipped), so a top-level import would break; tests inject a fake store via github._store
+
+**Rejected:**
+
+- top-level import of store — module missing today, breaks import
+
+**Files:** src/whyline/raaid/github.py
+
+<!-- whyline-event: 9c211665aa48467a83e3fe22b1e2e3e2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T02:28:57.058Z"} -->
+
+## 2026-12-15 — Pass RFX-3 GitHub issue import implementation and tests
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-3
+
+**Because:** All 9 tests in tests/raaid/test_github.py, all 37 tests in tests/raaid, additional edge-case checks (gh issue list failure/bad JSON, timeout, null fields, closed-in-log reopened), and the full pytest suite pass (2 release/test_github.py tests needed .venv/bin on PATH and passed on re-run)
+
+**Files:** src/whyline/raaid/github.py, tests/raaid/test_github.py
+
+<!-- whyline-event: e999e8994cc3437cb8a1161c390d4030 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T02:58:58.677Z"} -->
+
+## 2026-12-15 — Approve RFX-3 GitHub issue import implementation and tests
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-3
+
+**Because:** github.py matches the task: injectable gh run, repo view for owner/repo, issue list --state open --limit 200 with the listed JSON fields, --label per configured label plus a local any-label keep, store.add with kind/title/detail/severity/source/key/by, title cut to 120, body through ideas.guard.clean then 4000 with the cut suffix, same-key skip on a second import and on edits, one Closed on GitHub edit without closing the log item, and gh missing/nonzero/bad JSON landing in problems without raising. Tests cover every named case. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Request changes for multi-label AND vs OR — the spec requires both --label per label on the one gh issue list call (which GitHub ANDs) and a local keep-any filter; the code does both, and changing the invocation would drop the specified flags
+- Request changes for Closed on GitHub when an issue leaves the label filter — the task's open list is that same filtered gh issue list, so marking missing keys is what it asked
+
+**Files:** src/whyline/raaid/github.py, tests/raaid/test_github.py
+
+<!-- whyline-event: 559cf08314264ba78e36d957b5d1db17 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T03:30:07.863Z"} -->
