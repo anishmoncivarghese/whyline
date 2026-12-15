@@ -53535,3 +53535,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 2fa1822bae444e7b93f177453e176f7b -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T06:41:52.920Z"} -->
+
+## 2026-12-15 — Lock file changes judged per package block using a -U6 diff, not the -U0 one
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-7
+
+**Because:** -U0 hunks omit the package name line, so a version bump cannot be attributed to a package
+
+**Rejected:**
+
+- -U0 only — cannot tell which package a lock line belongs to
+
+**Files:** src/whyline/raaid/guard.py
+
+<!-- whyline-event: 3797bc045f2e474880ec1f194392dfe8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T06:44:37.970Z"} -->
+
+## 2026-12-15 — RFX-7 passes testing: all six guard rules and full suite pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-7
+
+**Because:** Verified all 23 guard tests on real temporary git repos covering test deletion/rename, skips and lowered coverage, never_touch and always-allowed paths, lock/dependency line attribution (named allowed, other refused), max_changed_lines, and masked secret scan; full test suite passed (6502 passed, 5 skipped).
+
+**Files:** src/whyline/raaid/guard.py, tests/raaid/test_guard.py
+
+<!-- whyline-event: 0b4c24a50a814ad48ad2150a3ad162b4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T07:13:40.444Z"} -->
+
+## 2026-12-15 — RFX-7 guard implements all six rules with real-repo tests
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-7
+
+**Because:** check refuses deleted or renamed tests, skip markers and lowered coverage, never_touch with always-allowed paths, unnamed lock and dependency changes, oversize diffs, and masked secrets. Tests on temporary git repos cover each rule, named-vs-other package, secret masking, and a clean pass. uv run pytest -q exited 0 with 5 skips and no failures. Follow-up: _diff_files skips deleted files so removed lines are omitted from max_changed_lines and deleted lock files skip dependency refusals; whyline raaid add is not available yet.
+
+**Files:** src/whyline/raaid/guard.py, tests/raaid/test_guard.py
+
+<!-- whyline-event: f74b21185de1412aa3fb95114bda0b5f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T10:50:06.739Z"} -->
