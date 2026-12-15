@@ -159,7 +159,7 @@ Inputs that must not break (each has a test in the task named):
   2. `planstatus.status` gains **Fix ready** (the run for that plan is in fix_ready), **Pull request** (pr_open), **Merged** (done after a merge) and **Failed** (failed), read from `fixrun.load`.
   Tests: each pull request state and the item statuses it leaves, an item closed as Fixed by whyline, and each new plan status.
 
-- [ ] RFX-12: The heartbeat runs imports, fix runs and refreshes
+- [x] RFX-12: The heartbeat runs imports, fix runs and refreshes
   Edit `src/whyline/agents/tick.py` and its tests. Create `src/whyline/raaid/heartbeat.py` and its tests.
   1. `heartbeat.tick(now, *, spawn, run) -> list[str]` for each path in `~/.whyline/raaid/repos.json` that still exists and is set up for whyline:
      - `fixrun.reap`, then `fixrun.refresh`
