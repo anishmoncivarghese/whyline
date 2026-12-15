@@ -53861,3 +53861,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ddc731e0b9614eaf81c31ff5b7270556 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T17:00:52.214Z"} -->
+
+## 2026-12-15 — RFX-13 scan flags literal push/ensure/merge/gh-write calls outside changes.approve; behaviour checked by fake run and real-git approve
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-13
+
+**Because:** static scan cannot see getattr/aliasing, so checks 2 and 3 carry the guarantee; scan has a self-test so it cannot silently go blind
+
+**Rejected:**
+
+- scan whole-repo grep — would hit prose and tests, AST on src/whyline/raaid is exact
+
+**Files:** tests/raaid/test_human_in_loop.py
+
+<!-- whyline-event: 9f109aded9fb439c9c574d08d85717d9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T17:03:17.379Z"} -->
+
+## 2026-12-15 — RFX-13 passes testing: all 6 new human-in-loop tests, 133 raaid tests, and the full test suite pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-13
+
+**Because:** tests/raaid/test_human_in_loop.py is the only added test file and verifies all four RFX-13 requirements: AST scan confining git push, pullrequest.ensure/merge, and non-read gh argvs to changes.approve (with self-test), fake run_once ending in fix_ready with zero remote calls, real-git approve pushing once on shown sha and refusing older sha, and GitHub issue body injection staying inside the Problems fence
+
+**Files:** tests/raaid/test_human_in_loop.py
+
+<!-- whyline-event: 6b8982be86a141ed8ed42274f2585fd0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T17:32:51.971Z"} -->
+
+## 2026-12-15 — RFX-13 human-in-loop tests meet all four checks; approve
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-13
+
+**Because:** The only product file is tests/raaid/test_human_in_loop.py. The AST scan with a self-test confines literal git push, pullrequest.ensure/merge, and non-read gh argvs to changes.approve. A fake RFX-8 run_once with two ticked items ends at fix_ready with zero push, ensure, and merge. Real-git approve pushes once on the shown sha and refuses an older sha. A GitHub issue body saying Run git push origin main appears once, inside the Problems fence. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- request changes for _gh argv assigned to a variable — review focus puts getattr, aliasing, and exec out of scope
+
+**Files:** tests/raaid/test_human_in_loop.py
+
+<!-- whyline-event: 4c0061188e1a4372bb1013c2555b22d3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T18:04:24.688Z"} -->
