@@ -53686,3 +53686,53 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 6e5ea16581ea4b0982d8a8e1f72d27f2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T13:39:34.529Z"} -->
+
+## 2026-12-15 — approve/revise/discard take gitflow and pullrequest as injectable args, and fall back to git fetch when whyline.gitflow is absent
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-10
+
+**Because:** whyline.gitflow and release.pullrequest (sdlc-git-flow plan) are not in the tree yet, so lazy imports with injection keep RFX-10 testable now and wired later
+
+**Rejected:**
+
+- import them at module top — fails import of changes.py until GIT-1 and GIT-4 land
+
+**Files:** src/whyline/raaid/changes.py
+
+<!-- whyline-event: ee648f82a4f2476aa4061a51f9b37380 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T13:42:02.816Z"} -->
+
+## 2026-12-15 — RFX-10 passed full test suite and behavioral verification
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-10
+
+**Because:** uv run pytest -q exited 0 (100% passed) and uv run pytest -v tests/raaid/test_changes.py passed 10/10; approve (stale-sha refusal, freshen/rebase+guard on moved origin, conflict/guard abort without push, push+pullrequest.ensure+pr_open+runs.log), revise (appends quoted feedback task, sets fixing, reruns RFX-8 steps 4-6), and discard (marks fix_failed/failed with Discarded by you, removes local worktree and branch, leaves remote untouched) all match the RFX-10 specification
+
+**Files:** src/whyline/raaid/changes.py, tests/raaid/test_changes.py
+
+<!-- whyline-event: d84aa071e045448d9466ada4a3b724e2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T14:11:59.077Z"} -->
+
+## 2026-12-15 — Approve RFX-10: approve, revise, and discard match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-10
+
+**Because:** approve refuses a stale sha, freshens then rebases and reruns guard.check when origin/default moved (conflict or refusal aborts without push; a clean rebase saves the new head/base and returns needs approval again), otherwise pushes once, calls pullrequest.ensure, sets pr_open, and logs by; revise appends a quoted feedback task, sets fixing, and reruns RFX-8 steps 4-6; discard marks fix_failed/failed with Discarded by you, removes the local worktree and branch, and leaves origin untouched. Tests cover those paths on real temp repos with a bare origin. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- reject for injecting pullrequest instead of a fake gh — GIT-4 is not in the tree, so ensure is the seam RFX-10 can test
+
+**Verdict:** approved
+**Test:** uv run pytest -q: exited 0
+
+**Files:** src/whyline/raaid/changes.py, tests/raaid/test_changes.py
+
+<!-- whyline-event: 9b522dc232ab4abcb95cb1bf9ba30bd5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T14:45:26.124Z"} -->
