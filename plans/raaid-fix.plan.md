@@ -112,7 +112,7 @@ Inputs that must not break (each has a test in the task named):
   4. It counts agent starts from relay log lines that start an agent; at `agent_budget` it stops the relay the same way: `stopped`, reason `agent limit`.
   Tests with fake `popen` and clock: each exit code, the time limit (stop, then kill), the agent limit, and the worktree reused on a second call.
 
-- [ ] RFX-7: The guard and the secret scan
+- [x] RFX-7: The guard and the secret scan
   Create `src/whyline/raaid/guard.py` and its tests.
   `check(worktree, base, items, settings) -> list[str]` returns refusal lines from `git diff --name-status` and `git diff -U0`, each over `<base>...HEAD`:
   - a deleted or renamed-away test file (under `tests/` or `test/`, or named `test_*.py`, `*_test.py`, `*.test.*`, `*.spec.*`)
