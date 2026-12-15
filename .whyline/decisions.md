@@ -53419,3 +53419,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 18ec8274495c4668927a0c9f48eee45c -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T04:33:06.831Z"} -->
+
+## 2026-12-15 — write_plan takes an injectable sdlc object and reaches store lazily; plan stem keeps .plan
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-5
+
+**Because:** whyline.raaid.store does not exist yet (github.py also imports it lazily); relay branch names are relay/<stem> with .plan, e.g. relay/raaid-fix.plan
+
+**Rejected:**
+
+- calling docset/runner directly — tests would need real Docs
+
+**Files:** src/whyline/raaid/fix.py
+
+<!-- whyline-event: dcb2eb868aef4bef89d055d941fcbf82 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T04:34:40.355Z"} -->
+
+## 2026-12-15 — Pass RFX-5: write_plan and tests satisfy all behavioral requirements
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-5
+
+**Because:** All 6 tests in tests/raaid/test_fix.py and the full pytest suite pass (exit 0); verified description ordering, fence escaping for backticks, guard.clean + 4000-char truncation, real _Sdlc integration with docset.create/save (build=False, prd_mode=none, small/auto, -2 suffix on clash), set_fix on success, and no side effects on Docs questions/error/exception.
+
+**Files:** src/whyline/raaid/fix.py, tests/raaid/test_fix.py
+
+<!-- whyline-event: 2692c54052d546cf8c6bad16ffba487b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T05:03:57.304Z"} -->
+
+## 2026-12-15 — Approve RFX-5: write_plan matches the spec and the tests cover it
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-5
+
+**Because:** Description order, fence-escaping, never_touch, small auto create with build=False, clash suffix, set_fix on success, and Docs questions/error paths all match; uv run pytest -q exited 0
+
+**Files:** src/whyline/raaid/fix.py, tests/raaid/test_fix.py
+
+<!-- whyline-event: afb0b9e4827b4e208c56677dbd63f3e2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T05:34:00.422Z"} -->
