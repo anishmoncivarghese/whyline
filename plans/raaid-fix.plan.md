@@ -143,7 +143,7 @@ Inputs that must not break (each has a test in the task named):
   2. `waiting.py` gets the kind `FIX_READY = "fix_ready"`, scanned from `fixrun.load` for a run in stage `fix_ready` in each registered repository. The card text is `Fix ready: <plan> · <n> items` plus the summary through `safe_text`, with the verbs **Approve**, **Ask for changes** and **Discard**, carried like the queue go-ahead card's verb, with the run's `head_sha`. It is on by default in the waiting-card settings.
   Tests: the summary for two items with one unnamed, the card from a fix_ready state and none for other stages, the verbs and the sha carried.
 
-- [ ] RFX-10: Approve, ask for changes and discard
+- [x] RFX-10: Approve, ask for changes and discard
   Edit `src/whyline/raaid/changes.py` and its tests only.
   1. `approve(root, sha, *, by, run) -> ApproveResult(state, pr, reason)`:
      - refuses unless the run is in `fix_ready` and `sha == head_sha`: `This change was updated after you saw it. Review it again.`
