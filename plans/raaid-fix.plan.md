@@ -169,7 +169,7 @@ Inputs that must not break (each has a test in the task named):
   2. `tick.run_tick` calls `heartbeat.tick` after `_run_inbox`, catching and logging any error.
   Tests with a fake clock and spawn: due and not due for each schedule, a missed week running once, a missing repository skipped, one repository's `gh` failure not stopping the next, and run_tick still finishing when heartbeat raises.
 
-- [ ] RFX-13: Nothing reaches GitHub without an approval
+- [x] RFX-13: Nothing reaches GitHub without an approval
   Create `tests/raaid/test_human_in_loop.py` only.
   1. An AST scan of `src/whyline/raaid/` checks that `git push`, `pullrequest.ensure`, `pullrequest.merge` and any `gh` argv other than `issue list`, `repo view` and `pr view`/`pr checks`/`pr list` appear only inside `changes.approve`.
   2. A full fake run (RFX-8) with two ticked items ends in `fix_ready` with zero push, ensure and merge calls.
