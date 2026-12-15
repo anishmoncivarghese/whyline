@@ -53371,3 +53371,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 559cf08314264ba78e36d957b5d1db17 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T03:30:07.863Z"} -->
+
+## 2026-12-15 — fixrun.choose reads items through a lazy raaid.store import, duck-typed on status/kind/fix_status/ticked_at
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-4
+
+**Because:** raaid.store is not in this branch yet (github.py does the same); a dead pid in a running stage doesn't block, RFX-8 settles it
+
+**Rejected:**
+
+- importing store at module top — breaks until raaid-log lands
+
+**Files:** src/whyline/raaid/fixrun.py
+
+<!-- whyline-event: 697354bd273b4c4299787e7a4c7e6199 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T03:31:23.799Z"} -->
+
+## 2026-12-15 — RFX-4 passed testing: RunState load/save, active, skip_reason order, choose, and lock all behave per spec
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-4
+
+**Because:** All 10 tests in tests/raaid/test_fixrun.py pass and full pytest suite passes (6462 passed, 5 skipped; the 2 PATH-related failures in tests/release/test_github.py pass 42/42 with .venv/bin on PATH)
+
+**Files:** src/whyline/raaid/fixrun.py, tests/raaid/test_fixrun.py
+
+<!-- whyline-event: 312c54bde7c447af9a656d2b400cb314 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T04:01:09.213Z"} -->
+
+## 2026-12-15 — Approve RFX-4: RunState, skip_reason, choose, and lock match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-4
+
+**Because:** All five requirements are implemented; tests cover the round trip, skip-reason order, choose filter/order/limit, a tick after choose, and the lock; uv run pytest -q passed
+
+**Rejected:**
+
+- Request changes for unused pid_alive in active() — the spec requires the parameter; RFX-8 is the one that uses it
+- Request changes for the lazy raaid.store import — github.py does the same until raaid-log lands
+
+**Files:** src/whyline/raaid/fixrun.py, tests/raaid/test_fixrun.py
+
+<!-- whyline-event: 18ec8274495c4668927a0c9f48eee45c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T04:33:06.831Z"} -->
