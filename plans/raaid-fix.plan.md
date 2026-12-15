@@ -153,7 +153,7 @@ Inputs that must not break (each has a test in the task named):
   3. `discard(root, *, by, run)`: items `fix_failed` with `Discarded by you`, stage `failed`, the local worktree and branch removed. Nothing remote is touched.
   Tests on real temporary repositories with a bare origin and a fake `gh`: a wrong sha refused, origin unchanged → pushed once and ensure called, origin moved cleanly → `needs approval again` and no push, a conflict → not pushed, revise appending the task and rerunning, and discard leaving the remote untouched.
 
-- [ ] RFX-11: A merged pull request closes its items
+- [x] RFX-11: A merged pull request closes its items
   Edit `src/whyline/raaid/fixrun.py`, `src/whyline/raaid/planstatus.py` and their tests only.
   1. `refresh(root, *, run) -> None` for a run in `pr_open`: `pullrequest.state` merged → each item `store.close(root, id, outcome="Fixed", reason="Merged in pull request #<n> (<url>)", by="whyline")`, stage `done`; closed without merging → items `fix_failed` with `The pull request was closed without merging`, stage `failed`; open → nothing.
   2. `planstatus.status` gains **Fix ready** (the run for that plan is in fix_ready), **Pull request** (pr_open), **Merged** (done after a merge) and **Failed** (failed), read from `fixrun.load`.
