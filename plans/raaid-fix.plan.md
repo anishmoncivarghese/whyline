@@ -137,7 +137,7 @@ Inputs that must not break (each has a test in the task named):
   8. Releases the lock on every path.
   Tests with fakes for every dep: each path and the item statuses it leaves, the lock released after an exception, `reap` on a dead pid, and a failed run never retried by the next `run_once` (its items stay Fix failed until ticked again).
 
-- [ ] RFX-9: Fix ready: the change summary and the card
+- [x] RFX-9: Fix ready: the change summary and the card
   Create `src/whyline/raaid/changes.py` and its tests. Edit `src/whyline/ideas/waiting.py` and its tests.
   1. `summary(worktree, base, head, items) -> str`, with no agent call: one entry per item (`ISS-7 · <title>`, then the commit subjects whose message names that id), then `git diff --stat <base>..<head>`, then any item no commit names, as `ISS-9: no commit names it`.
   2. `waiting.py` gets the kind `FIX_READY = "fix_ready"`, scanned from `fixrun.load` for a run in stage `fix_ready` in each registered repository. The card text is `Fix ready: <plan> · <n> items` plus the summary through `safe_text`, with the verbs **Approve**, **Ask for changes** and **Discard**, carried like the queue go-ahead card's verb, with the run's `head_sha`. It is on by default in the waiting-card settings.
