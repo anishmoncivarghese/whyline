@@ -53626,3 +53626,63 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 13a5bd9836a049e7be17bbb2ff549cae -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T11:54:45.175Z"} -->
+
+## 2026-12-15 — Fix-ready card key is run_id|head_sha; summary matches ids as whole tokens in the full commit message
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-9
+
+**Because:** head_sha in the key makes a new head a new card; whole-token match stops ISS-1 matching ISS-12
+
+**Rejected:**
+
+- substring match — ISS-1 would claim ISS-12 commits
+
+**Files:** src/whyline/raaid/changes.py
+
+<!-- whyline-event: 1b2fad7bdfff4f4b9600f0b25e977ffc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T11:56:29.150Z"} -->
+
+## 2026-12-15 — RFX-9 failed full test suite on test_doctor_has_a_waiting_line
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-9
+
+**Because:** Adding FIX_READY to waiting.KINDS (on by default) makes whyline idea doctor print 'on for release_stopped, relay_stopped, fix_ready', breaking the hardcoded expectation at tests/ideas/test_cli.py:1675; all RFX-9 behavioral checks and every other test in uv run pytest -q passed
+
+**Files:** src/whyline/ideas/waiting.py, tests/ideas/test_cli.py
+
+<!-- whyline-event: e877617a257f49f1acf6b903f2b60c70 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T12:26:04.139Z"} -->
+
+## 2026-12-15 — RFX-9 passed full test suite and behavioral verification
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-9
+
+**Because:** uv run pytest -q exited 0 (100% passed), including the updated tests/ideas/test_cli.py::test_doctor_has_a_waiting_line and all RFX-9 tests in tests/raaid/test_changes.py and tests/ideas/test_waiting_queue.py; changes.summary and waiting.FIX_READY match every requirement
+
+**Files:** src/whyline/raaid/changes.py, src/whyline/ideas/waiting.py, tests/raaid/test_changes.py, tests/ideas/test_waiting_queue.py, tests/ideas/test_cli.py
+
+<!-- whyline-event: 192975554ce74c8a8ea8c0713986dd9c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T13:07:10.992Z"} -->
+
+## 2026-12-15 — Approve RFX-9: summary and FIX_READY card match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-9
+
+**Because:** summary lists per-item subjects, git diff --stat, and unnamed items with whole-token id match; scan emits a card only for fix_ready, carries Approve/Ask for changes/Discard and head_sha in the key, on by default; uv run pytest -q exited 0
+
+**Rejected:**
+
+- request tap handlers in this task — RFX-10 owns approve/revise/discard, RFX-9 only requires the verbs and sha carried
+
+**Files:** src/whyline/raaid/changes.py, src/whyline/ideas/waiting.py
+
+<!-- whyline-event: 6e5ea16581ea4b0982d8a8e1f72d27f2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T13:39:34.529Z"} -->

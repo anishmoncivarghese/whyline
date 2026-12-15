@@ -18,6 +18,7 @@ RELAY_FINISHED = "relay_finished"
 QUEUE_HELD = "queue_held"
 QUEUE_GOAHEAD = "queue_goahead"
 QUEUE_FINISHED = "queue_finished"
+FIX_READY = "fix_ready"
 # Queue cards follow the existing on/off setting of the card they sit beside.
 _SETTING = {QUEUE_HELD: RELAY_STOPPED, QUEUE_GOAHEAD: RELEASE_STOPPED,
             QUEUE_FINISHED: RELAY_FINISHED}
@@ -167,6 +168,40 @@ def _queue(repo: str, root: Path, queue, clock: Callable | None = None) -> list[
     return found
 
 
+def _fix_load(root: Path):
+    from whyline.raaid import fixrun
+
+    return fixrun.load(root)
+
+
+def _fix_items(root: Path, ids: list[str]) -> list:
+    """The run's items with their titles when the RAAID store can be read, else the ids."""
+    try:
+        from whyline.raaid import fixrun
+
+        known = {getattr(i, "id", ""): i for i in fixrun._store().load(root)}
+    except Exception:  # noqa: BLE001
+        known = {}
+    return [known.get(item_id, item_id) for item_id in ids]
+
+
+def _fix_ready(repo: str, root: Path, run) -> Waiting | None:
+    """The card for a fix run waiting on Approve, Ask for changes or Discard."""
+    from whyline.raaid import changes
+
+    if run is None or run.stage != "fix_ready":
+        return None
+    text = f"Fix ready: {run.plan} \u00b7 {len(run.items)} items"
+    detail = changes.summary(run.worktree, run.base_sha, run.head_sha,
+                             _fix_items(root, run.items))
+    if detail:
+        text += "\n" + detail
+    return Waiting(
+        repo=repo, root=root, kind=FIX_READY, key=f"{run.run_id}|{run.head_sha}",
+        text=text, buttons=("fix_approve", "fix_changes", "fix_discard"),
+    )
+
+
 def scan(
     repos: list[tuple[str, Path]],
     *,
@@ -176,6 +211,7 @@ def scan(
     pid_alive: Callable[[int], bool] = _pid_alive,
     plan_tasks: Callable = _plan_tasks,
     queue_state: Callable = _queue_load,
+    fix_state: Callable = _fix_load,
     clock: Callable | None = None,
 ) -> list[Waiting]:
     """What is waiting in each repo. A repo that can't be read is skipped."""
@@ -192,6 +228,12 @@ def scan(
                     found.append(item)
         except Exception:  # noqa: BLE001 - one unreadable repo must not hide the others
             pass
+        try:
+            ready = _fix_ready(repo, root, fix_state(root))
+            if ready is not None:
+                found.append(ready)
+        except Exception:  # noqa: BLE001
+            pass
         try:  # the queue card follows the stop's own card
             found.extend(_queue(repo, root, queue_state(root), clock))
         except Exception:  # noqa: BLE001
@@ -204,7 +246,9 @@ def scan(
 _MASK = "\u2022\u2022\u2022"
 _DONE = "\nDone \u2713"
 _LABELS = {"why": "Why", "rerun": "Rerun", "resume": "Resume", "queue_resume": "Resume",
-           "queue_publish": "Publish", "queue_hold": "Hold", "queue_yes": "Yes, publish"}
+           "queue_publish": "Publish", "queue_hold": "Hold", "queue_yes": "Yes, publish",
+           "fix_approve": "Approve", "fix_changes": "Ask for changes",
+           "fix_discard": "Discard"}
 _OFF_KEY = "waiting_cards_off"
 
 
@@ -255,7 +299,7 @@ def kind_enabled(conn: sqlite3.Connection) -> Callable[[str], bool]:
     return lambda kind: kind not in off
 
 
-KINDS = (RELEASE_STOPPED, RELAY_STOPPED, RELAY_FINISHED)
+KINDS = (RELEASE_STOPPED, RELAY_STOPPED, RELAY_FINISHED, FIX_READY)
 
 
 def settings(conn: sqlite3.Connection) -> dict[str, bool]:

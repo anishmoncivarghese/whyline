@@ -304,3 +304,34 @@ def test_actions_are_registered_as_tap_writes(conn):
     for name in ("queue_resume", "queue_publish", "queue_hold"):
         assert actions.REGISTRY[name].writes is True
         assert actions.policy(conn)[name]["approval"] == "tap"
+
+
+def test_fix_ready_card_carries_verbs_and_sha(tmp_path, monkeypatch):
+    from whyline.raaid import changes, fixrun
+
+    monkeypatch.setattr(changes, "summary", lambda *a: "ISS-7 · Title")
+    run = fixrun.RunState(run_id="r1", stage="fix_ready", items=["ISS-7", "ISS-9"],
+                          plan="fix.plan.md", head_sha="abc123")
+    found = waiting.scan([("repo", tmp_path)], relay_state=lambda r: None,
+                         release_state=lambda r: None, queue_state=lambda r: None,
+                         fix_state=lambda r: run)
+    assert [w.kind for w in found] == [waiting.FIX_READY]
+    card = found[0]
+    assert card.text.startswith("Fix ready: fix.plan.md · 2 items\nISS-7 · Title")
+    assert card.buttons == ("fix_approve", "fix_changes", "fix_discard")
+    assert "abc123" in card.key
+    assert [waiting._LABELS[b] for b in card.buttons] == ["Approve", "Ask for changes", "Discard"]
+
+
+def test_no_fix_card_for_other_stages(tmp_path):
+    from whyline.raaid import fixrun
+
+    for stage in ("fixing", "pr_open", "done"):
+        run = fixrun.RunState(run_id="r", stage=stage, items=["ISS-1"])
+        assert waiting.scan([("repo", tmp_path)], relay_state=lambda r: None,
+                            release_state=lambda r: None, queue_state=lambda r: None,
+                            fix_state=lambda r, run=run: run) == []
+
+
+def test_fix_ready_on_by_default():
+    assert waiting.FIX_READY in waiting.KINDS

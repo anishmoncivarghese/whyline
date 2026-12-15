@@ -1673,7 +1673,7 @@ def test_doctor_has_a_waiting_line(ideas_home, capsys):
     conn.close()
     _, out, err = invoke(["idea", "doctor"], capsys)
     assert (
-        "Waiting on you: on for release_stopped, relay_stopped; last card never"
+        "Waiting on you: on for release_stopped, relay_stopped, fix_ready; last card never"
         in out + err
     )
 
