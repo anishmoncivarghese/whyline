@@ -53578,3 +53578,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f74b21185de1412aa3fb95114bda0b5f -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T10:50:06.739Z"} -->
+
+## 2026-12-15 — run_once marks the run failed then re-raises on an unexpected exception; skips return an unsaved done RunState
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-8
+
+**Because:** a crash must not leave a live-pid running state that reap would never clear
+
+**Rejected:**
+
+- let the exception propagate with the state untouched — reap only clears dead pids, so the items would stay stuck
+
+**Files:** src/whyline/raaid/fixrun.py
+
+<!-- whyline-event: 5f362b7c2a744ffea7533ca142350dc9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T10:51:42.521Z"} -->
+
+## 2026-12-15 — RFX-8 passed testing: Deps, run_once, and reap behave per spec across all paths
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-8
+
+**Because:** Verified skip logging without state write, lock acquire/release including on exceptions, nothing-ticked done path, plan/relay/guard failure paths and item fix_failed updates, fix_ready with base/head SHAs and notify, dead-pid reap without restart, and no automatic retry of failed items. All 12 tests in test_fixrun_once.py, all 97 tests in tests/raaid/, and the full pytest suite (uv run pytest -q) pass with exit code 0.
+
+**Files:** src/whyline/raaid/fixrun.py, tests/raaid/test_fixrun_once.py
+
+<!-- whyline-event: fae3bdbbb03448a5874d3f4cdf5354e8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T11:21:21.346Z"} -->
+
+## 2026-12-15 — Approve RFX-8: run_once and reap match the spec and the tests cover each path
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-8
+
+**Because:** Skip logs without writing state; lock, choose, and a planning pid; nothing ticked; plan, relay, and guard failures mark items fix_failed; fix_ready saves SHAs and calls notify; reap fails a dead running pid without restart; the lock is released on every path including exceptions; a failed run is not retried. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Request changes for notify exceptions after fix_ready calling _fail — notify is optional until RFX-9, and the crash handler is required so an in-process exception during a running stage cannot leave a live pid that reap will not clear
+- Request changes for run_once not calling reap first — RFX-12 sequences reap before spawning _run, and skip_reason already lets a dead running pid proceed
+
+**Files:** src/whyline/raaid/fixrun.py, tests/raaid/test_fixrun_once.py
+
+<!-- whyline-event: 13a5bd9836a049e7be17bbb2ff549cae -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T11:54:45.175Z"} -->
