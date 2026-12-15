@@ -421,3 +421,15 @@ def test_tick_still_flushes_a_finished_watch_agent(repo, home):
                   alert=lambda *a: None, missed_alert=lambda *a: None,
                   flush=lambda now, known: calls.append(sorted(known)))
     assert calls == [[defn.agent_id]]
+
+
+def test_run_tick_finishes_when_the_raaid_heartbeat_raises(repo, home, monkeypatch):
+    _scheduled(repo)
+    started = []
+
+    def boom(now, **kw):
+        raise RuntimeError("heartbeat down")
+
+    monkeypatch.setattr("whyline.raaid.heartbeat.tick", boom)
+    report = tick.run_tick(now=datetime(2026, 10, 5, 7, 1), spawn=started.append)
+    assert len(report.started) == 1

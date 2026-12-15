@@ -53814,3 +53814,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: af0bc2063e4749e69b03b44d0a88e2c9 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T15:54:29.067Z"} -->
+
+## 2026-12-15 — RAAID heartbeat: first sight of a repo records now and does not run; a failed import still records its time
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-12
+
+**Because:** counting from first sight avoids a surprise run on enabling; recording on attempt stops a failing gh from retrying every 2-minute tick
+
+**Rejected:**
+
+- run immediately when no record — surprise fix run the moment fix is turned on
+
+**Files:** src/whyline/raaid/heartbeat.py
+
+<!-- whyline-event: 1992ee6e8f1b4809a86486e224ffadd6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T15:56:13.402Z"} -->
+
+## 2026-12-15 — Pass RFX-12 RAAID heartbeat tests
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-12
+
+**Because:** All RFX-12 requirements verified: heartbeat.tick reaps/refreshes, runs due GitHub imports inline and spawns due fix runs detached, records schedule.json, skips missing/uninitialized repos, isolates per-repo errors, runs missed weeks once, and run_tick invokes heartbeat.tick after _run_inbox catching errors. Both focused tests (35 passed) and full uv run pytest -q suite (exit 0, 100%) passed. Note for reviewer: fixrun.refresh(root) does not forward run=run from heartbeat.tick.
+
+**Files:** src/whyline/raaid/heartbeat.py, src/whyline/agents/tick.py
+
+<!-- whyline-event: 494defd5c84448359c7a2b8b6a54e9ce -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T16:27:16.909Z"} -->
+
+## 2026-12-15 — Approve RFX-12 RAAID heartbeat: due imports, detached fix runs, and tick isolation
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-12
+
+**Because:** heartbeat.tick reaps then refreshes each registered whyline repo, runs a due GitHub import inline via schedule.next_due, spawns a due fix run with tick.detached, records schedule.json so a missed week runs once, skips missing repos, isolates per-repo errors, and run_tick calls it after inbox catching failures. Required tests cover due and not due, a missed week once, a missing repo, gh failure isolation, and run_tick finishing on raise. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- request changes for refresh not forwarding run — production uses subprocess.run for both, tests stub refresh, and RFX-12 names run for the inline GitHub import
+
+**Files:** src/whyline/raaid/heartbeat.py, src/whyline/agents/tick.py
+
+<!-- whyline-event: ddc731e0b9614eaf81c31ff5b7270556 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T17:00:52.214Z"} -->

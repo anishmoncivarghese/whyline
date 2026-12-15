@@ -133,6 +133,7 @@ def run_tick(*, now: datetime | None = None, spawn=None, alert=None, missed_aler
             _finish_if_done(conn, defn, now)
         _run_workflows(now)
         _run_inbox(now)
+        _run_raaid(now)
     return report
 
 
@@ -197,6 +198,16 @@ def _run_workflows(now: datetime) -> None:
         workflow_tick.run(now)
     except Exception:
         logging.getLogger(__name__).exception("workflow tick failed")
+
+
+def _run_raaid(now: datetime) -> None:
+    """The RAAID pass: imports, fix runs and refreshes. Its failure stops nothing else."""
+    try:
+        from whyline.raaid import heartbeat
+
+        heartbeat.tick(now)
+    except Exception:
+        logging.getLogger(__name__).exception("raaid heartbeat failed")
 
 
 def _run_inbox(now: datetime) -> None:
