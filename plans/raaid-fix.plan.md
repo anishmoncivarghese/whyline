@@ -45,7 +45,7 @@ Inputs that must not break (each has a test in the task named):
   3. `run_build_record(root, slug, *, progress=None) -> StageResult` runs only the build-record stage, for a set whose plan was built outside the console.
   Tests: a small auto set with build off writes the plan and test plan, `plan_path` set, `config.toml` byte-identical, the launcher stub never called, and `run_build_record` adding a build-record version.
 
-- [ ] RFX-2: Settings, and the repositories the heartbeat looks after
+- [x] RFX-2: Settings, and the repositories the heartbeat looks after
   Create `src/whyline/raaid/settings.py` and its tests.
   1. `.whyline/raaid.toml` holds:
 
