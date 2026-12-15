@@ -126,4 +126,158 @@ def write_plan(root, items, *, today: date | datetime, sdlc=None, settings=None)
     return PlanResult(plan_path=outcome.plan_path, set_slug=created.slug)
 
 
-__all__ = ["PlanResult", "write_plan", "description", "HEADING", "RULES"]
+
+
+# ---- running the fix ----------------------------------------------------------------
+
+STOP_WAIT = 120.0  # seconds the relay gets to stop by itself before its group is killed
+POLL = 5.0
+AGENT_START = re.compile(r"^\s*(?:\[[\d:.\-T ]+\]\s*)?==>\s+(?!relay:)[\w.\-]+:\s+\S+\s+\S+.*\(round \d+ of \d+\)")
+_TAIL = 20
+
+
+@dataclass
+class FixResult:
+    state: str = "failed"  # done | paused | failed | stopped
+    reason: str = ""
+    worktree: str = ""
+    branch: str = ""
+    agent_starts: int = 0
+
+
+class _Clock:
+    def now(self) -> float:
+        import time
+        return time.monotonic()
+
+    def sleep(self, seconds: float) -> None:
+        import time
+        time.sleep(seconds)
+
+
+def _plan_name(plan_path) -> str:
+    name = Path(plan_path).name
+    for suffix in (".plan.md", ".plan"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return Path(name).stem
+
+
+def _worktree(root: Path, plan: str, worktrees) -> Path:
+    existing = worktrees.for_plan(root, plan)
+    if existing:
+        return Path(getattr(existing, "path", existing))
+    default = worktrees._default_branch(root).removeprefix("origin/")
+    made = worktrees.make(root, "relay", plan, base=f"origin/{default}")
+    return Path(getattr(made, "path", made))
+
+
+def _log_tail(log: Path) -> str:
+    try:
+        return "\n".join(log.read_text(errors="replace").splitlines()[-_TAIL:])
+    except OSError:
+        return ""
+
+
+def _count_starts(log: Path, offset: int) -> tuple[int, int]:
+    """Agent-start lines added to the log after offset, and the new offset."""
+    try:
+        with open(log, "rb") as fh:
+            fh.seek(offset)
+            data = fh.read()
+    except OSError:
+        return 0, offset
+    # only whole lines: leave a half-written last line for the next read
+    end = data.rfind(b"\n") + 1
+    lines = data[:end].decode(errors="replace").splitlines()
+    return sum(1 for line in lines if AGENT_START.search(line)), offset + end
+
+
+def _stop(proc, relay, worktree: Path, run, clock) -> None:
+    try:
+        run([relay, "stop", "--repo", str(worktree)], capture_output=True, text=True, check=False)
+    except OSError:
+        pass
+    deadline = clock.now() + STOP_WAIT
+    while proc.poll() is None and clock.now() < deadline:
+        clock.sleep(POLL)
+    if proc.poll() is None:
+        import os
+        import signal
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (OSError, ProcessLookupError):
+            proc.kill()
+
+
+def _status_line(relay, worktree: Path, run) -> str:
+    try:
+        out = run([relay, "status", "--repo", str(worktree)], capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return ""
+    return (out or "").strip().splitlines()[0] if (out or "").strip() else ""
+
+
+def run_fix(root, plan_path, *, popen=None, clock=None, settings=None, run=None,
+            gitflow=None, worktrees=None, relay: str = "whyline-relay") -> FixResult:
+    import subprocess
+    root = Path(root)
+    popen = popen or subprocess.Popen
+    run = run or subprocess.run
+    clock = clock or _Clock()
+    if gitflow is None:
+        from whyline import gitflow
+    if worktrees is None:
+        from whyline import worktrees
+    if settings is None:
+        try:
+            settings = raaid_settings.load(root)
+        except raaid_settings.SettingsError as exc:
+            return FixResult(reason=str(exc))
+    plan = _plan_name(plan_path)
+    branch = f"relay/{plan}"
+    try:
+        gitflow.before_start(root)
+        worktree = _worktree(root, plan, worktrees)
+    except Exception as exc:
+        return FixResult(reason=f"Could not prepare the worktree: {exc}", branch=branch)
+    result = FixResult(worktree=str(worktree), branch=branch)
+    log = root / ".whyline" / "raaid-fix" / "relay.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    offset = log.stat().st_size if log.exists() else 0  # earlier runs' lines are not this run's starts
+    try:
+        with open(log, "ab") as out:
+            proc = popen([relay, "start", "--repo", str(worktree), "--plan", str(plan_path),
+                          "--branch", branch, "--mode", "auto"],
+                         stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as exc:
+        result.reason = f"whyline-relay could not start: {exc}"
+        return result
+    started = clock.now()
+    limit = settings.fix.max_minutes * 60
+    why = ""
+    while proc.poll() is None:
+        found, offset = _count_starts(log, offset)
+        result.agent_starts += found
+        if clock.now() - started >= limit:
+            why = "time limit"
+        elif result.agent_starts >= settings.fix.agent_budget:
+            why = "agent limit"
+        if why:
+            _stop(proc, relay, worktree, run, clock)
+            result.state, result.reason = "stopped", why
+            return result
+        clock.sleep(POLL)
+    found, offset = _count_starts(log, offset)
+    result.agent_starts += found
+    code = proc.returncode if proc.returncode is not None else proc.poll()
+    if code == 0:
+        result.state = "done"
+    elif code == 2:
+        result.state, result.reason = "paused", _status_line(relay, worktree, run)
+    else:
+        result.state, result.reason = "failed", _log_tail(log)
+    return result
+
+
+__all__ = ["PlanResult", "FixResult", "write_plan", "run_fix", "description", "HEADING", "RULES"]

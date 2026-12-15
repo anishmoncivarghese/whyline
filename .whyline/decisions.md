@@ -53462,3 +53462,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: afb0b9e4827b4e208c56677dbd63f3e2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T05:34:00.422Z"} -->
+
+## 2026-12-15 — run_fix takes injectable run/gitflow/worktrees and a clock with now()/sleep(); relay agent starts counted by an AGENT_START regex on new log lines
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-6
+
+**Because:** gitflow.before_start, worktrees.for_plan and make(kind='relay', base=) do not exist in the repo yet (sdlc-git-flow plan), so they are injected and imported lazily; the relay log format was not visible, so the pattern is one constant to adjust
+
+**Rejected:**
+
+- adding those functions to worktrees.py — task limits edits to fix.py and its tests
+
+**Files:** src/whyline/raaid/fix.py
+
+<!-- whyline-event: c93ff863d68045cabf6f20284c557653 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T05:35:16.341Z"} -->
+
+## 2026-12-15 — Fail RFX-6: AGENT_START regex misses real whyline-relay log lines, gitflow import path is wrong, and _worktree breaks on Worktree objects
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-6
+
+**Because:** Verified against installed whyline_relay/loop.py:502-505 and agents.py:138 that real agent-start lines have format '[HH:MM:SS] ==> <agent>: <action> <task_id> (round N of M)' (with '==> relay:' for non-agent relay lines and '... <agent> still running' for heartbeats), which AGENT_START never matches; plans/sdlc-git-flow.plan.md specifies src/whyline/gitflow.py (not whyline.sdlc.gitflow) and worktrees.for_plan -> Worktree | None (so Path(existing) raises TypeError on a Worktree dataclass).
+
+**Files:** src/whyline/raaid/fix.py, tests/raaid/test_fixrun_relay.py
+
+<!-- whyline-event: 14b900d0481b4976a5c35e6c9dac900f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T05:38:49.627Z"} -->
+
+## 2026-12-15 — AGENT_START matches real relay '==> <agent>: <action> <task> (round N of M)' lines, excluding '==> relay:'
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-6
+
+**Because:** matches whyline_relay loop.py/agents.py output; heartbeats and relay-own lines must not count
+
+**Rejected:**
+
+- loose 'starting agent' regex — never matches real logs
+
+**Files:** src/whyline/raaid/fix.py
+
+<!-- whyline-event: c0807267eb484bb9acb4a3b69a1e3a4b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T05:39:33.908Z"} -->
+
+## 2026-12-15 — Pass RFX-6: all 3 prior issues fixed, run_fix matches spec, and full test suite passes
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-6
+
+**Because:** Verified AGENT_START matches real whyline-relay agent-start lines while excluding relay-own and heartbeat lines, gitflow imports lazily from whyline, _worktree unwraps Worktree.path and normalizes origin/ prefix, and all exit codes, time-limit stop+killpg, agent-budget stop, and worktree reuse behave as specified; uv run pytest -q exited 0 and 15/15 RAAID fix tests passed.
+
+**Files:** src/whyline/raaid/fix.py, tests/raaid/test_fixrun_relay.py
+
+<!-- whyline-event: 862bdcdb45fa4f48853738da1436aab6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T06:09:22.990Z"} -->
+
+## 2026-12-15 — Approve RFX-6: run_fix matches the spec and the tests cover it
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-6
+
+**Because:** gitflow.before_start, worktree reuse or make from origin/<default>, relay start argv with start_new_session, exit 0/2/other, time-limit stop then killpg, AGENT_START against real relay lines, and second-call worktree reuse all match; uv run pytest -q exited 0
+
+**Files:** src/whyline/raaid/fix.py, tests/raaid/test_fixrun_relay.py
+
+<!-- whyline-event: 2fa1822bae444e7b93f177453e176f7b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T06:41:52.920Z"} -->
