@@ -103,7 +103,7 @@ Inputs that must not break (each has a test in the task named):
   4. On success each item gets `store.set_fix(root, id, status="planned", plan=<plan stem>)`.
   Tests with a fake `sdlc`: the description text (a body with ``` inside stays inside its fence, an injection line stays under the heading), the slug suffix, `build=False` passed to create, set_fix for each item, and an error leaving the items To fix.
 
-- [ ] RFX-6: Run the fix with the relay, in the plan's worktree
+- [x] RFX-6: Run the fix with the relay, in the plan's worktree
   Edit `src/whyline/raaid/fix.py` and its tests only.
   `run_fix(root, plan_path, *, popen, clock, settings) -> FixResult(state, reason, worktree, branch, agent_starts)`:
   1. It calls `gitflow.before_start(root)`, then `worktrees.for_plan(root, plan)` or `worktrees.make(root, "relay", plan, base="origin/<default>")`, and starts `whyline-relay start --repo <worktree> --plan <plan_path> --branch relay/<plan> --mode auto` with `start_new_session=True`, output to `.whyline/raaid-fix/relay.log`.
