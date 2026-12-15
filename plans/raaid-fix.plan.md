@@ -85,7 +85,7 @@ Inputs that must not break (each has a test in the task named):
 
 ## Part 2: The fix run
 
-- [ ] RFX-4: Run state, and choosing the items
+- [x] RFX-4: Run state, and choosing the items
   Create `src/whyline/raaid/fixrun.py` and its tests.
   1. `.whyline/raaid-fix/state.json` holds one run: `run_id`, `started_at`, `pid`, `stage` (`planning`, `fixing`, `checking`, `fix_ready`, `pr_open`, `done`, `failed`), `items` (ids), `plan` (file stem), `set` (slug), `branch`, `worktree`, `base_sha`, `head_sha`, `pr` (number and url), `reason`. `load(root) -> RunState | None` and `save(root, state)` (atomic).
   2. `active(root, *, pid_alive) -> RunState | None`: a run whose stage is not `done` or `failed`.
