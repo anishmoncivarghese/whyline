@@ -73,7 +73,7 @@ Inputs that must not break (each has a test in the task named):
   4. `trigger(section) -> whyline.agents.definitions.Trigger` builds a daily or weekly trigger from a section, so RFX-12 can use `agents.schedule.next_due`.
   Tests: defaults, a round trip, each bad value, register and unregister, both `fix_available` refusals and the pass, and the triggers.
 
-- [ ] RFX-3: Import GitHub issues
+- [x] RFX-3: Import GitHub issues
   Create `src/whyline/raaid/github.py` and its tests.
   `import_issues(root, *, run, now) -> ImportResult(added, seen, problems)`:
   1. It runs `gh issue list --state open --limit 200 --json number,title,body,author,labels,url,createdAt,updatedAt` in `root`. With `labels` set, it adds `--label <l>` per label and keeps issues having any of them.
