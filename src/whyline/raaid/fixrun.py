@@ -220,8 +220,8 @@ def _log(root: Path | str, line: str) -> None:
         pass
 
 
-def _mark(root: Path | str, ids, status: str, reason: str = "") -> None:
-    store = _store()
+def _mark(root: Path | str, ids, status: str, reason: str = "", store=None) -> None:
+    store = store or _store()
     for item_id in ids:
         if reason:
             store.set_fix(Path(root), item_id, status=status, reason=reason)
@@ -229,8 +229,8 @@ def _mark(root: Path | str, ids, status: str, reason: str = "") -> None:
             store.set_fix(Path(root), item_id, status=status)
 
 
-def _fail(root: Path | str, state: RunState, reason: str) -> RunState:
-    _mark(root, state.items, "fix_failed", reason)
+def _fail(root: Path | str, state: RunState, reason: str, store=None) -> RunState:
+    _mark(root, state.items, "fix_failed", reason, store=store)
     state.stage, state.reason = "failed", reason
     save(root, state)
     _log(root, f"{state.run_id} failed: {reason}")
@@ -329,6 +329,28 @@ def reap(root: Path | str, *, pid_alive: Callable[[int], bool] = _pid_alive) -> 
     return True
 
 
-__all__ = ["RunState", "FixBusy", "Deps", "STAGES", "new_run", "load", "save", "active",
+def refresh(root: Path | str, *, run=None, store=None, pullrequest=None) -> None:
+    """Settle a run in pr_open from its pull request: merged closes the items as Fixed."""
+    root = Path(root)
+    state = load(root)
+    if state is None or state.stage != "pr_open" or not state.pr:
+        return
+    if pullrequest is None:
+        from whyline.release import pullrequest
+    number, url = state.pr.get("number"), state.pr.get("url", "")
+    found = pullrequest.state(root, number, run=run or subprocess.run)
+    if found == "merged":
+        store = store or _store()
+        for item_id in state.items:
+            store.close(root, item_id, outcome="Fixed",
+                        reason=f"Merged in pull request #{number} ({url})", by="whyline")
+        state.stage, state.reason = "done", ""
+        save(root, state)
+        _log(root, f"{state.run_id} merged: pull request #{number}")
+    elif found == "closed":
+        _fail(root, state, "The pull request was closed without merging", store=store)
+
+
+__all__ = ["refresh", "RunState", "FixBusy", "Deps", "STAGES", "new_run", "load", "save", "active",
            "skip_reason", "choose", "acquire", "release", "state_path", "fix_dir",
            "run_once", "reap"]

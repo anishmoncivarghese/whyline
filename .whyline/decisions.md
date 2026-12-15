@@ -53736,3 +53736,81 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 9b522dc232ab4abcb95cb1bf9ba30bd5 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T14:45:26.124Z"} -->
+
+## 2026-12-15 — planstatus.py created here and refresh takes store/pullrequest as injectable args
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-11
+
+**Because:** raaid-log (store, planstatus) and sdlc-git-flow (release.pullrequest) are not built in this checkout; lazy imports plus injection match changes.approve
+
+**Rejected:**
+
+- stubbing store/pullrequest modules — out of the task's file scope
+
+**Files:** src/whyline/raaid/fixrun.py, src/whyline/raaid/planstatus.py
+
+<!-- whyline-event: c71be0fe44574eee91b19b3022d0017b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T14:48:14.892Z"} -->
+
+## 2026-12-15 — RFX-11 failed testing: refresh ignores injected store on closed PR and eagerly loads store on open PR
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-11
+
+**Because:** Calling fixrun.refresh(root, store=s, pullrequest=closed_pr) raises ModuleNotFoundError because the closed branch calls _fail -> _mark -> _store() instead of using the injected store argument; also store = store or _store() runs before checking pullrequest.state, so open PRs eagerly import store even though open should do nothing. tests/raaid/test_fixrun_refresh.py masked this by monkeypatching fixrun._store instead of passing store=.
+
+**Files:** src/whyline/raaid/fixrun.py, tests/raaid/test_fixrun_refresh.py
+
+<!-- whyline-event: f6179dd6c19e41ae8acf52581c8a31d5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T14:51:26.348Z"} -->
+
+## 2026-12-15 — refresh passes its injected store through _fail/_mark and resolves the store only on merged/closed
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-11
+
+**Because:** Open PR must do nothing, and closed path ignored store=, importing the missing real store
+
+**Rejected:**
+
+- keep eager store lookup — imports store for open PRs
+
+**Files:** src/whyline/raaid/fixrun.py
+
+<!-- whyline-event: a17047cca5a746f191727f338bada4c0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T14:52:10.867Z"} -->
+
+## 2026-12-15 — RFX-11 passed testing: refresh and planstatus behave per spec across all PR states and store injection paths
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-11
+
+**Because:** Verified both prior failure points are fixed (refresh passes injected store through _fail/_mark on closed PRs and does not resolve store on open PRs), all PR states (merged closes items as Fixed by whyline with expected reason and stage done, closed marks items fix_failed with expected reason and stage failed, open is a no-op, non-pr_open/missing state ignored), and all planstatus states (Fix ready, Pull request, Merged only when done with PR, Failed, plus Done/Running/Paused/Planned/blank fallbacks). tests/raaid/test_fixrun_refresh.py (10 passed), tests/raaid/ (all passed), and the full suite (uv run pytest -q) all exited 0.
+
+**Files:** src/whyline/raaid/fixrun.py, src/whyline/raaid/planstatus.py, tests/raaid/test_fixrun_refresh.py
+
+<!-- whyline-event: 50312cea316b4bfca4dec4c5120a1804 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T15:21:40.260Z"} -->
+
+## 2026-12-15 — RFX-11 approved: refresh and planstatus match the spec with genuine coverage
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-11
+
+**Because:** refresh implements all three PR states (merged closes via store.close with outcome Fixed by whyline and the specified reason, stage done; closed-unmerged marks items fix_failed via _fail with the specified reason, stage failed; open is a no-op). Store is resolved only on merged/closed and the injected store is passed through _fail/_mark, so open PRs do not import the missing store. planstatus.status adds Fix ready, Pull request, Merged (done with a PR) and Failed from fixrun.load. Tests cover each PR state and item statuses, Fixed-by-whyline close, store injection without loading the real module, ignored non-pr_open stages, and each new plan status. uv run pytest -q exited 0.
+
+**Rejected:**
+
+- request changes for missing Done/Running/Paused tests — RFX-11 requires each new plan status, which are tested; those fallbacks belong to raaid-log RAAID-10
+- request changes for extra store/pullrequest kwargs on refresh — those modules are not in this checkout; injection matches changes.approve and is required for tests
+
+**Files:** src/whyline/raaid/fixrun.py, src/whyline/raaid/planstatus.py, tests/raaid/test_fixrun_refresh.py
+
+<!-- whyline-event: af0bc2063e4749e69b03b44d0a88e2c9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-15T15:54:29.067Z"} -->
