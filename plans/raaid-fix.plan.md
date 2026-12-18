@@ -179,7 +179,7 @@ Inputs that must not break (each has a test in the task named):
 
 ## Part 3: CLI and console
 
-- [ ] RFX-14: `whyline raaid` sources, fixing and fix commands
+- [x] RFX-14: `whyline raaid` sources, fixing and fix commands
   Edit `src/whyline/raaid/cli.py` and its tests only.
   - `whyline raaid github on|off [--daily | --weekly DAYS] [--at HH:MM] [--label L]…` and `whyline raaid github import` (runs `import_issues` now and prints the counts and problems)
   - `whyline raaid fixing on|off [--daily | --weekly DAYS] [--at HH:MM] [--max-items N]` (refuses `on` with `fix_available`'s reason)
