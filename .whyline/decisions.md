@@ -53908,3 +53908,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 4c0061188e1a4372bb1013c2555b22d3 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-15T18:04:24.688Z"} -->
+
+## 2026-12-18 — raaid CLI: start_fix() is the shared detached-spawn helper; _run left without help= so argparse does not list it
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-14
+
+**Because:** console Fix now (RFX-15) must call the same function as fix now; help=SUPPRESS prints ==SUPPRESS== in argparse
+
+**Rejected:**
+
+- help=argparse.SUPPRESS — still lists _run in --help
+
+**Files:** src/whyline/raaid/cli.py
+
+<!-- whyline-event: c35e7e2ce91247b48e397d226ebb4585 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-18T04:21:35.869Z"} -->
+
+## 2026-12-18 — RFX-14 tester ruling: passed
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RFX-14
+
+**Because:** All 36 raaid CLI tests and all 169 tests/raaid/ tests pass (including test_human_in_loop); full test suite passes (only 2 PATH-dependent release tests failed under bare .venv/bin/pytest and passed 42/42 under uv run pytest). Every RFX-14 subcommand, refusal, TTY/--yes guard, hidden _run entry point, shared start_fix helper, and exit code behaves as specified.
+
+**Files:** src/whyline/raaid/cli.py, tests/raaid/test_cli.py
+
+<!-- whyline-event: d3f9567f645141e0a019f8008bef6146 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-18T04:52:11.871Z"} -->
+
+## 2026-12-18 — RFX-14 reviewer ruling: approved
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-14
+
+**Because:** github/fixing/fix commands, refusals, TTY/--yes guards, hidden _run, and shared start_fix match the task; tests spy on the same functions the console will call; uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Request changes for raaid missing from src/whyline/cli.py — the task forbids that file; RAAID-8 registers the command.
+
+**Files:** src/whyline/raaid/cli.py, tests/raaid/test_cli.py
+
+<!-- whyline-event: 4f8521891e5e468f9af23c1780198a1d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-18T05:26:06.038Z"} -->
