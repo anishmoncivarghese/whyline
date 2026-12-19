@@ -188,7 +188,7 @@ Inputs that must not break (each has a test in the task named):
   Approve and discard ask in a terminal unless `--yes`, and refuse without a terminal unless `--yes`.
   Tests: each command calling the same function the console calls, the refusals, and the exit codes.
 
-- [ ] RFX-15: Sources and Fixing in the RAAID tab, and the Fix ready review
+- [x] RFX-15: Sources and Fixing in the RAAID tab, and the Fix ready review
   Edit `src/whyline/console/raaid_tab.py`, `src/whyline/console/tui.py` (only to open the review screen from a waiting card) and their tests. Create `src/whyline/console/raaid_fix_screen.py` and its tests.
   1. Two buttons in the RAAID tab's header: **Sources** and **Fixing**. Each opens a small form with the RFX-2 settings for its section, saved through `settings.save`. Fixing shows `fix_available`'s reason and keeps its switch off when it isn't available.
   2. **Fix now** in the Fixing form starts the run through the same function as `whyline raaid fix now`, and the header shows `Fixing: <stage> · <plan>` while a run is active.
