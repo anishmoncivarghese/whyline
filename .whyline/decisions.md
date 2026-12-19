@@ -54003,3 +54003,57 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 976b6f2cc8024b5cb810277857945b10 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-19T07:25:04.277Z"} -->
+
+## 2026-12-19 — Put the Fixing docs in a new docs/raaid.md and name fix now and github import in the raaid --help description
+
+**Actor:** grok
+**Role:** implementer
+**Task:** RFX-16
+
+**Because:** No existing docs page described the RAAID log (RAAID-14 has not run), README does not list RAAID, and argparse's raaid --help listing only shows github and fix so the required names had to go in description
+
+**Rejected:**
+
+- sdlc.md Fixing section — that page does not describe the RAAID log; RAAID-14 owns the Export pack appendix
+- README Learn more link — the task says edit README only if it lists RAAID
+- help= on nested parsers only — whyline raaid --help would still omit fix now and github import
+
+**Files:** docs/raaid.md, src/whyline/raaid/cli.py, tests/raaid/test_cli.py
+
+<!-- whyline-event: 6aa37ac6cbe841b5b7dd622a1ebb9d27 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-19T07:56:52.192Z"} -->
+
+## 2026-12-19 — RFX-16 tester ruling: passed
+
+**Actor:** codex
+**Role:** tester
+**Task:** RFX-16
+
+**Because:** The Fixing docs cover Fix it, statuses, GitHub source/import, scheduling, approval/failure paths, manual-only boundaries, and settings; the isolated help-text test passed and uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Fail for top-level raaid not yet being registered — registration is owned by deferred task RAAID-8, while this task owns the raaid parser help and its requested test.
+
+**Files:** docs/raaid.md, src/whyline/raaid/cli.py, tests/raaid/test_cli.py
+
+<!-- whyline-event: afeaafb230a7432d955364b8aeb567e4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-19T08:26:54.822Z"} -->
+
+## 2026-12-19 — RFX-16 reviewer ruling: approved
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-16
+
+**Because:** The Fixing docs cover Fix it, statuses, GitHub source/import, the weekly run, Approve, Fix failed, manual-only boundaries, and settings; README has no RAAID listing to update; raaid --help names fix now and github import; the help test asserts those strings; uv run pytest -q exited 0.
+
+**Rejected:**
+
+- Request a README Learn more link — the task says edit README only if it lists RAAID
+- Request top-level raaid registration — RAAID-8 owns that
+
+**Files:** docs/raaid.md, src/whyline/raaid/cli.py, tests/raaid/test_cli.py
+
+<!-- whyline-event: f44d026ddd004bcba7b8065723cda0f1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-19T08:57:39.552Z"} -->

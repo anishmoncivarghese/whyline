@@ -17,8 +17,18 @@ EXIT_USAGE = 2
 _BY = "cli"
 
 
+_HELP = (
+    "Tick items with Fix it, then a weekly run (or `fix now`) writes a plan, "
+    "fixes them in a worktree, and waits for your Approve. `github import` "
+    "brings open GitHub issues into the log. Nothing is pushed until you "
+    "Approve; merging stays with Who merges. Whyline never writes to GitHub "
+    "issues."
+)
+
+
 def add_parser(subparsers: "argparse._SubParsersAction") -> None:
-    parser = subparsers.add_parser("raaid", help="RAAID sources and the weekly fix run")
+    parser = subparsers.add_parser(
+        "raaid", help="RAAID sources and the weekly fix run", description=_HELP)
     sub = parser.add_subparsers(dest="raaid_command", required=True)
 
     gh = sub.add_parser("github", help="Import open GitHub issues into the RAAID log")

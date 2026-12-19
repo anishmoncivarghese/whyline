@@ -303,6 +303,17 @@ def test_underscore_run_is_hidden_from_help(root, capsys):
     assert "_run" not in capsys.readouterr().out
 
 
+def test_help_names_fix_now_and_github_import(capsys):
+    parser = argparse.ArgumentParser()
+    C.add_parser(parser.add_subparsers(dest="command", required=True))
+    with pytest.raises(SystemExit) as caught:
+        parser.parse_args(["raaid", "--help"])
+    assert caught.value.code == 0
+    text = capsys.readouterr().out
+    assert "fix now" in text
+    assert "github import" in text
+
+
 def test_outside_a_repository(monkeypatch, capsys):
     monkeypatch.setattr(paths, "find_repo_root", lambda start=None: None)
     assert go("fix", "status") == 1
