@@ -22,7 +22,7 @@ command = ["grok", "--output-format", "json", "--permission-mode", "dontAsk", "-
 
 [roles]
 implementer = "claude"
-tester = "antigravity"
+tester = "codex"
 reviewer = "grok"
 release = "claude"
 
