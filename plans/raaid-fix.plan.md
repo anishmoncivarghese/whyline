@@ -195,7 +195,7 @@ Inputs that must not break (each has a test in the task named):
   3. **Review fix** (shown when a run is in fix_ready, and opened from the Fix ready waiting card) opens `RaaidFixScreen`: the summary, **Open worktree** (switches the console into it, like GIT-6's Back button pattern), **Approve**, **Ask for changes** (one line), **Discard** (confirms first), each calling `changes.*` with `by="console"` and the shown sha.
   Tests: both forms saving, Fixing kept off with the reason, Fix now starting the run, the header line, each review button calling its function with the sha, and Discard confirming.
 
-- [ ] RFX-16: Docs
+- [x] RFX-16: Docs
   Edit `docs/` pages that describe the RAAID log (add a "Fixing" section), `README.md` only if it lists RAAID, and `whyline raaid --help` text.
   Covers: ticking with **Fix it**, the statuses, GitHub as a source, the weekly run, Fix ready and Approve, Fix failed, what is never done automatically (ticking, pushing without Approve, merging when Who merges is You, writing to GitHub issues), and the settings.
   Tests: none beyond the suite passing; a test that the help text names `fix now` and `github import`.
