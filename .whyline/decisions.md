@@ -53955,3 +53955,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 4f8521891e5e468f9af23c1780198a1d -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-18T05:26:06.038Z"} -->
+
+## 2026-12-18 — RAAID header, Sources/Fixing forms and Fix ready review built as standalone widgets; raaid_tab.py created because the RAAID tab (RAAID-10) does not exist yet
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-15
+
+**Because:** the task names raaid_tab.py but it is absent; RaaidHeader is ready to mount in the tab, and tui.open_fix_review is the entry point for the header button and waiting card
+
+**Rejected:**
+
+- building the whole RAAID tab — RAAID-10 owns it
+
+**Files:** src/whyline/console/raaid_tab.py
+
+<!-- whyline-event: d4684c2853ae44aeaf38e2b6972fbebb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-18T05:32:22.359Z"} -->
+
+## 2026-12-19 — Pass RFX-15 testing: Sources, Fixing, and Fix ready review behave as specified
+
+**Actor:** codex
+**Role:** tester
+**Task:** RFX-15
+
+**Because:** The focused RFX-15/RAAID/waiting suite passed 201 tests and the full project pytest suite exited 0; coverage exercises settings saves, unavailable fixing state and reason, Fix now, active header status, review actions with console attribution, worktree opening, and discard confirmation
+
+**Files:** src/whyline/console/raaid_tab.py, src/whyline/console/raaid_fix_screen.py, src/whyline/console/tui.py, tests/console/test_raaid_tab.py
+
+<!-- whyline-event: 008ac08fd7f74ebcb5bb4c6588fd938d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-19T06:52:10.146Z"} -->
+
+## 2026-12-19 — Approve RFX-15: Sources, Fixing, and Fix ready review match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** RFX-15
+
+**Because:** Forms save through settings.save, Fixing stays off with fix_available's reason, Fix now calls cli.start_fix, the header shows Fixing: stage · plan, and RaaidFixScreen summary plus Open worktree, Approve, Ask for changes, and Discard call changes.* with by=console; uv run pytest -q exited 0
+
+**Rejected:**
+
+- waiting-card click wiring — assistant cards are display-only and assistant_screen.py is out of file scope; open_fix_review is the hook
+- passing sha into revise and discard — those APIs do not take a sha
+
+**Files:** src/whyline/console/raaid_tab.py, src/whyline/console/raaid_fix_screen.py, src/whyline/console/tui.py, tests/console/test_raaid_tab.py
+
+<!-- whyline-event: 976b6f2cc8024b5cb810277857945b10 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-19T07:25:04.277Z"} -->

@@ -5254,6 +5254,21 @@ class WhylineConsoleApp(App):
         self._sync_mode_indicator()
         self.run_worker(lambda: att.clean_old(target), thread=True)
 
+    def open_fix_review(self, root: Path | None = None) -> None:
+        """Open the RAAID Fix ready review: from the RAAID header or a Fix ready waiting card."""
+        from whyline.console.raaid_fix_screen import RaaidFixScreen
+
+        self.push_screen(RaaidFixScreen(root or self.session.root), self._after_fix_review)
+
+    def _after_fix_review(self, result) -> None:
+        if not result:
+            return
+        kind, text = result
+        if kind == "worktree" and text and Path(text).is_dir():
+            self._switch_repo(Path(text), True)
+        elif kind == "done":
+            self.render_event(SessionEvent(kind="output", text=text))
+
     _ANTIGRAVITY_SKIP = (
         "Skipping Antigravity: this repo isn't trusted in its settings "
         "(Model → Antigravity to ask again)."
