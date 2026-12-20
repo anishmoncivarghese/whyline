@@ -54156,3 +54156,86 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 619dfdee908943b39430911c4915c1f0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-20T09:28:38.426Z"} -->
+
+## 2026-12-20 — readiness why is empty when the agent is ready
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-2
+
+**Because:** AgentStatus always carries why; the spec's else ready is the ready flag, and list_agents will show ready versus a reason
+
+**Rejected:**
+
+- why='ready' — duplicates the boolean and would look like a failure reason
+
+**Files:** src/whyline/connector/agents.py
+
+<!-- whyline-event: cf1d4fb1f67e48ea9437b08856bf87ac -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T10:03:51.905Z"} -->
+
+## 2026-12-20 — not installed wins over turned off in whyline
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-2
+
+**Because:** the spec lists PATH first, and an absent binary cannot be asked even if enabled
+
+**Rejected:**
+
+- check enabled first like account._status_rows — that would hide a missing install behind a settings toggle
+
+**Files:** src/whyline/connector/agents.py
+
+<!-- whyline-event: 406dbd1c526d415183f3ef406670ea57 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T10:03:54.822Z"} -->
+
+## 2026-12-20 — codex fallback DEFAULT_BASE has no sandbox flag so command() raises NoReadOnlyMode
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-2
+
+**Because:** the plan pins DEFAULT_BASE exactly, and read_only_command returns None without -s/--sandbox
+
+**Rejected:**
+
+- add -s workspace-write to DEFAULT_BASE — that would change the specified constant; the usual path uses relaychat.ask.base_command which already has -s
+
+**Files:** src/whyline/connector/agents.py
+
+<!-- whyline-event: e6565623a89b40699992b9d7a520a94c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T10:03:57.634Z"} -->
+
+## 2026-12-20 — CNX-2 passes focused and full-suite testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** CNX-2
+
+**Because:** All specified normalization, fallback command, read-only command, and readiness cases passed in the focused suite, and the full project suite exited 0
+
+**Files:** src/whyline/connector/agents.py
+
+<!-- whyline-event: 845f96d82fe64db5a0b4697d8a0066c0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T10:35:51.066Z"} -->
+
+## 2026-12-20 — CNX-2 approved: agent commands and readiness match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** CNX-2
+
+**Because:** normal, DEFAULT_BASE, command fallback, NoReadOnlyMode, and readiness reasons match the plan; tests cover each name, the gemini alias, unknown names, fallback bases, each read-only command, and each readiness reason; uv run pytest -q exited 0
+
+**Rejected:**
+
+- request changes for missing DEFAULT_BASE literal assertion — constants match the plan and the fallback test already spies that those argv lists are used
+- request changes for extra tests/connector/__init__.py — empty package marker is harmless
+- request changes because codex DEFAULT_BASE raises NoReadOnlyMode — the plan pins that constant, and command correctly refuses a writable argv
+
+**Files:** src/whyline/connector/agents.py
+
+<!-- whyline-event: 59f740754d99418c8c7af026f42e8b46 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T11:09:23.729Z"} -->
