@@ -45,7 +45,7 @@ Inputs that must not break (each has a test in the task named):
   4. `readiness(*, which=shutil.which, enabled=account.enabled_agents) -> list[AgentStatus(name, ready, why)]`: `why` is `not installed` (the program isn't on PATH), `turned off in whyline` (not in enabled agents), else ready.
   Tests: each name and the alias, an unknown name, the fallback base used when base_command is None, each read-only command, and each readiness reason.
 
-- [ ] CNX-3: Settings and projects
+- [x] CNX-3: Settings and projects
   Create `src/whyline/connector/settings.py` and its tests.
   1. `~/.whyline/connector/settings.json`: `max_running` (default 3, 1 to 6), `ask_minutes` (default 10, 1 to 30). `load() -> ConnectorSettings` (defaults when missing; a bad value raises `SettingsError` naming the key) and `save(settings)` (atomic). `WAIT_SECONDS = 50` is a constant.
   2. `projects() -> dict[str, Path]` from `whyline.ideas.setup.list_repos(conn)` (the `whyline idea repos` list), skipping folders that no longer exist.
