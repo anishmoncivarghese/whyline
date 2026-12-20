@@ -31,7 +31,7 @@ Inputs that must not break (each has a test in the task named):
 
 ## Part 1: Asking
 
-- [ ] CNX-1: A read-only mode for Antigravity
+- [x] CNX-1: A read-only mode for Antigravity
   Edit `src/whyline/agents/capabilities.py` and its tests only.
   1. `_antigravity(command) -> list[str]`: drops `--dangerously-skip-permissions`, `--mode <x>` and `--mode=<x>`, then inserts `--mode plan --sandbox` after the program name. A trailing `-p` / `--print` / `--prompt` stays last.
   2. Add `"antigravity": _antigravity` to `READ_ONLY`, replacing the comment that waits for the spike. The spike: on 2026-12-15 `agy --mode plan --sandbox -p <prompt>` answered a repository review and left `git status` clean (checked right after that run, during the RAAID fix brainstorm).
