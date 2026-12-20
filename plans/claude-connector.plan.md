@@ -37,7 +37,7 @@ Inputs that must not break (each has a test in the task named):
   2. Add `"antigravity": _antigravity` to `READ_ONLY`, replacing the comment that waits for the spike. The spike: on 2026-12-15 `agy --mode plan --sandbox -p <prompt>` answered a repository review and left `git status` clean (checked right after that run, during the RAAID fix brainstorm).
   Tests: a plain command, each dropped flag, an existing `--mode accept-edits` replaced, the prompt flag kept last, and `read_only_command("antigravity", ...)` no longer None.
 
-- [ ] CNX-2: Agent commands and readiness
+- [x] CNX-2: Agent commands and readiness
   Create `src/whyline/connector/__init__.py`, `src/whyline/connector/agents.py` and `tests/connector/test_agents.py`.
   1. `AGENTS = ("claude", "codex", "grok", "antigravity")` and `ALIASES = {"gemini": "antigravity"}`. `normal(name) -> str` lowercases, applies the alias, and raises `UnknownAgent` (message `Unknown agent <name>; ask one of: claude, codex, grok, antigravity`) otherwise.
   2. `DEFAULT_BASE = {"claude": ["claude", "-p", "--output-format", "json"], "codex": ["codex", "exec", "--color", "never"], "grok": ["grok", "--output-format", "json", "-p"], "antigravity": ["agy", "-p"]}`.
