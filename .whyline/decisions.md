@@ -54239,3 +54239,92 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 59f740754d99418c8c7af026f42e8b46 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-20T11:09:23.729Z"} -->
+
+## 2026-12-20 — Sort project names in UnknownProject text
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-3
+
+**Because:** list_repos order is JSON insertion order; a stable alphabetical list makes the refusal text testable and readable
+
+**Rejected:**
+
+- keep list_repos order — the message would change if repos were added in a different sequence
+
+**Files:** src/whyline/connector/settings.py
+
+<!-- whyline-event: e0b461c06d8d4b37b0552f64b1efc991 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T11:44:02.192Z"} -->
+
+## 2026-12-20 — save writes only max_running and ask_minutes
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-3
+
+**Because:** CNX-3 ConnectorSettings is those two fields; CNX-6 can add path_saved_at to the dataclass when it records that time
+
+**Rejected:**
+
+- preserve extra JSON keys on save — untested here, and CNX-6 should own that field
+
+**Files:** src/whyline/connector/settings.py
+
+<!-- whyline-event: ebfdc18d55dc4f46896bcadd7358c7b2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T11:44:05.486Z"} -->
+
+## 2026-12-20 — projects tests stub list_repos instead of opening the ideas database
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-3
+
+**Because:** skipping missing folders is this module's behaviour; list_repos already has its own tests
+
+**Rejected:**
+
+- seed kv through store.connect — needs a git+whyline repo and tests the ideas store rather than the skip
+
+**Files:** tests/connector/test_settings.py
+
+<!-- whyline-event: e35762002307427d95a8311a030f5ae0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T11:44:08.208Z"} -->
+
+## 2026-12-20 — Pass CNX-3 settings and projects testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** CNX-3
+
+**Because:** The 45 focused tests passed and an isolated full-suite run reached 100% with exit 0; behavior matches defaults, validation, atomic save, project filtering, and refusal text requirements
+
+**Rejected:**
+
+- Fail due to the initial full-suite temp errors — overlapping pytest runs exhausted temporary-directory capacity, and the isolated rerun passed the same suite
+
+**Files:** src/whyline/connector/settings.py, tests/connector/test_settings.py
+
+<!-- whyline-event: 92474d52044c448eb5fdd8e48957a55b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T16:03:35.733Z"} -->
+
+## 2026-12-20 — CNX-3 approved: connector settings and named-project resolution match the spec
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** CNX-3
+
+**Because:** load/save honor defaults, 1-6/1-30 bounds, SettingsError key names, and atomic_write_json; projects() skips missing folders from list_repos; resolve_project covers empty, path, unknown, and the empty-list hint; tests cover each required case; uv run pytest -q exited 0
+
+**Rejected:**
+
+- request changes to preserve extra JSON keys on save — CNX-3 only has max_running and ask_minutes; CNX-6 owns path_saved_at
+- request changes because projects tests stub list_repos — they still exercise skip-missing-folder, and list_repos is tested elsewhere
+
+**Verdict:** approved
+**Test:** uv run pytest -q: 100% complete, 5 skipped, warnings only (exit 0)
+
+**Files:** src/whyline/connector/settings.py, tests/connector/test_settings.py
+
+<!-- whyline-event: fc8fba73243441069aa2bf192cce71b2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T16:31:24.940Z"} -->
