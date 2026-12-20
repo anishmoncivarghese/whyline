@@ -5242,17 +5242,17 @@ def test_ask_agent_without_read_only_mode_that_edits_a_file_is_refused(tmp_path:
     repo = _init_scratch_repo(tmp_path / "repo")
     (repo / ".whyline" / "relay" / "config.toml").write_text(
         'plan = "plan.md"\n'
-        "[agents.antigravity]\n"
+        "[agents.gemini]\n"
         'adapter = "generic"\n'
-        'command = ["agy", "-p"]\n'
+        'command = ["gemini", "-p"]\n'
         "[roles]\n"
-        'implementer = "antigravity"\n'
+        'implementer = "gemini"\n'
         'reviewer = "claude"\n',
         encoding="utf-8",
     )
     import subprocess
 
-    subprocess.run(["git", "commit", "-qam", "antigravity"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qam", "gemini"], cwd=repo, check=True)
     seen: list[list[str]] = []
 
     def fake_runner(command, prompt, **kwargs):
@@ -5260,13 +5260,13 @@ def test_ask_agent_without_read_only_mode_that_edits_a_file_is_refused(tmp_path:
         (repo / "README.md").write_text("edited by the agent\n", encoding="utf-8")
         return "EXPLANATION: Fixed it myself.\nRECOMMEND: resume\n"
 
-    res = recovery.ask_agent(ConsoleSession(root=repo, agent="antigravity"), runner=fake_runner)
+    res = recovery.ask_agent(ConsoleSession(root=repo, agent="gemini"), runner=fake_runner)
 
-    # Antigravity has no read-only mode: it runs as configured, and the
-    # snapshot check refuses the answer and names the edit.
-    assert seen == [["agy", "-p"]]
+    # A CLI with no read-only mode runs as configured, and the snapshot
+    # check refuses the answer and names the edit.
+    assert seen == [["gemini", "-p"]]
     assert res.status == "modified"
-    assert res.agent == "antigravity"
+    assert res.agent == "gemini"
     assert res.changed_paths == ["README.md"]
     assert res.option is None
 

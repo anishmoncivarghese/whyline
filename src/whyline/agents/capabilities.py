@@ -123,11 +123,39 @@ def _grok(command: list[str]) -> list[str] | None:
     return out
 
 
+# Spike 2026-12-15: `agy --mode plan --sandbox -p <prompt>` answered a
+# repository review and left git status clean (checked right after that
+# run, during the RAAID fix brainstorm). Plan-only `--mode plan` still wrote.
+_ANTIGRAVITY_SKIP = "--dangerously-skip-permissions"
+_ANTIGRAVITY_PROMPT = ("-p", "--print", "--prompt")
+
+
+def _antigravity(command: list[str]) -> list[str]:
+    out: list[str] = []
+    index = 0
+    while index < len(command):
+        token = command[index]
+        name = token.split("=", 1)[0]
+        if name == _ANTIGRAVITY_SKIP:
+            index += 1
+            continue
+        if name == "--mode":
+            index += 1 if "=" in token or not _has_value(command, index) else 2
+            continue
+        out.append(token)
+        index += 1
+    prompt_flag = out.pop() if out and out[-1] in _ANTIGRAVITY_PROMPT else None
+    out[1:1] = ["--mode", "plan", "--sandbox"]
+    if prompt_flag:
+        out.append(prompt_flag)
+    return out
+
+
 READ_ONLY: dict[str, Callable[[list[str]], list[str] | None]] = {
     "codex": _codex,
     "claude": _claude,
     "grok": _grok,
-    # "antigravity": only once the spike verifies a read-only --mode.
+    "antigravity": _antigravity,
 }
 
 

@@ -481,7 +481,7 @@ async def test_setup_buttons_disabled_when_cli_missing(home, tmp_path):
         note = text(screen, "#tl-setup-note")
         assert "grok is not installed" in note
         assert "agy is not installed" in note
-        assert "Agents can't run on Antigravity yet" in note
+        assert "Agents can't run on Antigravity yet" not in note
 
 
 async def test_both_setup_buttons_ask_first(home, tmp_path, monkeypatch):

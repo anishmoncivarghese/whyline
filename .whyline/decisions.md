@@ -54074,3 +54074,85 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 1959a240a517439ca75292550cccbbc4 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-20T02:35:33.239Z"} -->
+
+## 2026-12-20 — Leave antigravity out of UNATTENDED_OK
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-1
+
+**Because:** the 2026-12-15 spike verified agy --mode plan --sandbox left git status clean, not headless or logged-out
+
+**Rejected:**
+
+- add antigravity to UNATTENDED_OK — those checks were not part of this spike
+
+**Files:** src/whyline/agents/capabilities.py
+
+<!-- whyline-event: d2f090edc00f478395cf941c62704b83 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T06:52:52.131Z"} -->
+
+## 2026-12-20 — Update tests that treated antigravity as having no read-only mode
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-1
+
+**Because:** adding it to READ_ONLY makes can_run true, so pytest -q failed until those assertions matched
+
+**Rejected:**
+
+- leave the five tests failing — the plan requires uv run pytest -q to pass
+- edit production outside capabilities.py — tools_screens already gates the cannot-run note on can_run
+
+**Files:** tests/agents/test_runner_tools.py, tests/console/test_jobs_screens.py, tests/console/test_recovery.py, tests/console/test_tools_screens.py, tests/jobs/test_review.py
+
+<!-- whyline-event: 9e8f3a510e3d4160a98489378e354fb9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T06:52:55.097Z"} -->
+
+## 2026-12-20 — Recovery no-read-only test now uses gemini, not antigravity
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-1
+
+**Because:** the test is about a CLI with no READ_ONLY rewrite; antigravity now has one
+
+**Rejected:**
+
+- keep antigravity and expect the rewritten argv — that would no longer cover the no-read-only path
+
+**Files:** tests/console/test_recovery.py
+
+<!-- whyline-event: ae103446087044158df56cc332723ad6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T06:52:57.741Z"} -->
+
+## 2026-12-20 — CNX-1 passes behavioral and full-suite testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** CNX-1
+
+**Because:** Antigravity commands are rewritten to plan+sandbox, unsafe and existing mode flags are removed, trailing prompt flags remain last, integration expectations pass, and both focused and full pytest runs exited 0
+
+**Files:** src/whyline/agents/capabilities.py
+
+<!-- whyline-event: ad7fd15a333d4b7e81ac541fce89a935 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T08:30:40.690Z"} -->
+
+## 2026-12-20 — Approve CNX-1: Antigravity read-only rewrite matches the spec and tests pass
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** CNX-1
+
+**Because:** agy commands drop skip-permissions and existing --mode flags, insert --mode plan --sandbox after the program, keep trailing -p/--print/--prompt last, READ_ONLY maps antigravity, required tests cover each case, integration tests follow can_run, and uv run pytest -q exited 0
+
+**Rejected:**
+
+- block on .whyline/relay/config.toml — relay timeout and grok wait settings, not a product defect
+
+**Files:** src/whyline/agents/capabilities.py
+
+<!-- whyline-event: 619dfdee908943b39430911c4915c1f0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T09:28:38.426Z"} -->

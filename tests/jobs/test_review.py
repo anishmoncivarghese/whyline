@@ -367,9 +367,7 @@ def test_provider_choice_follows_enabled_rules() -> None:
     assert calls == []
     assert not review.profile_draft_path().exists()
 
-    # Unsupported / non-read-only provider name raises ReviewError.
-    with pytest.raises(review.ReviewError, match="Unsupported provider"):
-        review.run(cli="antigravity")
+    # Unsupported provider name raises ReviewError.
     with pytest.raises(review.ReviewError, match="Unsupported provider"):
         review.run(cli="not-a-cli")
 

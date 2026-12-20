@@ -345,13 +345,13 @@ async def test_review_cv_shows_progress_edits_accept_saves_edited_text_and_disca
         app.push_screen(screen)
         await pilot.pause()
 
-        # Disabled claude and non-read-only antigravity are never offered.
+        # Disabled claude is never offered.
         offered = [
             v
             for _label, v in screen.query_one("#jh-review-cli", tui.Select)._options
             if v is not tui.Select.BLANK
         ]
-        assert offered == ["codex", "grok"]
+        assert offered == ["codex", "grok", "antigravity"]
         assert screen.query_one("#jh-review-cli", tui.Select).value == "codex"
         assert screen.query_one("#jh-review-panel").has_class("-hidden")
 

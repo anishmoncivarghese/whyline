@@ -155,7 +155,48 @@ def test_denials():
 
 def test_unattended_list():
     assert all(c.can_run_unattended(x) for x in ("claude", "codex", "grok"))
-    assert not c.can_run("antigravity")  # spike: --mode plan still wrote files
+    assert c.can_run("antigravity")
+    assert not c.can_run_unattended("antigravity")
+
+
+def test_antigravity_read_only_adds_plan_and_sandbox():
+    assert c.read_only_command("antigravity", ["agy"]) == [
+        "agy", "--mode", "plan", "--sandbox"]
+
+
+def test_antigravity_drops_skip_permissions():
+    assert c.read_only_command(
+        "antigravity", ["agy", "--dangerously-skip-permissions"],
+    ) == ["agy", "--mode", "plan", "--sandbox"]
+
+
+def test_antigravity_drops_mode_flag_and_value():
+    assert c.read_only_command(
+        "antigravity", ["agy", "--mode", "accept-edits"],
+    ) == ["agy", "--mode", "plan", "--sandbox"]
+
+
+def test_antigravity_drops_attached_mode_flag():
+    assert c.read_only_command(
+        "antigravity", ["agy", "--mode=accept-edits"],
+    ) == ["agy", "--mode", "plan", "--sandbox"]
+
+
+def test_antigravity_replaces_existing_accept_edits_mode():
+    assert c.read_only_command(
+        "antigravity",
+        ["agy", "--mode", "accept-edits", "--output-format", "json"],
+    ) == ["agy", "--mode", "plan", "--sandbox", "--output-format", "json"]
+
+
+@pytest.mark.parametrize("flag", ("-p", "--print", "--prompt"))
+def test_antigravity_prompt_flag_stays_last(flag):
+    assert c.read_only_command("antigravity", ["agy", flag]) == [
+        "agy", "--mode", "plan", "--sandbox", flag]
+
+
+def test_antigravity_read_only_command_is_not_none():
+    assert c.read_only_command("antigravity", ["agy", "-p"]) is not None
 
 
 # Every way around a blocklist found while reviewing AG-4. The read-only grok

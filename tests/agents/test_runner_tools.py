@@ -98,11 +98,9 @@ def test_grok_needs_its_saved_entry(repo, monkeypatch):
     assert runner.usable_clis(agent) == ["grok", "claude"]
 
 
-def test_antigravity_dropped_while_can_run_refuses_then_offered(repo, monkeypatch):
+def test_antigravity_offered_when_saved(repo, monkeypatch):
     agent = _with_tools(repo, "claude", ("antigravity", "codex"))
     _saved(monkeypatch, {"antigravity"})
-    assert runner.usable_clis(agent) == ["claude", "codex"]
-    monkeypatch.setitem(capabilities.READ_ONLY, "antigravity", lambda command: command)
     assert runner.usable_clis(agent) == ["claude", "antigravity", "codex"]
     _saved(monkeypatch, set())
     assert runner.usable_clis(agent) == ["claude", "codex"]
