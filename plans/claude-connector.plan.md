@@ -52,7 +52,7 @@ Inputs that must not break (each has a test in the task named):
   3. `resolve_project(name) -> Path | None`: None for an empty name (no project). A name containing `/`, `\`, or starting with `.` or `~` raises `UnknownProject` (`Name a project, not a path. Projects: <names or "none yet; add one with whyline idea repos add <name> <path>">`). An unknown name raises the same with `Unknown project <name>.` first.
   Tests: defaults, round trip, each bad value, projects with a missing folder skipped, each refusal and its text, and the empty list's hint.
 
-- [ ] CNX-4: Questions as background jobs
+- [x] CNX-4: Questions as background jobs
   Create `src/whyline/connector/jobs.py` and its tests.
   1. A job is `~/.whyline/connector/jobs/<id>.json` (`id` is 12 hex characters): `agent`, `project`, `folder`, `question`, `started_at`, `pid`, `state` (`running`, `done`, `failed`, `stopped`), `answer`, `seconds`.
   2. `start(agent, question, project, *, spawn, settings) -> Job`: normalises the agent (CNX-2) and resolves the project (CNX-3) before anything runs; refuses with `<n> questions are already running; collect them with get_answer first` when `running_count() >= max_running`; writes the job, then `spawn(["<whyline>", "connector", "_ask", id])` detached (reuse `whyline.agents.tick.detached`).
