@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import importlib
+import os
 import re
+import signal
+import subprocess
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -193,6 +196,33 @@ def _count_starts(log: Path, offset: int) -> tuple[int, int]:
     return sum(1 for line in lines if AGENT_START.search(line)), offset + end
 
 
+def _on_windows() -> bool:
+    return os.name == "nt"
+
+
+def _group() -> dict:
+    """Start the relay in its own process group, so a stop can end its agents too."""
+    if _on_windows():
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    return {"start_new_session": True}
+
+
+def _kill(proc, run) -> None:
+    """End the relay and every agent it started. Windows has no killpg: taskkill /T ends the tree."""
+    if _on_windows():
+        try:
+            run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, text=True, check=False)
+        except OSError:
+            pass
+        if proc.poll() is None:
+            proc.kill()
+        return
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (OSError, AttributeError):
+        proc.kill()
+
+
 def _stop(proc, relay, worktree: Path, run, clock) -> None:
     try:
         run([relay, "stop", "--repo", str(worktree)], capture_output=True, text=True, check=False)
@@ -202,12 +232,7 @@ def _stop(proc, relay, worktree: Path, run, clock) -> None:
     while proc.poll() is None and clock.now() < deadline:
         clock.sleep(POLL)
     if proc.poll() is None:
-        import os
-        import signal
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-        except (OSError, ProcessLookupError):
-            proc.kill()
+        _kill(proc, run)
 
 
 def _status_line(relay, worktree: Path, run) -> str:
@@ -249,7 +274,7 @@ def run_fix(root, plan_path, *, popen=None, clock=None, settings=None, run=None,
         with open(log, "ab") as out:
             proc = popen([relay, "start", "--repo", str(worktree), "--plan", str(plan_path),
                           "--branch", branch, "--mode", "auto"],
-                         stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+                         stdout=out, stderr=subprocess.STDOUT, **_group())
     except OSError as exc:
         result.reason = f"whyline-relay could not start: {exc}"
         return result

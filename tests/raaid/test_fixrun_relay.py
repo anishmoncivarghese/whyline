@@ -6,6 +6,11 @@ from whyline.raaid import fix
 from whyline.raaid import settings as raaid_settings
 
 
+# Paths as the code passes them on: str(Path(...)) uses backslashes on Windows.
+WT = str(Path("/wt/raaid-fix-x"))
+PLAN = "/r/plans/raaid-fix-x.plan.md"
+
+
 def settings(**fix_kw):
     base = raaid_settings.RaaidSettings()
     return replace(base, fix=replace(base.fix, **fix_kw))
@@ -111,18 +116,21 @@ def test_exit_zero_is_done(tmp_path):
     res = env.go()
     assert (res.state, res.reason) == ("done", "")
     args, kw = env.popens[0]
-    assert args == ["whyline-relay", "start", "--repo", "/wt/raaid-fix-x", "--plan", "/r/plans/raaid-fix-x.plan.md",
+    assert args == ["whyline-relay", "start", "--repo", WT, "--plan", PLAN,  # passed on as given
                     "--branch", "relay/raaid-fix-x", "--mode", "auto"]
-    assert kw["start_new_session"] is True
+    if fix._on_windows():
+        assert kw["creationflags"] == fix.subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        assert kw["start_new_session"] is True
     assert env.made == [("relay", "raaid-fix-x", "origin/main")]
-    assert (res.worktree, res.branch) == ("/wt/raaid-fix-x", "relay/raaid-fix-x")
+    assert (res.worktree, res.branch) == (WT, "relay/raaid-fix-x")
 
 
 def test_exit_two_is_paused_with_status_first_line(tmp_path):
     env = Env(tmp_path, code=2)
     res = env.go()
     assert (res.state, res.reason) == ("paused", "paused: waiting on you")
-    assert ["whyline-relay", "status", "--repo", "/wt/raaid-fix-x"] in env.runs
+    assert ["whyline-relay", "status", "--repo", WT] in env.runs
 
 
 def test_other_exit_is_failed_with_last_20_log_lines(tmp_path):
@@ -139,15 +147,18 @@ def test_time_limit_stops_then_waits(tmp_path):
     s = settings(max_minutes=1)
     res = env.go(s)
     assert (res.state, res.reason) == ("stopped", "time limit")
-    assert ["whyline-relay", "stop", "--repo", "/wt/raaid-fix-x"] in env.runs
+    assert ["whyline-relay", "stop", "--repo", WT] in env.runs
     assert not env.proc.killed
 
 
 def test_time_limit_kills_group_when_stop_ignored(tmp_path, monkeypatch):
     env = Env(tmp_path, code=None, stops=False)
     killed = []
-    monkeypatch.setattr("os.getpgid", lambda pid: 99)
-    monkeypatch.setattr("os.killpg", lambda pg, sig: (killed.append((pg, sig)), setattr(env.proc, "killed", True)))
+    monkeypatch.setattr(fix, "_on_windows", lambda: False)
+    # raising=False: Windows has no getpgid or killpg, and this pins the POSIX path there too.
+    monkeypatch.setattr(fix.os, "getpgid", lambda pid: 99, raising=False)
+    monkeypatch.setattr(fix.os, "killpg", lambda pg, sig: (killed.append((pg, sig)), setattr(env.proc, "killed", True)),
+                        raising=False)
     s = settings(max_minutes=1)
     res = env.go(s)
     assert (res.state, res.reason) == ("stopped", "time limit")
@@ -166,7 +177,7 @@ def test_agent_limit_stops(tmp_path):
     s = settings(agent_budget=3)
     res = env.go(s)
     assert (res.state, res.reason, res.agent_starts) == ("stopped", "agent limit", 3)
-    assert ["whyline-relay", "stop", "--repo", "/wt/raaid-fix-x"] in env.runs
+    assert ["whyline-relay", "stop", "--repo", WT] in env.runs
 
 
 def test_worktree_reused_on_second_call(tmp_path):
@@ -174,7 +185,7 @@ def test_worktree_reused_on_second_call(tmp_path):
     env.go()
     env.go()
     assert len(env.made) == 1
-    assert env.popens[1][0][3] == "/wt/raaid-fix-x"
+    assert env.popens[1][0][3] == WT
 
 
 def test_worktree_object_is_reused_by_path(tmp_path):
@@ -182,8 +193,8 @@ def test_worktree_object_is_reused_by_path(tmp_path):
     env.existing = SimpleNamespace(path=Path("/wt/obj"))
     res = env.go()
     assert env.made == []
-    assert env.popens[0][0][3] == "/wt/obj"
-    assert res.worktree == "/wt/obj"
+    assert env.popens[0][0][3] == str(Path("/wt/obj"))
+    assert res.worktree == str(Path("/wt/obj"))
 
 
 def test_before_start_failure_is_failed(tmp_path):
@@ -195,3 +206,39 @@ def test_before_start_failure_is_failed(tmp_path):
     env.gitflow = SimpleNamespace(before_start=boom)
     res = env.go()
     assert res.state == "failed" and "dirty" in res.reason and not env.popens
+
+
+def test_time_limit_on_windows_ends_the_tree_with_taskkill(tmp_path, monkeypatch):
+    """Windows has no killpg: the stop ends the relay and its agents with taskkill /T."""
+    env = Env(tmp_path, code=None, stops=False)
+    monkeypatch.setattr(fix, "_on_windows", lambda: True)
+    real_run = env.run
+
+    def run(args, **kw):
+        if args[0] == "taskkill":
+            env.runs.append(args)
+            env.proc.killed = True
+            return SimpleNamespace(stdout="", returncode=0)
+        return real_run(args, **kw)
+
+    env.run = run
+    res = env.go(settings(max_minutes=1))
+    assert (res.state, res.reason) == ("stopped", "time limit")
+    assert ["taskkill", "/T", "/F", "/PID", "4242"] in env.runs
+    assert env.popens[0][1]["creationflags"] == getattr(fix.subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+
+def test_windows_kill_falls_back_to_kill_when_taskkill_is_missing(tmp_path, monkeypatch):
+    env = Env(tmp_path, code=None, stops=False)
+    monkeypatch.setattr(fix, "_on_windows", lambda: True)
+    real_run = env.run
+
+    def run(args, **kw):
+        if args[0] == "taskkill":
+            raise FileNotFoundError("taskkill")
+        return real_run(args, **kw)
+
+    env.run = run
+    res = env.go(settings(max_minutes=1))
+    assert (res.state, res.reason) == ("stopped", "time limit")
+    assert env.proc.killed

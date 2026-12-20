@@ -54057,3 +54057,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f44d026ddd004bcba7b8065723cda0f1 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-19T08:57:39.552Z"} -->
+
+## 2026-12-20 — raaid fix runner starts the relay in a new process group per platform and ends it with taskkill /T on Windows
+
+**Actor:** claude
+**Role:** implementer
+**Task:** RFX-6
+
+**Because:** os.killpg/getpgid do not exist on Windows, so a fix run hitting its time limit would crash there; v0.3.88 CI failed on both Windows jobs
+
+**Rejected:**
+
+- proc.kill() alone on Windows — leaves the relay's agent processes running
+
+**Files:** src/whyline/raaid/fix.py
+
+<!-- whyline-event: 1959a240a517439ca75292550cccbbc4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T02:35:33.239Z"} -->
