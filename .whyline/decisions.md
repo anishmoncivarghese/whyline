@@ -54328,3 +54328,181 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: fc8fba73243441069aa2bf192cce71b2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-20T16:31:24.940Z"} -->
+
+## 2026-12-20 — run() is agents.run-shaped; default path Popen plus raaid _kill
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-4
+
+**Because:** tests fake run as the agent; production must kill the process group on timeout, Windows included via taskkill /T
+
+**Rejected:**
+
+- always call whyline_relay.agents.run — start_new_session and killpg fail on Windows
+- subprocess.run with timeout — kills the process, not the group
+
+**Files:** src/whyline/connector/jobs.py
+
+<!-- whyline-event: 9aea3cfbb508426faaf1f5fe9182be55 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T17:07:56.374Z"} -->
+
+## 2026-12-20 — timeout_seconds is ask_minutes times 60
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-4
+
+**Because:** the setting is minutes; agents.run and the wait loop need seconds
+
+**Rejected:**
+
+- pass ask_minutes as the timeout — a 10-minute setting would kill the agent in 10 seconds
+
+**Files:** src/whyline/connector/jobs.py
+
+<!-- whyline-event: 2ac899ab868449a288c48b1d45bb529d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T17:07:59.536Z"} -->
+
+## 2026-12-20 — agent logs and Codex -o files go under connector/jobs, not the project
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-4
+
+**Because:** the connector is read-only; writing output.log in the project would change it
+
+**Rejected:**
+
+- log_path in the project folder as default_ask_agent does for its temp dir — here cwd may be a named project
+
+**Files:** src/whyline/connector/jobs.py
+
+<!-- whyline-event: d5559cf8b2ed40768ec9030a92ed9a6d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T17:08:02.196Z"} -->
+
+## 2026-12-20 — tests stub relaychat.ask.base_command so Codex has a sandbox flag
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-4
+
+**Because:** DEFAULT_BASE for codex has no -s, so command() raises NoReadOnlyMode in an empty temp folder
+
+**Rejected:**
+
+- change DEFAULT_BASE in CNX-2 — out of this task
+
+**Files:** tests/connector/test_jobs.py
+
+<!-- whyline-event: ba65d16e37d2451da191d66671ab3f9b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T17:08:04.640Z"} -->
+
+## 2026-12-20 — Fail CNX-4 because a default detached start can be stopped before _ask records its PID
+
+**Actor:** codex
+**Role:** tester
+**Task:** CNX-4
+
+**Because:** whyline.agents.tick.detached returns None, so start persists pid 0; an immediate get with the real pid check deterministically changes the new running job to stopped with 'stopped: whyline was not running'
+
+**Rejected:**
+
+- Pass on the green suite — the task tests fake spawn and never exercise detached's None return contract
+
+**Files:** src/whyline/connector/jobs.py
+
+<!-- whyline-event: b8f0a2a571b14d88a2949ca8a4daa92a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T17:39:36.836Z"} -->
+
+## 2026-12-20 — pid 0 means the detached child has not recorded itself yet; get does not treat it as dead
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-4
+
+**Because:** tick.detached returns None so start persists pid 0 until run_job writes os.getpid(); an immediate get with the real pid check was marking a live job stopped
+
+**Rejected:**
+
+- change detached() to return the Popen pid — CNX-4 may only edit jobs.py and its tests; existing callers ignore the return
+- leave pid 0 as dead — that is the production launcher contract the tester reproduced
+
+**Files:** src/whyline/connector/jobs.py
+
+<!-- whyline-event: 8c35561df8434e55a095148ab31f2071 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T18:13:14.802Z"} -->
+
+## 2026-12-20 — Fail CNX-4 because run_job's default Popen wait deadlocks on unread pipes
+
+**Actor:** grok
+**Role:** tester
+**Task:** CNX-4
+
+**Because:** When run is None, run_job Popen-s with stdout and stderr PIPEd and only poll()s until the timeout; a child that writes more than the OS pipe buffer blocks on write and is then recorded as stopped: no answer in N minutes. Reproduced: print('tiny-ok') -> done, 200KB stdout -> that timeout. CNX-7 _ask calls run_job with no run fake, and real agent CLIs exceed 64KB. pid 0 as still-starting is fixed.
+
+**Rejected:**
+
+- Pass on the green suite — tests inject run() and never exercise the default Popen wait loop
+
+**Files:** src/whyline/connector/jobs.py
+
+<!-- whyline-event: 3435b99a4fb54785a25134a2aec8ea56 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T19:17:32.988Z"} -->
+
+## 2026-12-20 — Drain run_job pipes with communicate on a thread
+
+**Actor:** grok
+**Role:** implementer
+**Task:** CNX-4
+
+**Because:** When run is None, Popen with PIPEd stdout/stderr and poll-only wait deadlocks once the child writes more than the OS pipe buffer; _ask calls that path and real agent CLIs exceed 64KB
+
+**Rejected:**
+
+- Default run to whyline_relay.agents.run — its timeout is SIGTERM then SIGKILL, not raaid/fix.py _kill
+- Redirect stdout/stderr to files and keep poll() — communicate on a thread keeps stderr separate for the failure first-line and is the reviewer's first option
+
+**Files:** src/whyline/connector/jobs.py
+
+<!-- whyline-event: ab8bc04ff78c4eab9650842bd84f16e5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T19:51:42.896Z"} -->
+
+## 2026-12-20 — Pass CNX-4: jobs start, run, wait, get, and log as specified; default Popen wait drains pipes
+
+**Actor:** grok
+**Role:** tester
+**Task:** CNX-4
+
+**Because:** 34 jobs tests pass including 200KB stdout/stderr without deadlock; independent probe confirmed tiny output, large write, stderr failure text, prompt as last argv, timeout kill of the agent and its grandchild, missing program, and the log line; uv run pytest -q exited 0 with 5 skipped
+
+**Rejected:**
+
+- fail on untested Windows taskkill — _kill matches raaid/fix.py and this run is POSIX
+- fail on drain-thread join(1) after kill — timeout does not use drained output; the agent and grandchild were dead after SIGKILL
+
+**Files:** src/whyline/connector/jobs.py, tests/connector/test_jobs.py
+
+<!-- whyline-event: 82002a2ebe484e09b9b35f10ada7f8d0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T20:23:33.249Z"} -->
+
+## 2026-12-20 — Approve CNX-4: background jobs start, run, wait, get, and log as specified
+
+**Actor:** grok
+**Role:** reviewer
+**Task:** CNX-4
+
+**Because:** Jobs match the spec: start normalises and resolves before spawn, run_job drains pipes and kills the process group on timeout, get/wait/running_count treat pid 0 as still starting, and tests cover the required cases including a 200KB write; uv run pytest -q exited 0 with 5 skipped
+
+**Rejected:**
+
+- request changes for Codex DEFAULT_BASE NoReadOnlyMode in an empty folder — CNX-2 pinned that constant and CNX-4 may only edit jobs.py
+- request changes for untested Windows taskkill — _kill matches raaid/fix.py and this run is POSIX
+
+**Verdict:** approved
+**Test:** uv run pytest -q: 100% complete, 5 skipped, warnings only (exit 0)
+
+**Files:** src/whyline/connector/jobs.py, tests/connector/test_jobs.py
+
+<!-- whyline-event: 9dc3645d0f1f4819bc476f0a78a709e6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-20T20:57:52.337Z"} -->
