@@ -41,6 +41,7 @@ Finished plans are in `plans/done/`.
 | 9 | | `self-improvement-2-fix.plan.md` | IMP-11, IMP-12, IMP-18, IMP-19, IMP-40..43 | part 1, whyline-relay 0.2.43 (model overrides). IMP-13..17 and IMP-20..23 moved to raaid-fix |
 | 9 | | `self-improvement-3-report-console.plan.md` | IMP-24..26, IMP-28..37, IMP-44..46 (IMP-27 moved to raaid-fix) | part 2, telegram-daily-use (WAIT), watch-agents (CKN-3, quiet hours), sdlc-done, sdlc-product-owner and raaid-log (suggestions) |
 | 10 | Trading desk | `trading-desk.plan.md` | TRD-1..15 | |
+| Any time | Claude connector | `claude-connector.plan.md` | CNX-1..9 | none. Added 2026-12-20: ask Codex, Grok, Antigravity or Claude from the Claude app's chat on the Mac, read-only, about a named project |
 | Any time | Done | `done/windows-release-gate.plan.md` | WIN-1 | done 2026-11-23: three green CI runs on 30c6fa8 with Windows gating; release.yml tests Windows; released as whyline 0.3.82 |
 
 ## Rules
