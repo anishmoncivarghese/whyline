@@ -156,6 +156,7 @@ def test_time_limit_kills_group_when_stop_ignored(tmp_path, monkeypatch):
     killed = []
     monkeypatch.setattr(fix, "_on_windows", lambda: False)
     # raising=False: Windows has no getpgid or killpg, and this pins the POSIX path there too.
+    monkeypatch.setattr(fix.signal, "SIGKILL", 9, raising=False)
     monkeypatch.setattr(fix.os, "getpgid", lambda pid: 99, raising=False)
     monkeypatch.setattr(fix.os, "killpg", lambda pg, sig: (killed.append((pg, sig)), setattr(env.proc, "killed", True)),
                         raising=False)
