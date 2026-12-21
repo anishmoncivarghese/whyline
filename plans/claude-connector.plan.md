@@ -80,7 +80,7 @@ Inputs that must not break (each has a test in the task named):
   4. `remove() -> str` deletes only `mcpServers.whyline` and writes atomically; with no entry it returns `Not added.` and writes nothing.
   Tests with HOME in tmp_path: add to a missing file, add keeping two other servers and a top-level key, the backup made once, invalid JSON untouched, re-adding updates the entry, each status, remove keeping the others, and remove with no entry.
 
-- [ ] CNX-7: `whyline connector`
+- [x] CNX-7: `whyline connector`
   Create `src/whyline/connector/cli.py` and its tests. Edit `src/whyline/cli.py` to register it.
   - `serve` (CNX-5), `setup` (CNX-6 `add` with `shutil.which("whyline")` and this shell's `PATH`; fails with `whyline isn't on your PATH` when not found), `remove`, `status` (the state, the whyline path, when PATH was saved, the agents' readiness, the projects, the limits), `settings [--max-running N] [--ask-minutes N]`, and the hidden `_ask <id>` (CNX-4 `run_job`).
   Tests: each subcommand calling the same function the console calls, setup without whyline on PATH, and the exit codes.
