@@ -93,7 +93,7 @@ Inputs that must not break (each has a test in the task named):
   4. The last 20 lines of the log: time, agent, project, state, seconds.
   Tests: each status, Add and Remove calling `claude_app`, Remove's confirm, Update, the limits saved, and the log list.
 
-- [ ] CNX-9: The connector only reads, and docs
+- [x] CNX-9: The connector only reads, and docs
   Create `tests/connector/test_read_only.py` and `docs/connector.md`. Edit `README.md` only if it lists integrations.
   1. For every agent in `AGENTS`, `agents.command(agent, tmp_path)` equals `capabilities.read_only_command(agent, <its base>)`, and no argv contains `--dangerously-skip-permissions`, `--yolo`, `--always-approve`, `--mode accept-edits`, `--mode auto`, or `-s workspace-write`.
   2. An AST scan of `src/whyline/connector/` finds no call to the relay, the queue, `release`, `git push`, `pullrequest` or `subprocess` outside `jobs.run_job` and `claude_app`.
