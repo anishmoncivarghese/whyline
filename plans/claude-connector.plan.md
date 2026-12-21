@@ -72,7 +72,7 @@ Inputs that must not break (each has a test in the task named):
 
 ## Part 2: Setup, console and checks
 
-- [ ] CNX-6: Adding to the Claude app
+- [x] CNX-6: Adding to the Claude app
   Create `src/whyline/connector/claude_app.py` and its tests.
   1. `config_path() -> Path` is `~/Library/Application Support/Claude/claude_desktop_config.json`.
   2. `status() -> AppStatus(state, whyline_path, path_saved_at)`: `not added`, `added`, or `points elsewhere` (the entry's command isn't today's `shutil.which("whyline")`, or that file no longer exists); `unreadable` when the file isn't valid JSON.
