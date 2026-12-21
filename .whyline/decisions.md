@@ -54687,3 +54687,54 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 06125094df8846018a079112e3ee5906 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-21T19:45:30.499Z"} -->
+
+## 2026-12-21 — Connector ask_agents keeps jobs already started when the running limit refuses a later agent
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** CNX-5
+
+**Because:** the job ids are Claude's only way to collect those answers; ask_agents allows 4 while the default limit is 3
+
+**Rejected:**
+
+- refuse the whole call up front — wastes a slot check race and still loses jobs if another ask starts meanwhile
+
+**Files:** src/whyline/connector/serve.py
+
+<!-- whyline-event: 29175813724d440db79afacef92f1c84 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T19:50:32.817Z"} -->
+
+## 2026-12-21 — Connector commands drop a --settings file the folder lacks
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** CNX-2
+
+**Because:** end-to-end check: a no-project question runs in an empty temp folder and claude refused to start with Settings file not found; plan tests missed it
+
+**Rejected:**
+
+- ship as built — every no-project ask to claude would fail
+
+**Files:** src/whyline/connector/agents.py
+
+<!-- whyline-event: cf320d16bdeb4b7abc271257a8b2c61b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T19:50:32.993Z"} -->
+
+## 2026-12-21 — Raised connector relay timeout to 90 min mid-run, reset to none after; gave grok a 90-min background wait and a foreground-tests rule
+
+**Actor:** claude
+**Role:** operator
+**Task:** CNX-1
+
+**Because:** the full suite takes 35-60 min here, so 30 min cut off honest test turns; grok ended a review while tests ran in the background and exited after 600 s
+
+**Rejected:**
+
+- keep 30 min — every test turn would time out
+
+**Files:** .whyline/relay/config.toml
+
+<!-- whyline-event: 66fbc1fa0eb94e8ca793b0967623d7b9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T19:50:33.158Z"} -->
