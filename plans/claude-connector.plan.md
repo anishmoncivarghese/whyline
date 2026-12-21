@@ -62,7 +62,7 @@ Inputs that must not break (each has a test in the task named):
   6. `running_count(*, pid_alive) -> int` counts running jobs with a live pid.
   Tests with fakes for spawn, run, clock and pid_alive: start writing the job and spawning once, the limit refusal text, an unknown agent and project refused before spawning, run_job's answer, each failure text, the timeout, the temporary folder removed, the log line, get's refusals and the dead-pid stop, and wait returning early when done.
 
-- [ ] CNX-5: The MCP server Claude talks to
+- [x] CNX-5: The MCP server Claude talks to
   Create `src/whyline/connector/serve.py` and its tests.
   1. `Server.handle(message) -> dict | None` speaks JSON-RPC 2.0 like `whyline/tools/serve.py`: `initialize` (protocol `whyline.tools.mcp.PROTOCOL_VERSION`, server name `whyline`), `notifications/initialized` (no reply), `tools/list`, `tools/call`; anything else is error -32601.
   2. Tools and their input schemas: `list_agents {}`, `list_projects {}`, `ask_agent {agent: string, question: string, project?: string}`, `ask_agents {agents: string[] (1 to 4), question: string, project?: string}`, `get_answer {job_id: string}`. Each description says the agents only read and change nothing; `ask_*` and `get_answer` say: `If the result says still working, call get_answer with its job id later.` `list_projects` says where projects come from.
