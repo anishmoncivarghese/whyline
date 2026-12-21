@@ -54661,3 +54661,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 1da764046de344068f62a2ba537b2330 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-21T18:45:10.834Z"} -->
+
+## 2026-12-21 — CNX-9 tests and docs pass verification
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** CNX-9
+
+**Because:** tests/connector/test_read_only.py covers all agents read-only commands, forbidden flags, and AST scan of src/whyline/connector/; docs/connector.md covers all required sections; full pytest suite and connector tests pass (exit 0).
+
+**Files:** tests/connector/test_read_only.py, docs/connector.md
+
+<!-- whyline-event: 9766f9076df944d592411cec71927777 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T19:16:29.436Z"} -->
+
+## 2026-12-21 — Approve CNX-9 read-only connector tests and documentation
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** CNX-9
+
+**Because:** tests/connector/test_read_only.py verifies read_only_command equality, forbidden write flags, and AST scan of src/whyline/connector/ for direct calls; docs/connector.md covers all required sections; uv run pytest -q passes (exit 0).
+
+**Files:** tests/connector/test_read_only.py, docs/connector.md
+
+<!-- whyline-event: 06125094df8846018a079112e3ee5906 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T19:45:30.499Z"} -->
