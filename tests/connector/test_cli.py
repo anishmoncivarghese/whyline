@@ -136,8 +136,8 @@ def test_status_prints_state_path_saved_agents_projects_and_limits(monkeypatch, 
     assert "2026-12-21T10:00:00+00:00" in out.out
     assert "claude: ready" in out.out
     assert "codex: not installed" in out.out
-    assert "alpha: /tmp/alpha" in out.out
-    assert "beta: /tmp/beta" in out.out
+    assert f"alpha: {Path('/tmp/alpha')}" in out.out
+    assert f"beta: {Path('/tmp/beta')}" in out.out
     assert "max_running: 4" in out.out
     assert "ask_minutes: 15" in out.out
 
