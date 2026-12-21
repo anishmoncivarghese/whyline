@@ -54506,3 +54506,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 9dc3645d0f1f4819bc476f0a78a709e6 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-20T20:57:52.337Z"} -->
+
+## 2026-12-21 — Validate ask_agents agents argument is a list of 1 to 4 items
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** CNX-5
+
+**Because:** Schema declares minItems 1 and maxItems 4; without runtime validation, a string argument iterates characters and empty or oversized lists bypass the 1-4 bound
+
+**Rejected:**
+
+- rely on MCP client schema validation alone — a misbehaving caller could still pass a string or >4 items
+
+**Files:** src/whyline/connector/serve.py
+
+<!-- whyline-event: d48591cf84094d528b22c72d6f0c53f6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T14:42:59.705Z"} -->
+
+## 2026-12-21 — CNX-5 MCP server passes all connector and full-suite tests
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** CNX-5
+
+**Because:** Verified Server.handle JSON-RPC 2.0 methods, tool schemas and descriptions, ask_agent/ask_agents/get_answer formatting for done/running/failed/stopped jobs, refusal handling as isError tool results, unknown method -32601, and serve() -32700 parse error recovery; all 116 connector tests (21 in test_serve.py) and the full pytest suite passed with exit code 0
+
+**Files:** src/whyline/connector/serve.py, tests/connector/test_serve.py
+
+<!-- whyline-event: b7b3be5696524a4ab3460191b01d0fee -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T15:12:23.513Z"} -->
+
+## 2026-12-21 — Approve CNX-5 connector MCP server and tests
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** CNX-5
+
+**Because:** Server.handle and serve() implement all CNX-5 JSON-RPC 2.0 methods, tool schemas and descriptions, job formatting, isError refusal handling, and -32700 parse-error recovery; full pytest suite passed (exit 0)
+
+**Files:** src/whyline/connector/serve.py, tests/connector/test_serve.py
+
+<!-- whyline-event: 936ee061c7e040c6bcef3824ecde5b88 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T15:41:36.647Z"} -->
