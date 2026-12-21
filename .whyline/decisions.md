@@ -54549,3 +54549,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 936ee061c7e040c6bcef3824ecde5b88 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-21T15:41:36.647Z"} -->
+
+## 2026-12-21 — Record path_saved_at by merging into settings.json instead of overwriting
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** CNX-6
+
+**Because:** settings.json also holds max_running and ask_minutes; merging preserves user limits while storing path_saved_at atomically
+
+**Rejected:**
+
+- store path_saved_at in a separate file — CNX-6 specifies ~/.whyline/connector/settings.json
+
+**Files:** src/whyline/connector/claude_app.py
+
+<!-- whyline-event: 405532233d634e9ba63693dee32ad6e7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T15:43:24.080Z"} -->
+
+## 2026-12-21 — CNX-6 passed testing: all 9 claude_app tests and full pytest suite pass
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** CNX-6
+
+**Because:** Verified config_path, status states, add with atomic write/backup/invalid-JSON refusal/path_saved_at, and remove against all CNX-6 requirements; full uv run pytest -q exited 0
+
+**Files:** src/whyline/connector/claude_app.py, tests/connector/test_claude_app.py
+
+<!-- whyline-event: 82c047e5fa514653bfc8c817ebbd60cc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T16:12:49.696Z"} -->
+
+## 2026-12-21 — Approve CNX-6: Claude desktop app config management and tests match all requirements
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** CNX-6
+
+**Because:** Verified config_path, AppStatus states, atomic add with one-time backup, invalid-JSON refusal, merged path_saved_at, and remove; all tests including full uv run pytest -q pass (exit 0)
+
+**Files:** src/whyline/connector/claude_app.py, tests/connector/test_claude_app.py
+
+<!-- whyline-event: 7431bd0a767945cba5790e1ff291a5fa -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T16:41:46.280Z"} -->
