@@ -54618,3 +54618,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 05ebe5a603374d99b122b2252002454d -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-21T17:42:59.335Z"} -->
+
+## 2026-12-21 — Open Claude connector modal from a button in ProviderSettingsScreen
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** CNX-8
+
+**Because:** ProviderSettingsScreen is a single-page modal with no tabs, and test_settings_layout.py asserts exact section headings and zero scroll on a wide terminal; a button in #ss-buttons opens ConnectorScreen without breaking existing Settings layout tests
+
+**Rejected:**
+
+- Convert ProviderSettingsScreen to TabbedContent — would alter its layout structure and break test_settings_layout.py
+
+**Files:** src/whyline/console/settings_screen.py, src/whyline/console/connector_screen.py
+
+<!-- whyline-event: 9662dc59bc1441d48b6f54aaab03671c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T17:46:31.816Z"} -->
+
+## 2026-12-21 — Pass CNX-8 Settings -> Claude connector screen and tests
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** CNX-8
+
+**Because:** tests/console/test_connector_screen.py and tests/console/test_settings_layout.py (14 passed) verify all status states, Add/Remove with confirmation, Update with console PATH, agents readiness, projects with Manage projects hint, limits saving through settings.save, last-20 log rendering, and opening ConnectorScreen from ProviderSettingsScreen; full suite uv run pytest -q passed with exit code 0 and git diff --check is clean
+
+**Files:** src/whyline/console/connector_screen.py, src/whyline/console/settings_screen.py, tests/console/test_connector_screen.py
+
+<!-- whyline-event: 0373a89458a14ef1827c704b74e4668b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T18:15:57.582Z"} -->
+
+## 2026-12-21 — Approve CNX-8 Settings -> Claude connector screen
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** CNX-8
+
+**Because:** ConnectorScreen implements all required sections (claude_app status, Add to Claude with restart message, Remove with confirmation, PATH saved date with Update, agents readiness, projects with Manage projects fallback hint, limits saved via settings.save, and last-20 log rendering); ProviderSettingsScreen adds only the Claude connector button without disrupting existing layout tests; tests cover all required behaviors and full suite uv run pytest -q passed with exit code 0
+
+**Files:** src/whyline/console/connector_screen.py, src/whyline/console/settings_screen.py, tests/console/test_connector_screen.py
+
+<!-- whyline-event: 1da764046de344068f62a2ba537b2330 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T18:45:10.834Z"} -->

@@ -186,6 +186,7 @@ class ProviderSettingsScreen(ModalScreen):
             Static("", id="ss-error", markup=False),
             Horizontal(
                 Button("Check selected", id="ss-check-selected"),
+                Button("Claude connector", id="ss-connector"),
                 Button("Save", id="ss-save", variant="success"),
                 Button("Cancel", id="ss-cancel"),
                 id="ss-buttons",
@@ -354,6 +355,10 @@ class ProviderSettingsScreen(ModalScreen):
             self._save()
         elif event.button.id == "ss-check-selected":
             self._check_selected()
+        elif event.button.id == "ss-connector":
+            from whyline.console.connector_screen import ConnectorScreen
+
+            self.app.push_screen(ConnectorScreen())
         elif event.button.id == "ss-agents-browse":
             self._browse_folder()
         elif event.button.id == "ss-agents-reset" and self._agents is not None:
