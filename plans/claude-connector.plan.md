@@ -85,7 +85,7 @@ Inputs that must not break (each has a test in the task named):
   - `serve` (CNX-5), `setup` (CNX-6 `add` with `shutil.which("whyline")` and this shell's `PATH`; fails with `whyline isn't on your PATH` when not found), `remove`, `status` (the state, the whyline path, when PATH was saved, the agents' readiness, the projects, the limits), `settings [--max-running N] [--ask-minutes N]`, and the hidden `_ask <id>` (CNX-4 `run_job`).
   Tests: each subcommand calling the same function the console calls, setup without whyline on PATH, and the exit codes.
 
-- [ ] CNX-8: Settings → Claude connector in the console
+- [x] CNX-8: Settings → Claude connector in the console
   Create `src/whyline/console/connector_screen.py` and its tests. Edit the console's Settings screen file only to add the **Claude connector** tab the way its other tabs are added.
   1. The status line from `claude_app.status()`, and **Add to Claude** / **Remove** (Remove confirms first). After Add: `Added. Restart the Claude app to load it.`
   2. `Agents' PATH saved from your shell on <date>` with **Update** (calls `add` again with the console's own `PATH`).
