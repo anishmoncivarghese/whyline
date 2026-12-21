@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from whyline import cliargs
+
 from whyline.agents import capabilities
 from whyline.connector import agents
 from whyline.relaychat import ask
@@ -42,6 +44,8 @@ def test_agent_command_is_read_only_and_has_no_write_flags(agent, tmp_path):
 
     expected = capabilities.read_only_command(agent, base)
     assert expected is not None, f"{agent} has no verified read-only command"
+    # A --settings file the folder lacks is dropped, or claude won't start.
+    expected = cliargs.without_missing_settings(expected, tmp_path)
 
     argv = agents.command(agent, tmp_path)
     assert argv == expected

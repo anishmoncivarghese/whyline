@@ -428,3 +428,46 @@ def test_ask_agents_rejects_bad_agents_list():
         )["result"]
         assert result["isError"] is True
         assert "1 to 4" in result["content"][0]["text"]
+
+
+def test_ask_agents_over_the_limit_keeps_the_started_jobs():
+    first = _job(id="aaaaaaaaaaaa", agent="codex", state="running", seconds=50, answer="")
+    started = []
+
+    def start(agent, question, project, **kw):
+        if started:
+            raise TooManyRunning(
+                "3 questions are already running; collect them with get_answer first"
+            )
+        started.append(agent)
+        return first
+
+    result = _handle(
+        _call("ask_agents", {"agents": ["codex", "grok", "claude"], "question": "Why?"}),
+        start=start,
+        wait=lambda ids, seconds, **kw: [first],
+    )["result"]
+    assert result["isError"] is False
+    assert _text(result) == [
+        "codex · still working (50s) · job_id aaaaaaaaaaaa",
+        "grok · not asked: 3 questions are already running; collect them with get_answer first",
+        "claude · not asked: 3 questions are already running; collect them with get_answer first",
+    ]
+
+
+def test_ask_agents_bad_name_refuses_before_any_job_starts():
+    started = []
+
+    def start(agent, question, project, **kw):
+        started.append(agent)
+        return _job(agent=agent)
+
+    result = _handle(
+        _call("ask_agents", {"agents": ["codex", "nobody"], "question": "Why?"}),
+        start=start,
+    )["result"]
+    assert started == []
+    assert result["isError"] is True
+    assert _text(result) == [
+        "Unknown agent nobody; ask one of: claude, codex, grok, antigravity"
+    ]

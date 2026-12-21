@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from whyline import account
+from whyline import cliargs
 from whyline.agents import capabilities
 from whyline.relaychat import ask
 
@@ -50,7 +51,11 @@ def command(agent: str, folder: Path) -> list[str]:
     argv = capabilities.read_only_command(agent, base)
     if argv is None:
         raise NoReadOnlyMode(f"{agent} has no verified read-only mode.")
-    return argv
+    # The relay's claude command names .whyline/relay/claude-settings.json,
+    # which a project without relay setup, or the empty no-project folder,
+    # lacks; claude then refuses to start. Read-only comes from the
+    # permission mode, not that file.
+    return cliargs.without_missing_settings(argv, folder)
 
 
 def readiness(*, which=shutil.which, enabled=account.enabled_agents) -> list[AgentStatus]:

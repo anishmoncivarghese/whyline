@@ -169,8 +169,23 @@ class Server:
     def _ask(self, agents: list[str], arguments: dict) -> dict:
         question = str(arguments.get("question") or "")
         project = str(arguments.get("project") or "")
-        ids = [self._start(agent, question, project).id for agent in agents]
-        return self._blocks(self._wait(ids, WAIT_SECONDS))
+        for agent in agents:
+            connector_agents.normal(agent)  # a bad name refuses before any job starts
+        ids: list[str] = []
+        not_asked: list[str] = []
+        for index, agent in enumerate(agents):
+            try:
+                ids.append(self._start(agent, question, project).id)
+            except TooManyRunning as exc:
+                if not ids:
+                    raise
+                # Keep the jobs already started: their ids are the only way
+                # Claude can collect those answers.
+                not_asked = [f"{name} · not asked: {exc}" for name in agents[index:]]
+                break
+        body = self._blocks(self._wait(ids, WAIT_SECONDS))
+        body["content"] += [{"type": "text", "text": text} for text in not_asked]
+        return body
 
     def _blocks(self, found: list) -> dict:
         return {

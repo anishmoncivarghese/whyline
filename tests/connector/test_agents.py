@@ -1,6 +1,7 @@
 import pytest
 
 from whyline.agents import capabilities
+from whyline.connector import agents
 from whyline.connector.agents import (
     AGENTS,
     ALIASES,
@@ -106,3 +107,23 @@ def test_each_readiness_reason():
     assert rows["codex"] == AgentStatus("codex", False, "not installed")
     assert rows["grok"] == AgentStatus("grok", False, "turned off in whyline")
     assert rows["antigravity"] == AgentStatus("antigravity", False, "turned off in whyline")
+
+
+def test_a_missing_claude_settings_file_is_dropped(tmp_path, monkeypatch):
+    # The relay's claude command names a settings file the empty no-project
+    # folder lacks; claude would refuse to start ("Settings file not found").
+    base = ["claude", "-p", "--settings", ".whyline/relay/claude-settings.json", "--output-format", "json"]
+    monkeypatch.setattr(agents.ask, "base_command", lambda folder, cli: list(base))
+    argv = agents.command("claude", tmp_path)
+    assert "--settings" not in argv
+    assert ".whyline/relay/claude-settings.json" not in argv
+    assert argv[argv.index("--permission-mode") + 1] == "plan"
+
+
+def test_a_present_claude_settings_file_is_kept(tmp_path, monkeypatch):
+    settings = tmp_path / ".whyline" / "relay" / "claude-settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("{}", encoding="utf-8")
+    base = ["claude", "-p", "--settings", ".whyline/relay/claude-settings.json"]
+    monkeypatch.setattr(agents.ask, "base_command", lambda folder, cli: list(base))
+    assert "--settings" in agents.command("claude", tmp_path)
