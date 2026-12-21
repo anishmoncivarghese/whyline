@@ -54592,3 +54592,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 7431bd0a767945cba5790e1ff291a5fa -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-21T16:41:46.280Z"} -->
+
+## 2026-12-21 — Pass CNX-7 (round 2): connector CLI subcommands, hidden _ask, setup PATH check, exit codes, and full test suite verified
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** CNX-7
+
+**Because:** All CNX-7 requirements behave as specified: serve, setup (with shutil.which and PATH, failing with "whyline isn't on your PATH" when missing), remove, status (state, whyline path, PATH saved time, agents readiness, projects, limits), settings (--max-running/--ask-minutes), and hidden _ask <id> dispatch to the same functions as the console, exit codes (0/1/2) are covered, and both tests/connector/test_cli.py (16 passed) and the full pytest suite (uv run pytest -q) exited 0
+
+**Files:** src/whyline/connector/cli.py, src/whyline/cli.py, tests/connector/test_cli.py
+
+<!-- whyline-event: e158a27c28ee4d6ebb892dd4c51d3f10 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T17:13:54.510Z"} -->
+
+## 2026-12-21 — Approve CNX-7: connector CLI subcommands, hidden _ask, registration, and tests match spec
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** CNX-7
+
+**Because:** uv run pytest -q exited 0; src/whyline/connector/cli.py implements serve, setup (shutil.which and PATH with 'whyline isn't on your PATH' error), remove, status, settings (--max-running/--ask-minutes), and hidden _ask <id> delegating to the same functions as the console; registered in src/whyline/cli.py; tests/connector/test_cli.py covers all subcommands, missing PATH, and exit codes 0/1/2
+
+**Files:** src/whyline/connector/cli.py, src/whyline/cli.py, tests/connector/test_cli.py
+
+<!-- whyline-event: 05ebe5a603374d99b122b2252002454d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-21T17:42:59.335Z"} -->

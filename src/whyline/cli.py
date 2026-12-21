@@ -670,6 +670,12 @@ def _add_tools(subparsers: "argparse._SubParsersAction") -> None:
     add_parser(subparsers)
 
 
+def _add_connector(subparsers: "argparse._SubParsersAction") -> None:
+    from whyline.connector.cli import add_parser
+
+    add_parser(subparsers)
+
+
 def _add_relay_safety(subparsers: "argparse._SubParsersAction") -> None:
     parser = subparsers.add_parser(
         "relay-safety", help="Show or change the relay's safeguards on this Mac"
@@ -741,6 +747,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_docs(subparsers)
     _add_cred(subparsers)
     _add_tools(subparsers)
+    _add_connector(subparsers)
     _add_relay_safety(subparsers)
     return parser
 
@@ -1944,6 +1951,12 @@ def cmd_queue(args: argparse.Namespace) -> int:
     return run(args)
 
 
+def cmd_connector(args: argparse.Namespace) -> int:
+    from whyline.connector.cli import run
+
+    return run(args)
+
+
 def cmd_research(args: argparse.Namespace) -> int:
     from whyline.research.cli import run_command
 
@@ -2356,6 +2369,7 @@ COMMANDS = {
     "docs": cmd_docs,
     "cred": cmd_cred,
     "tools": cmd_tools,
+    "connector": cmd_connector,
     "relay-safety": cmd_relay_safety,
 }
 
