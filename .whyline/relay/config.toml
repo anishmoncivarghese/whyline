@@ -1,7 +1,7 @@
 # whyline-relay configuration. Every key is optional.
 plan = "plans/raaid-fix.plan.md"
 max_rounds = 24
-timeout_minutes = 90
+timeout_minutes = 0
 branch_prefix = "relay/"
 
 [agents.codex]
