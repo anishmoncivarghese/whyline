@@ -52,7 +52,7 @@ Rules every task keeps:
   5. CLI: `whyline docs done <slug>` prints it, with exit code 0 when all are done or not applicable, and 1 otherwise.
   Tests: `test_lines_degrade_to_not_applicable` (no criteria, no RAAID module, no remote, no evidence), each line done and not done, the stale detail, and the exit codes.
 
-- [ ] DONE-2: The checklist in Docs, the pull request and Release
+- [x] DONE-2: The checklist in Docs, the pull request and Release
   Edit `src/whyline/console/docs_screen.py`, `src/whyline/release/pullrequest.py`, `src/whyline/sdlc/record.py`, `src/whyline/release/plan.py`, `src/whyline/release/cli.py`, `src/whyline/console/release_screens.py` and their tests.
   1. Docs shows a **Done** line for the selected set (`done.summary`) and opens the full checklist, each not-done line with a button to where it is fixed (the document, **Run checks**, the finding, the RAAID item, **Accept**, **Build record**).
   2. The build record and the pull request body include `done.markdown`.
