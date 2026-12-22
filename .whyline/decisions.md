@@ -54916,3 +54916,110 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 103ea20e0109409fa7b07dc53f4c05c0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-22T08:25:22.017Z"} -->
+
+## 2026-12-22 — Effort rounds = draft turns per task; minutes from first log birth time to the task's (ID) commit
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-3
+
+**Because:** Relay logs are named <task>-<turn>-<agent>-<stage>.log and carry no timestamps, so file birth time and the commit subject are the only available signals
+
+**Rejected:**
+
+- Parse relay state/history for timestamps — only holds the current task, not past ones
+
+**Files:** src/whyline/sdlc/effort.py
+
+<!-- whyline-event: e943d4daa33449dc99f0f4d1763f7245 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T12:03:30.725Z"} -->
+
+## 2026-12-22 — Fail DONE-3 test: approved-plan effort counts are not wired into the displayed Stages line
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-3
+
+**Because:** All targeted and full-suite tests pass, but the sole production console call invokes stages_line(plan, roles) without stages.build_counts(...), so an approved plan can never display Build (<n> tasks: <s> S, <m> M, <l> L); add the production integration and a console-level test
+
+**Rejected:**
+
+- Pass based on helper tests — direct stages_line/build_counts unit tests do not prove the required user-visible Stages line is reachable
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: 536a0827d3a045568dbbd5fcbfcd0c99 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T12:34:58.853Z"} -->
+
+## 2026-12-22 — Show Build counts in the New plan form when the typed name matches an approved document set
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-3
+
+**Because:** The form's Stages line is the only production display; it now loads the set from the name and passes stages.build_counts
+
+**Rejected:**
+
+- Add a new Stages view elsewhere — the form line already exists
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: b7715e92514e46c0b876ff379a0715cb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T12:36:44.318Z"} -->
+
+## 2026-12-22 — Fail DONE-3 round 4: approved Build counts disappear when documents use the default-branch worktree
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-3
+
+**Because:** The targeted and full suites pass, but RelayPlanScreen._build_counts loads the manifest and plan from self._root; on a relay branch workspace.docs_root(self._root) is a separate default-branch checkout where SDLC documents and approval status live, so docset.load fails and stages_line never receives counts. Load both through workspace.docs_root and add a console test with separate root/docs paths.
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: 36cfaaa9439a4d6ca5efdd8c7f618a18 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T13:09:15.196Z"} -->
+
+## 2026-12-22 — Load Build counts through workspace.docs_root, treating WorktreeError as no counts
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-3
+
+**Because:** Documents and approval status live in the default-branch checkout on a relay branch; the form already creates sets there
+
+**Rejected:**
+
+- Keep reading self._root — fails on relay branches
+
+**Files:** src/whyline/console/relay_screens.py
+
+<!-- whyline-event: b1b2174152964020962196c4a4ac459d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T13:20:49.099Z"} -->
+
+## 2026-12-22 — Pass DONE-3 round 6: effort behavior and relay-branch Build counts are correct
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-3
+
+**Because:** The focused relay-plan and SDLC suite passed 434 tests, including the separate project/docs-root regression, and the complete project suite reached 100% with exit 0; only expected skips and existing warnings remained
+
+**Files:** src/whyline/console/relay_screens.py, tests/console/test_relay_plan_form.py
+
+<!-- whyline-event: a46eff76c3c14b10b4cac1a8f05677c4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T13:53:05.945Z"} -->
+
+## 2026-12-22 — Approve DONE-3 round 7: estimates, actuals, Effort section, and Build counts match spec and full test suite passed
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** DONE-3
+
+**Because:** All DONE-3 requirements are implemented cleanly across effort.py, runner.py, record.py, stages.py, and relay_screens.py (using workspace.docs_root), with focused unit and console tests and a passing full uv run pytest -q run (exit 0).
+
+**Files:** src/whyline/sdlc/effort.py, src/whyline/sdlc/record.py, src/whyline/sdlc/runner.py, src/whyline/sdlc/stages.py, src/whyline/console/relay_screens.py
+
+<!-- whyline-event: 404002af5d844a4c8716763b3687eba2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T14:23:13.490Z"} -->

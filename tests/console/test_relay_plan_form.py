@@ -307,3 +307,34 @@ async def test_stages_line_updates_when_a_role_changes(tmp_path):
         screen.query_one("#rp-reviewer", tui.Select).value = "codex"
         await pilot.pause()
         assert "PRD (grok, reviewed by codex)" in _text(screen, "#rp-stages")
+
+
+async def test_stages_line_shows_build_counts_for_an_approved_plan(tmp_path, monkeypatch):
+    from whyline.sdlc import docset, workspace
+
+    # On a relay branch the documents live in a separate default-branch checkout.
+    root = tmp_path / "repo"
+    root.mkdir()
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.setattr(workspace, "docs_root", lambda r: docs)
+    created = docset.create(docs, "Shop", "feature", "auto", prd_mode="new", roles={})
+    plan = docs / "plans" / f"{created.slug}.plan.md"
+    plan.parent.mkdir(parents=True, exist_ok=True)
+    plan.write_text(
+        "# Shop\n\n- [ ] A-1: first\n  Estimate: S\n- [ ] A-2: second\n  Estimate: L\n",
+        encoding="utf-8",
+    )
+    app = tui.WhylineConsoleApp(root=root)
+    async with app.run_test(size=(110, 50)) as pilot:
+        screen = await _open(app, pilot)
+        name = screen.query_one("#rp-name", tui.Input)
+        name.value = "Shop"
+        await pilot.pause()
+        assert "Build (" not in _text(screen, "#rp-stages")
+        created.documents[[d["kind"] for d in created.documents].index("plan")]["status"] = "approved"
+        docset.save(docs, created)
+        name.value = "Shop "
+        name.value = "Shop"
+        await pilot.pause()
+        assert "Build (2 tasks: 1 S, 0 M, 1 L)" in _text(screen, "#rp-stages")

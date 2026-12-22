@@ -164,13 +164,39 @@ def _agents(stage: Stage, roles: dict) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def stages_line(stages: list[Stage], roles: dict) -> str:
-    """`PRD (claude, reviewed by codex) → Spec (claude) → …`; skipped stages read `Label — (reason)`."""
+def build_label(counts: tuple[int, int, int, int]) -> str:
+    """`Build (4 tasks: 1 S, 2 M, 1 L)` from (tasks, S, M, L)."""
+    total, small, medium, large = counts
+    return f"Build ({total} tasks: {small} S, {medium} M, {large} L)"
+
+
+def stages_line(
+    stages: list[Stage], roles: dict, build_counts: tuple[int, int, int, int] | None = None
+) -> str:
+    """`PRD (claude, reviewed by codex) → Spec (claude) → …`; skipped stages read `Label — (reason)`.
+
+    With `build_counts` (once the plan is approved), Implement reads `Build (<n> tasks: …)`.
+    """
     pieces: list[str] = []
     for stage in stages:
+        if build_counts is not None and stage.kind == "implement" and not stage.skipped:
+            pieces.append(build_label(build_counts))
+            continue
         if stage.skipped:
             pieces.append(f"{stage.label} — ({stage.reason})" if stage.reason else f"{stage.label} —")
             continue
         agents = _agents(stage, roles)
         pieces.append(f"{stage.label} ({agents})" if agents else stage.label)
     return " → ".join(pieces)
+
+
+def build_counts(docset: DocSet, plan_text: str | None) -> tuple[int, int, int, int] | None:
+    """(tasks, S, M, L) once the plan is approved, else None; pass to `stages_line`."""
+    from whyline.sdlc import effort
+
+    if not plan_text or not _approved(docset, "plan"):
+        return None
+    try:
+        return effort.counts(plan_text)
+    except Exception:
+        return None

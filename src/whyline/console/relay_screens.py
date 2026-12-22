@@ -826,13 +826,30 @@ class RelayPlanScreen(ModalScreen):
                 build=building,
                 prd_mode=prd,
             )
-            text = stages.stages_line(plan, roles)
+            text = stages.stages_line(plan, roles, self._build_counts())
         except ValueError:
             text = ""
         try:
             self.query_one("#rp-stages", Static).update(text)
         except NoMatches:
             pass
+
+    def _build_counts(self) -> tuple[int, int, int, int] | None:
+        """(tasks, S, M, L) when the named document set's plan is approved, else None."""
+        from whyline.sdlc import docset, stages, workspace
+        from whyline.worktrees import WorktreeError
+
+        name = self.query_one("#rp-name", Input).value.strip()
+        if not name:
+            return None
+        try:
+            docs = workspace.docs_root(self._root)
+            found = docset.load(docs, relay_ops.plan_slug(name))
+            path = docset.plan_file(docs, found.slug)
+            text = path.read_text(encoding="utf-8") if path else None
+        except (docset.DocSetError, OSError, WorktreeError):
+            return None
+        return stages.build_counts(found, text)
 
     def _show_source(self, source: str) -> None:
         self._apply_layout()
@@ -948,6 +965,8 @@ class RelayPlanScreen(ModalScreen):
             return
         if event.input.id in _AUTO_INPUTS:
             self._drop_stored_check()
+        if event.input.id == "rp-name":
+            self._sync_stages()
 
     def _follow_drafter(self, current: str) -> None:
         """On Auto, move the drafter from A to B only while it is still A.

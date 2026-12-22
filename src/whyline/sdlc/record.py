@@ -316,6 +316,17 @@ def _done_markdown(root: Path, docs: Path, docset: DocSet) -> str:
         return ""
 
 
+def _effort_markdown(root: Path, docs: Path, docset: DocSet) -> str:
+    """The Effort section as markdown, or "" when it can't be worked out."""
+    from whyline.sdlc import effort
+
+    try:
+        text = _read(root, docset.slug, tests=False) or _approved_plan_text(docs, docset) or ""
+        return effort.markdown(effort.estimates(text) if text else {}, effort.actuals(root, docset))
+    except Exception:  # effort is information: it never stops the record
+        return ""
+
+
 def build_inputs(root: Path, docset: DocSet) -> Path:
     """Write `build-inputs.md` beside the set's documents and return its path."""
     root = Path(root)
@@ -351,6 +362,9 @@ def build_inputs(root: Path, docset: DocSet) -> Path:
     checked = _done_markdown(root, docs, docset)
     if checked:
         parts += ["", checked]
+    effort_text = _effort_markdown(root, docs, docset)
+    if effort_text:
+        parts += ["", effort_text]
     tag = _release_tag(root, docset.build_base)
     if tag:
         parts += ["", "## Release", "", f"Tagged {tag}."]
@@ -507,6 +521,10 @@ def run_build_record(root: Path, slug: str, *, progress=None, cancel_event=None)
         checked = _done_markdown(root, docs, found)
         if checked:
             text = text.rstrip() + "\n\n" + checked + "\n"
+    if "## Effort" not in text:
+        effort_text = _effort_markdown(root, docs, found)
+        if effort_text:
+            text = text.rstrip() + "\n\n" + effort_text + "\n"
     runner._finish(
         docs, found, "build-record", text, note=f"drafted by {runner._author(found)}"
     )
