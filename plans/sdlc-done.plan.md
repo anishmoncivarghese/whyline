@@ -69,7 +69,7 @@ Rules every task keeps:
   4. The build record gets an `## Effort` section with the table and totals. The Stages line shows `Build (<n> tasks: <s> S, <m> M, <l> L)` once the plan is approved.
   Tests: parsing estimates, actuals from fake history and log files, the `Over` mark, missing values, and a plan with no estimates giving a table of actuals only.
 
-- [ ] DONE-4: Retrospective and plan rules
+- [x] DONE-4: Retrospective and plan rules
   Create `src/whyline/sdlc/retro.py` and `tests/sdlc/test_retro.py`. Edit `src/whyline/sdlc/runner.py` (writer prompt), `src/whyline/sdlc/cli.py`, `src/whyline/console/docs_screen.py` and their tests.
   1. `retro.inputs(root, docs, docset) -> str`: the effort table, the tasks that went over with the review round summaries for them (at most 30 lines each), the pause reasons, the Acceptance section, and this feature's RAAID items. Everything is redacted and labelled as data.
   2. `retro.write(root, docs, docset, *, agent, run_fn=None) -> Retro`: one read-only turn producing `What went well` (at most 5 lines), `What cost rounds` (at most 5) and `Proposed rules` (at most 3, each at most 200 characters, each a rule a plan could carry). Saved as `docs/sdlc/<slug>/retro.md`. Extra lines and rules are cut.
