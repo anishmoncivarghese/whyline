@@ -55083,3 +55083,84 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ac80524ae5e847d3895f9bd9f9f25aac -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-22T15:37:02.188Z"} -->
+
+## 2026-12-22 — Single-agent and role conflicts come from stages.role_conflicts(roles); ordered_roles gives the role order, stages_line format unchanged
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-5
+
+**Because:** stage order already follows the role order; changing the line would break its tests
+
+**Rejected:**
+
+- Rewrite stages_line as a role list — loses per-stage agents
+
+**Files:** src/whyline/sdlc/stages.py
+
+<!-- whyline-event: 7d6fbeab21294ba8907ced34b0dfcece -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T15:38:07.924Z"} -->
+
+## 2026-12-22 — Fail DONE-5 testing: stages_line does not render the required ordered roles
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-5
+
+**Because:** Direct Small, Feature, and Large calls omit Product owner and Accept and render stage labels rather than the specified role sequence; the new ordered_roles test bypasses stages_line, while the full pytest suite exits 0
+
+**Rejected:**
+
+- Pass based on green tests — the added order test exercises ordered_roles instead of the required public stages_line output
+
+**Files:** src/whyline/sdlc/stages.py
+
+<!-- whyline-event: 2c171bfc52d9426cb9816e54231a2aa3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T16:10:55.190Z"} -->
+
+## 2026-12-22 — stages_line takes optional size and appends a Roles line in ROLE_ORDER; stage line unchanged
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-5
+
+**Because:** Existing exact-match tests pin the stage line; a second line names roles in order incl. Product owner and Accept; Plan form passes size
+
+**Rejected:**
+
+- Rewrite stages_line as a role list — loses per-stage agents
+
+**Files:** src/whyline/sdlc/stages.py
+
+<!-- whyline-event: 21c7263a323d4e27aa06903bd517be84 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T16:12:22.973Z"} -->
+
+## 2026-12-22 — Pass DONE-5 testing: ordered roles and separation warnings behave correctly
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-5
+
+**Because:** stages_line renders Small, Feature, and Large roles in the required order; both conflict wordings and the single-agent wording pass; the Plan form displays warnings without blocking; a direct docs start smoke test printed the conflict warning and returned success; targeted and full pytest runs exited 0
+
+**Rejected:**
+
+- Fail based on the prior stages_line defect — the public function now emits the ordered Roles line when size is supplied and the Plan form uses that path
+
+**Files:** src/whyline/sdlc/stages.py
+
+<!-- whyline-event: 55c1a6c8e7374d9eb024630982dae2cc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T16:45:02.758Z"} -->
+
+## 2026-12-22 — Approve DONE-5: ordered roles and separation warnings meet all requirements
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** DONE-5
+
+**Because:** stages_line renders roles in ROLE_ORDER when size is provided, role_conflicts produces exact conflict and single-agent wording, Plan form and docs start display warnings without blocking, and full pytest suite exits 0
+
+**Files:** src/whyline/sdlc/stages.py
+
+<!-- whyline-event: 880a08b5ddd44a47b1e57b1d4eabb775 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T17:15:18.606Z"} -->

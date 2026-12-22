@@ -189,6 +189,8 @@ def _start(root: Path, args) -> int:
     from whyline.console import relay_ops
     from whyline.sdlc import docset, importer, runner
 
+    from whyline.sdlc import stages
+
     docs = _docs(root)
     if args.as_kind and not args.from_file:
         return _fail("--as needs --from-file.")
@@ -211,6 +213,8 @@ def _start(root: Path, args) -> int:
     created.description = description
     docset.save(docs, created)
     print(f"Started {created.slug}")
+    for warning in stages.role_conflicts(created.roles):
+        print(f"Warning: {warning}")
     if args.as_kind:
         if created.document(args.as_kind) is None:
             return _fail(f"This set has no {args.as_kind} document to import into.")

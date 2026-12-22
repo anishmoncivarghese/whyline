@@ -171,12 +171,25 @@ def build_label(counts: tuple[int, int, int, int]) -> str:
 
 
 def stages_line(
-    stages: list[Stage], roles: dict, build_counts: tuple[int, int, int, int] | None = None
+    stages: list[Stage],
+    roles: dict,
+    build_counts: tuple[int, int, int, int] | None = None,
+    size: Size | str | None = None,
 ) -> str:
     """`PRD (claude, reviewed by codex) → Spec (claude) → …`; skipped stages read `Label — (reason)`.
 
     With `build_counts` (once the plan is approved), Implement reads `Build (<n> tasks: …)`.
+    With `size`, a second `Roles: Product owner (…) → Writer (…) → … → Accept (…)` line follows.
     """
+    text = _stages_text(stages, roles, build_counts)
+    if size is not None and (named := ordered_roles(size, roles)):
+        text += "\nRoles: " + " → ".join(f"{name} ({agent})" for name, agent in named)
+    return text
+
+
+def _stages_text(
+    stages: list[Stage], roles: dict, build_counts: tuple[int, int, int, int] | None
+) -> str:
     pieces: list[str] = []
     for stage in stages:
         if build_counts is not None and stage.kind == "implement" and not stage.skipped:
@@ -188,6 +201,50 @@ def stages_line(
         agents = _agents(stage, roles)
         pieces.append(f"{stage.label} ({agents})" if agents else stage.label)
     return " → ".join(pieces)
+
+
+# The roles in the order a set meets them: (role key, name shown, only when Large).
+ROLE_ORDER = (
+    ("product_owner", "Product owner", False),
+    ("writer", "Writer", False),
+    ("reviewer", "Reviewer", False),
+    ("architect_reviewer", "Architect", True),
+    ("test_planner", "Test planner", False),
+    ("implementer", "Implementer", False),
+    ("tester", "Tester", False),
+    ("code_reviewer", "Code reviewer", False),
+    ("release", "Release", False),
+    ("accept", "Accept", False),
+)
+_DOCUMENT_REVIEWERS = ("reviewer", "prd_reviewer", "spec_reviewer", "design_reviewer",
+                       "plan_reviewer", "architect_reviewer")
+
+
+def ordered_roles(size: Size | str, roles: dict) -> list[tuple[str, str]]:
+    """`[(role name, agent), …]` for the roles that apply, in `ROLE_ORDER`."""
+    large = Size(size) is Size.LARGE
+    return [
+        (name, str(roles[key]))
+        for key, name, only_large in ROLE_ORDER
+        if roles.get(key) and (large or not only_large)
+    ]
+
+
+def role_conflicts(roles: dict) -> list[str]:
+    """Warnings when one agent checks its own work; never a reason to refuse a start."""
+    keys = {key for key, _, _ in ROLE_ORDER} | set(_DOCUMENT_REVIEWERS)
+    agents = {str(roles[key]) for key in keys if roles.get(key) and key != "accept"}
+    if len(agents) == 1:
+        (only,) = agents
+        return [f"Only {only} is enabled, so it reviews its own work"]
+    found: list[str] = []
+    writer = roles.get("writer")
+    if writer and any(roles.get(key) == writer for key in _DOCUMENT_REVIEWERS):
+        found.append(f"{writer} both writes and reviews the documents")
+    implementer = roles.get("implementer")
+    if implementer and roles.get("code_reviewer") == implementer:
+        found.append(f"{implementer} both implements and reviews the code")
+    return found
 
 
 def build_counts(docset: DocSet, plan_text: str | None) -> tuple[int, int, int, int] | None:

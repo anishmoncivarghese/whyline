@@ -146,6 +146,79 @@ def test_line_agents_for_large_and_build():
     assert "Implement (claude) → Test (grok) → Review (codex) → Release (claude)" in line
 
 
+_ALL_ROLES = {
+    "product_owner": "a", "writer": "b", "reviewer": "c", "architect_reviewer": "d",
+    "test_planner": "e", "implementer": "f", "tester": "g", "code_reviewer": "h",
+    "release": "i", "accept": "j",
+}
+
+
+def test_roles_come_in_order_for_each_size():
+    from whyline.sdlc.stages import ordered_roles
+
+    names = lambda size: [name for name, _ in ordered_roles(size, _ALL_ROLES)]  # noqa: E731
+    full = ["Product owner", "Writer", "Reviewer", "Architect", "Test planner",
+            "Implementer", "Tester", "Code reviewer", "Release", "Accept"]
+    assert names("large") == full
+    assert names("feature") == [n for n in full if n != "Architect"]
+    assert names("small") == [n for n in full if n != "Architect"]
+
+
+def test_stages_line_names_the_roles_in_order_for_each_size():
+    def roles_line(size):
+        return stages_line(stages(size, build=True), _ALL_ROLES, size=size).splitlines()[1]
+
+    full = (
+        "Roles: Product owner (a) → Writer (b) → Reviewer (c) → Architect (d) → Test planner (e)"
+        " → Implementer (f) → Tester (g) → Code reviewer (h) → Release (i) → Accept (j)"
+    )
+    assert roles_line("large") == full
+    assert roles_line("feature") == full.replace(" → Architect (d)", "")
+    assert roles_line("small") == full.replace(" → Architect (d)", "")
+
+
+def test_stages_line_without_size_is_unchanged():
+    assert "\n" not in stages_line(stages("feature"), _ALL_ROLES)
+
+
+def test_writer_who_reviews_is_a_conflict():
+    from whyline.sdlc.stages import role_conflicts
+
+    roles = {"writer": "claude", "reviewer": "claude", "implementer": "codex", "code_reviewer": "grok"}
+    assert role_conflicts(roles) == ["claude both writes and reviews the documents"]
+
+
+def test_implementer_who_reviews_is_a_conflict():
+    from whyline.sdlc.stages import role_conflicts
+
+    roles = {"writer": "claude", "reviewer": "codex", "implementer": "grok", "code_reviewer": "grok"}
+    assert role_conflicts(roles) == ["grok both implements and reviews the code"]
+
+
+def test_both_conflicts_and_none():
+    from whyline.sdlc.stages import role_conflicts
+
+    both = {"writer": "a", "reviewer": "a", "implementer": "b", "code_reviewer": "b"}
+    assert len(role_conflicts(both)) == 2
+    assert role_conflicts({"writer": "a", "reviewer": "b", "implementer": "a", "code_reviewer": "b"}) == []
+
+
+def test_one_enabled_agent_reads_as_reviewing_its_own_work():
+    from whyline.sdlc.stages import role_conflicts
+
+    roles = {"writer": "claude", "reviewer": "claude", "implementer": "claude", "code_reviewer": "claude"}
+    assert role_conflicts(roles) == ["Only claude is enabled, so it reviews its own work"]
+
+
+def test_conflicts_never_refuse_a_start(tmp_path):
+    from whyline.sdlc.stages import role_conflicts
+
+    roles = {"writer": "claude", "reviewer": "claude"}
+    assert role_conflicts(roles)  # a warning, returned as text, nothing raised
+    made = docset.create(tmp_path, "Login", "feature", "human", roles=roles)
+    assert made.slug
+
+
 def test_line_skip_without_reason():
     assert stages_line([Stage("spec", "Spec", True, "")], {}) == "Spec —"
 

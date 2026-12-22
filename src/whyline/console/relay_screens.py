@@ -826,7 +826,10 @@ class RelayPlanScreen(ModalScreen):
                 build=building,
                 prd_mode=prd,
             )
-            text = stages.stages_line(plan, roles, self._build_counts())
+            text = stages.stages_line(plan, roles, self._build_counts(), size)
+            warnings = stages.role_conflicts(roles)
+            if warnings:
+                text += "\n" + "\n".join(f"⚠ {warning}" for warning in warnings)
         except ValueError:
             text = ""
         try:
