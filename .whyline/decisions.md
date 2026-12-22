@@ -54738,3 +54738,47 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 66fbc1fa0eb94e8ca793b0967623d7b9 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-21T19:50:33.158Z"} -->
+
+## 2026-12-22 — Done checklist reads evidence, RAAID and accept lazily; absent modules give not_applicable
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-1
+
+**Because:** evidence.py, raaid/store.py and accept.py are built by later plans, so DONE-1 must degrade rather than import them
+
+**Rejected:**
+
+- hard imports — break until those plans ship
+- findings line counts approved-over blockers — they are already RAAID high risks
+
+**Files:** src/whyline/sdlc/done.py
+
+<!-- whyline-event: 37e3e866649040ffa7a8865b63285a70 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T04:59:01.214Z"} -->
+
+## 2026-12-22 — Pass DONE-1 checklist behavior and integration
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-1
+
+**Because:** All 12 focused checklist tests passed, covering degradation, each line state, stale evidence detail, rendering and CLI exits; the complete project suite also passed with exit code 0
+
+**Files:** src/whyline/sdlc/done.py, tests/sdlc/test_done.py
+
+<!-- whyline-event: fc3b44b252a34bc586febcba04bd9d05 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T05:29:38.523Z"} -->
+
+## 2026-12-22 — Approve DONE-1 checklist implementation and CLI integration
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** DONE-1
+
+**Because:** src/whyline/sdlc/done.py and src/whyline/sdlc/cli.py implement all seven checklist lines in order, lazy degradation to not_applicable, stale evidence detail, summary/markdown formatting, and CLI exit codes; tests/sdlc/test_done.py covers each requirement and uv run pytest -q passed with exit code 0
+
+**Files:** src/whyline/sdlc/done.py, src/whyline/sdlc/cli.py, tests/sdlc/test_done.py
+
+<!-- whyline-event: 5a76659db5a04ee4b38ea2fd1120c0ae -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T05:59:22.149Z"} -->

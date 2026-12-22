@@ -103,6 +103,9 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     trace = sub.add_parser("trace", help="Which requirements are built and tested")
     trace.add_argument("slug")
 
+    done = sub.add_parser("done", help="Is the feature done? The checklist")
+    done.add_argument("slug")
+
     export = sub.add_parser("export", help="Write the set as a Word file and a PDF")
     export.add_argument("slug")
     export.add_argument("--out", default=None, metavar="DIR", help="Folder (default: ~/Downloads)")
@@ -377,6 +380,18 @@ def _trace(root: Path, args) -> int:
     return EXIT_OK
 
 
+def _done(root: Path, args) -> int:
+    from whyline.sdlc import docset, done
+
+    docs = _docs(root)
+    lines = done.checklist(root, docs, docset.load(docs, args.slug))
+    print(done.summary(lines))
+    marks = {done.DONE: "done", done.NOT_DONE: "NOT DONE", done.NOT_APPLICABLE: "n/a"}
+    for line in lines:
+        print(f"{line.label}: {marks[line.state]}" + (f" — {line.detail}" if line.detail else ""))
+    return EXIT_ERROR if done.pending(lines) else EXIT_OK
+
+
 def _agents(found) -> list[str]:
     return sorted({str(a) for a in found.roles.values() if a}) or ["claude"]
 
@@ -445,7 +460,7 @@ _COMMANDS = {
     "names": _names, "home": _home, "github": _github,
     "list": _list, "show": _show, "start": _start, "prd": _prd, "resume": _resume,
     "approve": _approve, "change": _change, "redo": _redo, "answer": _answer,
-    "close": _close, "pr": _pr, "trace": _trace,
+    "close": _close, "pr": _pr, "trace": _trace, "done": _done,
     "mode": _mode, "review": _review, "findings": _findings, "export": _export,
 }
 
