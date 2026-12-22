@@ -36,7 +36,7 @@ Rules every task keeps:
 - The plan rules reach the next plan's writer prompt as data, capped. DONE-4, `test_rules_in_writer_prompt_are_capped`.
 - A secret in a log excerpt never reaches the retrospective prompt or file. DONE-4, `test_retro_inputs_are_redacted`.
 
-- [ ] DONE-1: The checklist
+- [x] DONE-1: The checklist
   Create `src/whyline/sdlc/done.py` and `tests/sdlc/test_done.py`. Edit `src/whyline/sdlc/cli.py` and its tests.
   1. `@dataclass(frozen=True) class Line`: `key`, `label`, `state` (`done`, `not_done`, `not_applicable`), `detail`.
   2. `done.checklist(root, docs, docset, *, run=…) -> list[Line]`, in this order:
