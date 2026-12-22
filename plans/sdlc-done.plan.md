@@ -79,7 +79,7 @@ Rules every task keeps:
   6. CLI: `whyline docs retro <slug>` writes and prints it. `whyline docs rules list|add "<text>"|remove <n>`. Docs: **Retrospective** on an accepted set, and a **Plan rules** entry listing them with **Remove**.
   Tests: `test_rule_added_only_on_add`, `test_rules_in_writer_prompt_are_capped`, `test_retro_inputs_are_redacted`, the limits, no duplicate rule, and a set with no effort data still getting a retrospective.
 
-- [ ] DONE-5: Roles in order, and the separation warning
+- [x] DONE-5: Roles in order, and the separation warning
   Edit `src/whyline/sdlc/stages.py`, the Plan form in `src/whyline/console/tui.py` (or the file that holds it), `src/whyline/sdlc/cli.py` and their tests.
   1. `stages.stages_line` names the roles in this order when they apply: Product owner → Writer → Reviewer → Architect (Large) → Test planner → Implementer → Tester → Code reviewer → Release → Accept.
   2. `stages.role_conflicts(roles) -> list[str]`: `<agent> both writes and reviews the documents` and `<agent> both implements and reviews the code`. A conflict is not raised when only one agent is enabled; the line then reads `Only <agent> is enabled, so it reviews its own work`.
