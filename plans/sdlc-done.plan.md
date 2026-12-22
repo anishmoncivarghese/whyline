@@ -61,7 +61,7 @@ Rules every task keeps:
   5. A plan with no document set shows no checklist and behaves as today.
   Tests: `test_checklist_never_blocks_release` (ask, step and auto), the jump buttons, the checklist in the record and the body, and a hand plan unchanged.
 
-- [ ] DONE-3: Estimates and actuals
+- [x] DONE-3: Estimates and actuals
   Create `src/whyline/sdlc/effort.py` and `tests/sdlc/test_effort.py`. Edit the plan-stage prompt in `src/whyline/sdlc/runner.py`, `src/whyline/sdlc/record.py`, `src/whyline/sdlc/stages.py` and their tests.
   1. A plan task may carry a detail line `Estimate: S`, `M` or `L` (S: one round expected, M: up to 3, L: more). `effort.estimates(plan_text) -> dict[str, str]`. The plan-stage prompt asks for one per task.
   2. `effort.actuals(root, docset) -> dict[str, Actual]` per task id, from the relay's history and logs (`.whyline/relay/`) and git: `rounds`, `minutes` (first turn start to the task's commit), `turns`, and `tokens` when a log line already holds a total.
