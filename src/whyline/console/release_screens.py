@@ -2155,6 +2155,8 @@ class ConflictScreen(ModalScreen):
 
 GO = "Go"
 STOP_HERE = "Stop here"
+RELEASE_ANYWAY = "Release anyway"
+STOP_LABEL = "Stop"
 EDIT = "edit"
 USE = "use"
 STOP = "stop"
@@ -2179,11 +2181,14 @@ class ConfirmStepScreen(ModalScreen):
     ConfirmStepScreen Button { margin-right: 2; }
     """
 
-    def __init__(self, title: str, irreversible: bool, detail: str = "") -> None:
+    def __init__(self, title: str, irreversible: bool, detail: str = "",
+                 checklist: str = "", unfinished: bool = False) -> None:
         super().__init__()
         self._title = title
         self._irreversible = irreversible
         self._detail = detail
+        self._checklist = checklist
+        self._unfinished = unfinished
 
     def compose(self) -> ComposeResult:
         what = ("This cannot be undone once it runs." if self._irreversible
@@ -2192,10 +2197,13 @@ class ConfirmStepScreen(ModalScreen):
             yield Label(f"Next step: {self._title}", id="release-confirm-title")
             if self._detail:
                 yield Static(self._detail, id="release-confirm-detail", markup=False)
+            if self._checklist:
+                yield Static(self._checklist, id="release-confirm-done", markup=False)
             yield Label(what, id="release-confirm-what")
             with Horizontal():
-                yield Button(GO, id="release-go", variant="warning")
-                yield Button(STOP_HERE, id="release-stop-here")
+                yield Button(RELEASE_ANYWAY if self._unfinished else GO,
+                             id="release-go", variant="warning")
+                yield Button(STOP_LABEL if self._unfinished else STOP_HERE, id="release-stop-here")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()

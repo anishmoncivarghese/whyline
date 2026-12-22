@@ -371,3 +371,35 @@ def test_build_inputs_has_the_traceability_table(repo, monkeypatch):
     monkeypatch.setattr("whyline.sdlc.trace.scope", lambda docs, found: ["R1"])
     text = record.build_inputs(root, made).read_text(encoding="utf-8")
     assert "## Requirements traceability" in text and "| R1 |" in text
+
+
+def test_build_inputs_carry_the_done_checklist(repo):
+    root, made = repo
+    text = record.build_inputs(root, made).read_text(encoding="utf-8")
+    assert "## Done" in text and "- [" in text
+    assert text.index("## Requirements traceability") < text.index("## Done")
+
+
+def test_build_inputs_survive_a_checklist_that_fails(repo, monkeypatch):
+    from whyline.sdlc import done
+
+    root, made = repo
+    monkeypatch.setattr(done, "checklist", lambda *a, **k: 1 / 0)
+    assert "## Done" not in record.build_inputs(root, made).read_text(encoding="utf-8")
+
+
+def test_the_build_record_includes_the_done_checklist(lens_env, monkeypatch):
+    root, made = lens_env
+    monkeypatch.setattr(
+        record, "drift_review",
+        lambda r, found, **kw: (root / "docs/sdlc/login/reviews/drift.md"),
+    )
+    monkeypatch.setattr(
+        relay_ops, "draft_document",
+        lambda docs, kind, request, **kw: SimpleNamespace(text="# Record\n\nBuilt it.\n"),
+    )
+    monkeypatch.setattr(relay_ops, "discard_document", lambda *a, **k: None)
+    monkeypatch.setattr(docset, "commit", lambda *a, **k: True)
+    record.run_build_record(root, "login")
+    text = (root / docset.load(root, "login").document("build-record")["path"]).read_text(encoding="utf-8")
+    assert "Built it." in text and text.index("Built it.") < text.index("## Done")

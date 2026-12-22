@@ -306,6 +306,16 @@ def _recorded_amendments(docset: DocSet) -> Amendments:
     return Amendments(**{k: list(v) for k, v in (doc.get("amendments") or {}).items()})
 
 
+def _done_markdown(root: Path, docs: Path, docset: DocSet) -> str:
+    """The Done checklist as markdown, or "" when it can't be worked out."""
+    from whyline.sdlc import done
+
+    try:
+        return done.markdown(done.checklist(root, docs, docset)).rstrip()
+    except Exception:  # the checklist is information: it never stops the record
+        return ""
+
+
 def build_inputs(root: Path, docset: DocSet) -> Path:
     """Write `build-inputs.md` beside the set's documents and return its path."""
     root = Path(root)
@@ -338,6 +348,9 @@ def build_inputs(root: Path, docset: DocSet) -> Path:
             if ids:
                 parts.append(f"- {label}: {', '.join(ids)}")
     parts += ["", "## Requirements traceability", "", trace_table(root, docs, docset)]
+    checked = _done_markdown(root, docs, docset)
+    if checked:
+        parts += ["", checked]
     tag = _release_tag(root, docset.build_base)
     if tag:
         parts += ["", "## Release", "", f"Tagged {tag}."]
@@ -489,8 +502,13 @@ def run_build_record(root: Path, slug: str, *, progress=None, cancel_event=None)
         progress=progress,
     )
     relay_ops.discard_document(docs, "build-record")
+    text = draft.text
+    if "## Done" not in text:
+        checked = _done_markdown(root, docs, found)
+        if checked:
+            text = text.rstrip() + "\n\n" + checked + "\n"
     runner._finish(
-        docs, found, "build-record", draft.text, note=f"drafted by {runner._author(found)}"
+        docs, found, "build-record", text, note=f"drafted by {runner._author(found)}"
     )
     found = docset_mod.load(docs, slug)
     if found.mode == docset_mod.Mode.AUTO.value:

@@ -54782,3 +54782,137 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5a76659db5a04ee4b38ea2fd1120c0ae -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-22T05:59:22.149Z"} -->
+
+## 2026-12-22 — Done checklist in Release lives in release/plan.py (done_checklist/done_text) and rides the first irreversible step's confirmation; auto logs it via say
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-2
+
+**Because:** The engine only confirms irreversible steps and auto never confirms, so wrapping the first irreversible step's run in auto and passing the text into the existing ConfirmStepScreen/CLI question keeps step ids and engine unchanged
+
+**Rejected:**
+
+- An extra 'done-check' step — changes saved step ids and the step list for set-backed plans
+- Blocking on not-done lines — spec says the user can always go on
+
+**Files:** src/whyline/release/plan.py
+
+<!-- whyline-event: 469ee0374b394870a2a2da501a366b61 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T06:16:36.085Z"} -->
+
+## 2026-12-22 — PR body Done section goes in sdlc/close.py pr_body, since src/whyline/release/pullrequest.py does not exist; RAAID jump only names the items in the status line
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-2
+
+**Because:** pr_body is the real pull-request body builder; the RAAID tab has no entry point in the console yet, and Run checks/Accept call sdlc.evidence.run / sdlc.accept.accept only if those modules exist
+
+**Rejected:**
+
+- Create release/pullrequest.py — would duplicate pr_body
+- Dismiss Docs to open the RAAID tab — nothing handles it yet
+
+**Files:** src/whyline/sdlc/close.py, src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 8078d8ca91e04802bb2b45150916cb4f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T06:16:37.688Z"} -->
+
+## 2026-12-22 — DONE-2 fails testing because the RAAID checklist jump does not open its target
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-2
+
+**Because:** All focused and full tests pass, but pressing Open the RAAID item only updates Docs status to 'Fix <ids> in the RAAID log.'; it neither navigates to a RAAID item nor opens a destination, contrary to the required jump-button behavior, and the current test merely asserts the IDs are echoed.
+
+**Rejected:**
+
+- Pass — green tests do not cover the required RAAID navigation behavior
+
+**Files:** src/whyline/console/docs_screen.py, tests/console/test_docs_done.py
+
+<!-- whyline-event: ea91046e0be943ecb379bde1ebe82d9a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T06:47:58.257Z"} -->
+
+## 2026-12-22 — RAAID jump opens a RaaidItemScreen listing the named items from the RAAID log
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-2
+
+**Because:** the RAAID tab has no entry point to navigate to, so a modal showing each item is the real destination; unknown ids say so
+
+**Rejected:**
+
+- Status line only — reviewer ruled it non-functional
+
+**Files:** src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 1e5b3ab61de6493b9c990297a1c35e27 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T06:49:29.672Z"} -->
+
+## 2026-12-22 — DONE-2 still fails because the RAAID checklist jump has no usable fix destination
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-2
+
+**Because:** Focused and full suites pass, but whyline.raaid.store is absent in this checkout; Open the RAAID item therefore opens a read-only modal where every ID says Not found and the only action is Close, so it does not take the user to where the RAAID item is fixed. Implement a destination backed by an available RAAID item source/workflow and test its actionable navigation without mocking the store away.
+
+**Rejected:**
+
+- Pass on green tests — the added test only asserts the read-only modal and IDs, not a usable fix destination
+
+**Files:** src/whyline/console/docs_screen.py, tests/console/test_docs_done.py
+
+<!-- whyline-event: 70816427e3fb413d83ec49f4ec51ded0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T07:21:36.285Z"} -->
+
+## 2026-12-22 — RAAID jump modal offers Fix now / Fixing settings / Review fix, not a store lookup
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-2
+
+**Because:** whyline.raaid.store is absent here; the existing fix-run workflow (start_fix, FixingScreen, open_fix_review) is the real place RAAID items get fixed
+
+**Rejected:**
+
+- Wait for raaid.store — not in this checkout, jump stays dead
+
+**Files:** src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 5540f6aa77834a07884196121838426e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T07:23:15.914Z"} -->
+
+## 2026-12-22 — DONE-2 passes round 6 testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-2
+
+**Because:** Focused DONE-2 tests and the complete project suite both exit 0; the repaired RAAID jump starts a real fix run and opens Fixing settings, while checklist release behavior, record/body inclusion, and hand-plan compatibility remain covered
+
+**Rejected:**
+
+- Fail on the former read-only RAAID modal — the modal now exposes and tests actionable fix workflows
+
+**Files:** src/whyline/console/docs_screen.py, tests/console/test_docs_done.py
+
+<!-- whyline-event: d233e8c732fd493da14d37d8fd6f74a6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T07:55:16.855Z"} -->
+
+## 2026-12-22 — Approve DONE-2: checklist in Docs, build record, PR body, and Release console/CLI
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** DONE-2
+
+**Because:** All DONE-2 requirements are implemented cleanly, including actionable RAAID jump workflows, non-blocking release checklists in ask/step/auto modes, and unchanged hand-plan behavior; full pytest suite passed (exit 0)
+
+**Files:** src/whyline/console/docs_screen.py, src/whyline/console/release_screens.py, src/whyline/console/tui.py, src/whyline/release/cli.py, src/whyline/release/plan.py, src/whyline/sdlc/close.py, src/whyline/sdlc/record.py
+
+<!-- whyline-event: 103ea20e0109409fa7b07dc53f4c05c0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T08:25:22.017Z"} -->

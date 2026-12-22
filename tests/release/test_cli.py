@@ -540,3 +540,83 @@ def test_a_cli_plan_has_the_same_target_steps_as_the_console(tmp_path):
     assert out.returncode == 0, out.stderr
     ids = out.stdout.split()
     assert "pypi" in ids and "verify" in ids, ids
+
+
+def _lines(*not_done):
+    from whyline.sdlc import done
+
+    lines = [done.Line("documents", "Documents", done.DONE, "ok")]
+    for key, label in not_done:
+        lines.append(done.Line(key, label, done.NOT_DONE, f"{label} is open."))
+    return lines
+
+
+def test_done_text_counts_the_items_and_lists_them():
+    text = release_plan.done_text(_lines(("criteria", "Criteria"), ("raaid", "RAAID")))
+    assert text.splitlines() == [
+        "2 items aren't done:", "- Criteria: Criteria is open.", "- RAAID: RAAID is open."]
+    assert release_plan.done_text(_lines()) == "Done"
+    assert release_plan.done_text(None) == ""
+
+
+@pytest.mark.parametrize("mode", ["ask", "step"])
+def test_checklist_never_blocks_release(root, monkeypatch, capsys, mode):
+    tty(monkeypatch, True)
+    calls = fake_run(monkeypatch)
+    monkeypatch.setattr(release_plan, "done_checklist",
+                        lambda r, **k: _lines(("criteria", "Criteria"), ("raaid", "RAAID")))
+    assert release_cli.main(["run", "--mode", mode]) == 0
+    out = capsys.readouterr().out
+    assert "2 items aren't done:" in out and "- Criteria: Criteria is open." in out
+    questions = []
+
+    def answer(prompt):
+        questions.append(prompt)
+        return "y"
+
+    monkeypatch.setattr("builtins.input", answer)
+    step = engine.Step("push", "Push", True, lambda: False, lambda c: None)
+    assert calls["confirm"](step) is True  # Release anyway
+    assert "Release anyway?" in questions[0]
+    assert calls["confirm"](step) is True
+    assert "Release anyway?" not in questions[1]
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    assert calls["confirm"](step) is False  # Stop pauses, it does not fail
+
+
+def test_checklist_never_blocks_a_yes_run(root, monkeypatch, capsys):
+    calls = fake_run(monkeypatch)
+    monkeypatch.setattr(release_plan, "done_checklist", lambda r, **k: _lines(("criteria", "Criteria")))
+    assert release_cli.main(["run", "--yes"]) == 0
+    assert "1 item isn't done:" in capsys.readouterr().out
+    assert calls["confirm"](None) is True
+
+
+def test_checklist_never_blocks_release_in_auto(root, monkeypatch):
+    ran, said = [], []
+    monkeypatch.setattr(
+        release_plan.github, "build_steps",
+        lambda *a, **k: [engine.Step("push", "Push", True, lambda: False, lambda c: ran.append("push"))])
+    built = release_plan.build(
+        root, ReleaseConfig(mode="auto"), "1.2.4", say=said.append,
+        done_lines=_lines(("criteria", "Criteria"), ("raaid", "RAAID")))
+    push = next(s for s in built.steps if s.id == "push")
+    push.run(threading.Event())
+    assert ran == ["push"]  # the release goes on
+    assert said and said[0].startswith("2 items aren't done:")
+
+
+def test_a_hand_plan_shows_no_checklist_and_asks_as_before(root, monkeypatch, capsys):
+    tty(monkeypatch, True)
+    calls = fake_run(monkeypatch)
+    assert release_plan.done_checklist(root) is None
+    assert release_cli.main(["run"]) == 0
+    assert "aren't done" not in capsys.readouterr().out
+    questions = []
+    monkeypatch.setattr("builtins.input", lambda prompt: questions.append(prompt) or "y")
+    step = engine.Step("push", "Push", True, lambda: False, lambda c: None)
+    assert calls["confirm"](step) is True
+    assert questions == ["Push? [y/N] "]
+    plain = release_plan.build(root, ReleaseConfig(), "1.2.4")
+    assert [s.id for s in plain.steps] == [s.id for s in release_plan.build(
+        root, ReleaseConfig(), "1.2.4", done_lines=None).steps]

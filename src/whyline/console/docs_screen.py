@@ -5,6 +5,7 @@ relay runs in that checkout every action except History and Export is off."""
 from __future__ import annotations
 
 import difflib
+import importlib
 import json
 import re
 import subprocess
@@ -24,8 +25,9 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from whyline.sdlc import close as close_mod
-from whyline.sdlc import docset, export, github_repo, goldfish, guard, library, stages, templates, trace, workspace
+from whyline.sdlc import docset, done as done_mod, export, github_repo, goldfish, guard, library, stages, templates, trace, workspace
 from whyline.sdlc import home as home_mod
+from whyline.sdlc import record as record_mod
 from whyline.sdlc import product as prd
 from whyline.sdlc import review as review_mod
 from whyline.sdlc import runner as runner_mod
@@ -38,7 +40,7 @@ CHANGELOG_DOC = "changelog"
 NOTHING = "Nothing to show yet."
 _ACTIONS = ("docs-check", "docs-open")
 _ALWAYS_ON = ("docs-history", "docs-export", "docs-close")
-_SET_ACTIONS = ("docs-close-set", "docs-pr", "docs-switch", "docs-github")
+_SET_ACTIONS = ("docs-close-set", "docs-pr", "docs-switch", "docs-github", "docs-done-open")
 _REVIEW = (
     ("docs-approve", "Approve"),
     ("docs-changes", "Ask for changes"),
@@ -193,6 +195,49 @@ def coverage_line(docs: Path, found: object) -> str:
         return ""
 
 
+JUMP_LABELS = {
+    "documents": "Open the document",
+    "criteria": "Run checks",
+    "findings": "Show the finding",
+    "raaid": "Open the RAAID item",
+    "accepted": "Accept",
+    "record": "Build record",
+}
+
+
+def done_line_text(lines: list | None) -> str:
+    """The one-line `Done` summary shown under the status; empty when nothing was worked out."""
+    return "" if lines is None else f"Done: {done_mod.summary(lines)}"
+
+
+def jump_target(line: object, found: object) -> str | None:
+    """Where a not-done line is fixed: a document kind for `documents` and `findings`, else the line key.
+
+    None when the line is done, not applicable, or has no fix in Docs (CI).
+    """
+    if getattr(line, "state", "") != done_mod.NOT_DONE or line.key not in JUMP_LABELS:
+        return None
+    if line.key == "documents":
+        for doc in found.documents:
+            if doc["kind"] == "build-record" or doc["status"] == docset.Status.SUPERSEDED.value:
+                continue
+            if doc["status"] != docset.Status.APPROVED.value:
+                return doc["kind"]
+        return None
+    if line.key == "findings":
+        kinds = [k.strip(" .") for k in line.detail.partition(":")[2].split(",")]
+        return next((k for k in kinds if found.document(k) is not None), None)
+    return line.key
+
+
+def _optional(name: str) -> object | None:
+    """A module that may not be installed yet, or None."""
+    try:
+        return importlib.import_module(name)
+    except ImportError:
+        return None
+
+
 def _github_recorded(docs: Path, slug: str) -> bool:
     """True when a GitHub repository was already created for the set."""
     try:
@@ -211,6 +256,7 @@ def set_actions(docs: Path, slug: str) -> set[str]:
     shown: set[str] = set()
     if found.state == "moved":
         return {"docs-switch"} if library._moved_to(docs, slug) else shown
+    shown.add("docs-done-open")
     if not _github_recorded(docs, slug):
         shown.add("docs-github")
     built = found.document("build-record")
@@ -406,6 +452,148 @@ def _outcome_text(result: object) -> str:
     return str(getattr(result, "message", "") or f"Run: {state}")
 
 
+class DoneScreen(ModalScreen):
+    """The full Done checklist; each not-done line has a button to where it is fixed.
+
+    Dismisses with the line key of the pressed button, or None.
+    """
+
+    BINDINGS = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    DoneScreen { align: center middle; }
+    #done-box { width: 90; height: auto; max-height: 90%; border: round $accent;
+        background: $surface; padding: 1 2; }
+    .done-row { height: auto; }
+    .done-row Static { width: 1fr; }
+    """
+
+    def __init__(self, lines: list, jumps: dict[str, str]) -> None:
+        super().__init__()
+        self._lines = lines
+        self._jumps = jumps
+
+    def compose(self) -> ComposeResult:
+        marks = {done_mod.DONE: "✓", done_mod.NOT_DONE: "✗", done_mod.NOT_APPLICABLE: "–"}
+        rows = [Static(done_mod.summary(self._lines), id="done-summary")]
+        for line in self._lines:
+            text = f"{marks[line.state]} {line.label}" + (f": {line.detail}" if line.detail else "")
+            row = [Static(text, markup=False, id=f"done-line-{line.key}")]
+            if line.key in self._jumps:
+                row.append(Button(JUMP_LABELS[line.key], id=f"done-jump-{line.key}"))
+            rows.append(Horizontal(*row, classes="done-row"))
+        rows.append(Horizontal(Button("Close", id="done-close")))
+        yield Vertical(*rows, id="done-box")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        button_id = event.button.id or ""
+        self.dismiss(button_id.removeprefix("done-jump-") if button_id.startswith("done-jump-") else None)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+def raaid_items(root: Path, ids: list[str], slug: str = "") -> list[tuple[str, str]]:
+    """(id, one-line description) for each RAAID item the Done line names, read from the log."""
+    store = _optional("whyline.raaid.store")
+    if store is None:
+        return [(item_id, "Named by the Done line; fix it with a fix run.") for item_id in ids]
+    found: dict[str, object] = {}
+    try:
+        for item in store.load(root):
+            found[str(item.id)] = item
+    except (AttributeError, OSError):
+        found = {}
+    rows = []
+    for item_id in ids:
+        item = found.get(item_id)
+        if item is None:
+            rows.append((item_id, "Not found in this repository's RAAID log."))
+            continue
+        parts = [str(getattr(getattr(item, a, ""), "value", getattr(item, a, "")) or "")
+                 for a in ("kind", "severity", "status")]
+        title = str(getattr(item, "title", "") or getattr(item, "text", "") or "")
+        rows.append((item_id, " · ".join(p for p in parts if p) + (f": {title}" if title else "")))
+    return rows
+
+
+class RaaidItemScreen(ModalScreen):
+    """The RAAID items a Done line names, with the actions that fix them: Fix now, Fixing settings, Review fix."""
+
+    BINDINGS = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    RaaidItemScreen { align: center middle; }
+    #raaid-box { width: 90; height: auto; max-height: 90%; border: round $accent;
+        background: $surface; padding: 1 2; }
+    #raaid-buttons Button { margin-right: 1; }
+    """
+
+    def __init__(self, items: list[tuple[str, str]], root: Path | str | None = None, *,
+                 available: tuple[bool, str] | None = None, start=None) -> None:
+        super().__init__()
+        self.items = items
+        self._root = Path(root) if root is not None else None
+        self._available = available
+        self._start = start
+
+    def compose(self) -> ComposeResult:
+        from whyline.raaid import settings as raaid_settings
+
+        if self._root is None:
+            ok, reason = False, "No repository to fix in."
+        elif self._available is not None:
+            ok, reason = self._available
+        else:
+            try:
+                ok, reason = raaid_settings.fix_available(self._root)
+            except Exception as exc:  # noqa: BLE001 - shown as the reason
+                ok, reason = False, str(exc)
+        rows = [Static("RAAID items to fix", id="raaid-title")]
+        for item_id, text in self.items:
+            rows.append(Static(f"{item_id}  {text}", markup=False, id=f"raaid-item-{item_id}"))
+        rows.append(Static("" if ok else reason, markup=False, id="raaid-message"))
+        rows.append(Horizontal(
+            Button("Fix now", id="raaid-fix-now", variant="primary", disabled=not ok),
+            Button("Fixing settings", id="raaid-fixing", disabled=self._root is None),
+            Button("Review fix", id="raaid-review", disabled=self._root is None),
+            Button("Close", id="raaid-close"), id="raaid-buttons"))
+        yield Vertical(*rows, id="raaid-box")
+
+    def _say(self, text: str) -> None:
+        self.query_one("#raaid-message", Static).update(text)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        button = event.button.id
+        if button == "raaid-fix-now":
+            start = self._start
+            if start is None:
+                from whyline.raaid import cli as raaid_cli
+
+                start = raaid_cli.start_fix
+            try:
+                log = start(self._root)
+            except Exception as exc:  # noqa: BLE001 - shown in the modal
+                self._say(f"Could not start: {exc}")
+                return
+            self._say(f"Fix run started. Its log is {log}")
+            event.button.disabled = True
+        elif button == "raaid-fixing":
+            from whyline.console.raaid_tab import FixingScreen
+
+            self.app.push_screen(FixingScreen(self._root))
+        elif button == "raaid-review":
+            opener = getattr(self.app, "open_fix_review", None)
+            self.dismiss(None)
+            if opener is not None:
+                opener(self._root)
+        else:
+            self.dismiss(None)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
 class ConfirmForm(ModalScreen):
     """A question with Yes and No. Dismisses with True or False."""
 
@@ -543,6 +731,7 @@ class DocsScreen(ModalScreen):
         latest: Callable | None = None,
         closer: Callable[..., object] = close_mod.close,
         pr_opener: Callable[..., str] = close_mod.open_pr,
+        checklist: Callable[..., list] = done_mod.checklist,
         repo_creator: object = github_repo,
         open_home: bool = False,
         resume: bool = False,
@@ -554,6 +743,10 @@ class DocsScreen(ModalScreen):
         self._home_options = dict(home_options or {})
         self._closer = closer
         self._pr_opener = pr_opener
+        self._checklist = checklist
+        self.done_lines: list | None = None
+        self._done_turn = 0
+        self.last_jump: tuple[str, str] | None = None
         self._repo_creator = repo_creator
         self.root = Path(root)
         self._docs = Path(docs) if docs is not None else None
@@ -601,12 +794,14 @@ class DocsScreen(ModalScreen):
             ),
             Static("", id="docs-status"),
             Static("", id="docs-also"),
+            Static("", id="docs-done"),
             Horizontal(*[Button(label, id=bid) for bid, label in _REVIEW], id="docs-review"),
             Horizontal(
                 Button("Check", id="docs-check"),
                 Button("Open file", id="docs-open"),
                 Button("Close set", id="docs-close-set"),
                 Button("Open pull request", id="docs-pr"),
+                Button("Done checklist", id="docs-done-open"),
                 Button("Switch to it", id="docs-switch"),
                 Button("Create GitHub repository", id="docs-github"),
                 Button("History", id="docs-history"),
@@ -695,6 +890,7 @@ class DocsScreen(ModalScreen):
         middle.add_options([_option(r) for r in rows])
         keys = [r.key for r in rows]
         self.select_document(kind if kind in keys else (keys[0] if keys else ""))
+        self._refresh_done()
 
     def select_document(self, key: str) -> None:
         self.key = key
@@ -798,6 +994,8 @@ class DocsScreen(ModalScreen):
         elif button_id == "docs-reveal":
             if self._exported:
                 self._revealer(self._exported[0])
+        elif button_id == "docs-done-open":
+            self._open_done()
         elif button_id in _SET_ACTIONS:
             self._set_action(button_id)
         elif button_id in _ACTIONS and self.refusal is not None:
@@ -913,6 +1111,88 @@ class DocsScreen(ModalScreen):
     def _make_repo(self, root: Path, slug: str, owner: str, name: str) -> object:
         url = self._repo_creator.create_repo(root, owner=owner, name=name, private=True, slug=slug)
         return SimpleNamespace(state="github", message=f"GitHub repository created: {url}")
+
+    def _refresh_done(self) -> None:
+        """Work out the Done line for the selected set off the UI thread (it may call git and gh)."""
+        line = self.query_one("#docs-done", Static)
+        self.done_lines = None
+        line.update("")
+        if not self.entry.startswith(SET_PREFIX):
+            return
+        slug, root, docs = self._slug(), self.root, self.docs
+        self._done_turn += 1
+        turn = self._done_turn
+
+        def work() -> None:
+            try:
+                lines = self._checklist(root, docs, docset.load(docs, slug))
+            except Exception:  # an unreadable set shows no Done line
+                return
+            try:
+                self.app.call_from_thread(self._show_done, turn, lines)
+            except Exception:  # the screen closed while this ran
+                return
+
+        self.run_worker(work, thread=True, group="docs-done")
+
+    def _show_done(self, turn: int, lines: list) -> None:
+        if turn != self._done_turn:  # a newer selection is being worked out
+            return
+        self.done_lines = lines
+        self.query_one("#docs-done", Static).update(done_line_text(lines))
+
+    def _jumps(self) -> dict[str, str]:
+        try:
+            found = docset.load(self.docs, self._slug())
+        except docset.DocSetError:
+            return {}
+        jumps: dict[str, str] = {}
+        for line in self.done_lines or []:
+            target = jump_target(line, found)
+            if target is not None:
+                jumps[line.key] = target
+        return jumps
+
+    def _open_done(self) -> None:
+        if not self.entry.startswith(SET_PREFIX) or self.done_lines is None:
+            return
+        self.app.push_screen(DoneScreen(self.done_lines, self._jumps()), self.jump)
+
+    def jump(self, key: str | None) -> None:
+        """Take the user to where a not-done Done line is fixed."""
+        if not key or not self.entry.startswith(SET_PREFIX):
+            return
+        target = self._jumps().get(key)
+        status = self.query_one("#docs-status", Static)
+        if target is None:
+            return
+        slug, root = self._slug(), self.root
+        self.last_jump = (key, target)
+        if key in ("documents", "findings"):
+            self.select_entry(self.entry, target)
+        elif key == "criteria":
+            evidence = _optional("whyline.sdlc.evidence")
+            if evidence is None or not hasattr(evidence, "run"):
+                status.update("Run checks isn't available yet.")
+                return
+            self._work("Running checks…", lambda progress: evidence.run(root, slug))
+        elif key == "raaid":
+            detail = next((l.detail for l in self.done_lines or [] if l.key == "raaid"), "")
+            ids = re.findall(r"[A-Za-z]+-\d+", detail)
+            status.update(f"Fix {', '.join(ids) or detail} in the RAAID log.")
+            self.app.push_screen(RaaidItemScreen(raaid_items(root, ids, slug), root))
+        elif key == "accepted":
+            accept = _optional("whyline.sdlc.accept")
+            if accept is None or not hasattr(accept, "accept"):
+                status.update("Accept isn't available yet.")
+                return
+            self._work("Accepting…", lambda progress: accept.accept(root, slug, approver=self._approver))
+        elif key == "record":
+            self._work("Building the record…", lambda progress: self._build_record(root, slug, progress))
+
+    def _build_record(self, root: Path, slug: str, progress) -> object:
+        outcome = record_mod.run_build_record(root, slug, progress=progress)
+        return SimpleNamespace(state=outcome, message=f"Build record {outcome}.")
 
     def _close(self, root: Path, slug: str) -> object:
         result = self._closer(root, slug)

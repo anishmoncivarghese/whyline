@@ -177,7 +177,7 @@ def _fallback_notes(path: Path) -> str:
 
 
 def _confirmers(args, bring_text: str = "", *, root: Path | None = None,
-                version: str = ""):
+                version: str = "", done_lines: list | None = None):
     if getattr(args, "confirm_via", "terminal") == "telegram" and root is not None:
         from whyline.ideas import goahead
 
@@ -186,11 +186,18 @@ def _confirmers(args, bring_text: str = "", *, root: Path | None = None,
             lambda path, checked=None: goahead.confirm_notes(root, version, path),
         )
 
+    shown: list[bool] = []
+
     def confirm(step) -> bool:
         if args.yes:
             return True
         if step.id == "bring-in-main" and bring_text:
             print(bring_text)
+        # the list was printed before the run; the first question carries it
+        if not shown and release_plan.has_pending(done_lines):
+            shown.append(True)
+            return _ask(f"Next: {step.title}. Release anyway?")
+        shown.append(True)
         return _ask(f"{step.title}?")
 
     def confirm_notes(path: Path, checked=None) -> bool:
@@ -259,9 +266,12 @@ def _finish(result: engine.Result) -> int:
     return EXIT_ERROR
 
 
-def _plan(root: Path, cfg, version: str, args):
+def _plan(root: Path, cfg, version: str, args, done_lines: list | None = None):
     _, confirm_notes = _confirmers(args, root=root, version=version)
+    if done_lines is None:
+        done_lines = release_plan.done_checklist(root)
     return release_plan.build(root, cfg, version, confirm_notes=confirm_notes,
+                              done_lines=done_lines,
                               on_progress=lambda text: print(f"  {text}"))
 
 
@@ -301,11 +311,14 @@ def _run(args, root: Path, cfg) -> int:
             pass
         if bring_text:
             print(bring_text)
+    done_lines = release_plan.done_checklist(root)
+    if done_lines is not None and mode != "auto":
+        print(release_plan.done_text(done_lines))
     if mode == "auto" and args.yes and getattr(args, "confirm_via", "terminal") != "telegram":
         return _finish(run_auto(root, cfg, bump=getattr(args, "bump", None) or "patch",
                                 say=print, on_progress=_progress_printer(), version=version))
-    plan = _plan(root, cfg, version, args)
-    confirm, _ = _confirmers(args, bring_text, root=root, version=version)
+    plan = _plan(root, cfg, version, args, done_lines)
+    confirm, _ = _confirmers(args, bring_text, root=root, version=version, done_lines=done_lines)
     result = engine.run(root, plan, mode=mode, confirm=confirm,
                         on_progress=_progress_printer(), say=print)
     return _finish(result)

@@ -6662,8 +6662,15 @@ class WhylineConsoleApp(App):
             title = progress.title if progress is not None else "release"
             self._release_say(f"release · {title}: {text}")
 
+        done_lines = release_plan.done_checklist(root)
+        done_shown: list[bool] = []
+
         def confirm(step: Any) -> bool:
             detail = ""
+            checklist = ""
+            if done_lines is not None and not done_shown:
+                checklist = release_plan.done_text(done_lines)
+            done_shown.append(True)
             if step.id == "bring-in-main":
                 try:
                     detail = release_plan.bring_confirmation(
@@ -6671,7 +6678,9 @@ class WhylineConsoleApp(App):
                 except Exception:  # noqa: BLE001 - no checkout or no network: title only
                     detail = ""
             return bool(self._release_ask(
-                ConfirmStepScreen(step.title, step.irreversible, detail), False))
+                ConfirmStepScreen(step.title, step.irreversible, detail, checklist,
+                                  release_plan.has_pending(done_lines) and bool(checklist)),
+                False))
 
         def confirm_notes(path: Any, checked: Any = None) -> bool:
             while True:
@@ -6715,6 +6724,7 @@ class WhylineConsoleApp(App):
                 root, cfg, choice.version,
                 ask_agent=getattr(self, "_release_ask_agent", None),
                 confirm_notes=confirm_notes, on_progress=on_detail, say=self._release_say,
+                done_lines=done_lines,
             )
             steps = [tracked(step) for step in built.steps]
             if rerun:

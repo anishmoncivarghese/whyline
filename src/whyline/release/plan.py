@@ -6,6 +6,7 @@ import inspect
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from whyline import cliargs
@@ -136,6 +137,49 @@ def bring_confirmation(
     return source_mod.confirmation(source_mod.source(root, cfg, run=run, fetch=fetch), root)
 
 
+def done_checklist(root: Path, *, plan: Path | None = None,
+                   run: Callable[..., object] | None = None) -> list | None:
+    """The Done checklist of the document set whose plan is being released, or None.
+
+    None for a hand plan (no document set), and when the set can't be read: a release
+    without a checklist behaves as it always has.
+    """
+    from whyline.console import relay_ops
+    from whyline.sdlc import docset as docset_mod
+    from whyline.sdlc import done, workspace
+
+    try:
+        path = plan if plan is not None else relay_ops.configured_plan(root)
+        if path is None:
+            return None
+        slug = Path(path).name.removesuffix(".plan.md")
+        docs = workspace.docs_root(root)
+        found = docset_mod.load(docs, slug)
+        return done.checklist(root, docs, found, **({"run": run} if run else {}))
+    except Exception:  # noqa: BLE001 - no set, no checklist
+        return None
+
+
+def done_text(lines: list | None) -> str:
+    """What the confirmation shows: `<n> items aren't done:` and the list, or the Done summary."""
+    from whyline.sdlc import done
+
+    if lines is None:
+        return ""
+    left = done.pending(lines)
+    if not left:
+        return done.summary(lines)
+    head = f"{len(left)} items aren't done:" if len(left) != 1 else "1 item isn't done:"
+    return "\n".join([head, *(
+        f"- {line.label}" + (f": {line.detail}" if line.detail else "") for line in left)])
+
+
+def has_pending(lines: list | None) -> bool:
+    from whyline.sdlc import done
+
+    return bool(lines and done.pending(lines))
+
+
 def build(
     root: Path,
     cfg: ReleaseConfig,
@@ -150,6 +194,7 @@ def build(
     fetch: release_ready.Fetch = release_ready.default_fetch,
     relay_running: Callable[[Path], bool] = source_mod._relay_running,
     telegram_target: TelegramTarget = assistant_telegram,
+    done_lines: list | None = None,
     sleep: Callable[[float], None] = time.sleep,
     now: Callable[[], float] = time.monotonic,
     on_progress: Callable[[str], None] | None = None,
@@ -292,4 +337,16 @@ def build(
           if chosen else []),
         Step("after", "Run after steps", False, lambda: False, after),
     ]
+    if done_lines is not None and cfg.mode == "auto":
+        # no confirmation in auto: the list goes to the release log and the release goes on
+        first = next((i for i, step in enumerate(steps) if step.irreversible), None)
+        if first is not None:
+            step = steps[first]
+            text = done_text(done_lines)
+
+            def logged(cancel: threading.Event, run_step=step.run) -> object:
+                say(text)
+                return run_step(cancel)
+
+            steps[first] = replace(step, run=logged)
     return Plan(version, steps)

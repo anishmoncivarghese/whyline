@@ -8,7 +8,7 @@ from pathlib import Path
 
 from whyline import worktrees
 from whyline.console.relay_ops import PLANS_DIR
-from whyline.sdlc import docset as docset_mod, guard, product, record, workspace
+from whyline.sdlc import docset as docset_mod, done, guard, product, record, workspace
 from whyline.sdlc.docset import DocSet, Status
 
 DONE_DIR = f"{PLANS_DIR}/done"
@@ -91,11 +91,19 @@ def _link(docs: Path, rel: str) -> str:
     return f"- [{Path(rel).name}]({rel})"
 
 
+def _done_markdown(root: Path, docs: Path, docset: DocSet) -> str:
+    try:
+        return done.markdown(done.checklist(root, docs, docset)).rstrip()
+    except Exception:  # the checklist is information: it never stops the pull request
+        return ""
+
+
 def pr_body(root: Path, docs: Path, docset: DocSet) -> str:
-    """What was built, the traceability table, Known gaps and links to the set's documents."""
+    """What was built, the traceability table, Known gaps, the Done checklist and links to the set's documents."""
     folder = docs / docset_mod.SDLC_DIR / docset.slug
     built = folder / "build-record.md"
     text = built.read_text(encoding="utf-8") if built.is_file() else ""
+    checked = _done_markdown(root, docs, docset)
     parts = [
         "## What was built",
         "",
@@ -109,6 +117,7 @@ def pr_body(root: Path, docs: Path, docset: DocSet) -> str:
         "",
         record._section(text, "Known gaps") or "None recorded.",
         "",
+        *([checked, ""] if checked else []),
         "## Documents",
         "",
     ]

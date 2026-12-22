@@ -101,6 +101,20 @@ def test_pr_body_has_summary_table_gaps_and_links(repo):
     assert "(plans/done/login.plan.md)" in body and "(plans/done/login.tests.md)" in body
 
 
+def test_pr_body_includes_the_done_checklist(repo):
+    close.close(repo, "login")
+    body = close.pr_body(repo, repo, docset.load(repo, "login"))
+    assert "## Done" in body and "Accepted" in body
+    assert body.index("## Known gaps") < body.index("## Done") < body.index("## Documents")
+
+
+def test_pr_body_still_opens_when_the_checklist_cannot_be_worked_out(repo, monkeypatch):
+    close.close(repo, "login")
+    monkeypatch.setattr(close.done, "checklist", lambda *a, **k: 1 / 0)
+    body = close.pr_body(repo, repo, docset.load(repo, "login"))
+    assert "## Done" not in body and "## Documents" in body
+
+
 class Gh:
     def __init__(self, signed_in=True, create_code=0):
         self.calls = []
