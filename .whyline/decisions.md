@@ -55023,3 +55023,63 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 404002af5d844a4c8716763b3687eba2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-22T14:23:13.490Z"} -->
+
+## 2026-12-22 — Retrospective shows on accepted or closed (released/built) sets; plan rules go to writer prompts for plan and spec only
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-4
+
+**Because:** DocSet has no persisted accepted field yet (Accept step is another plan), so a closed set must still reach Retrospective; plan rules only matter to the documents whose tasks and requirements they shape
+
+**Rejected:**
+
+- accepted only — button would never appear until the Accept plan ships
+
+**Files:** src/whyline/console/docs_screen.py, src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 38b9a76fb302492fa2a4b319ffaad5bd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T14:34:51.877Z"} -->
+
+## 2026-12-22 — Retro redaction masks secret shapes with ledgerops.redact, then replaces any line security.secrets.scan_text still flags
+
+**Actor:** claude
+**Role:** implementer
+**Task:** DONE-4
+
+**Because:** scan_text returns masked findings with no span, so it cannot redact in place; the line replacement is the only way to use it as a second net
+
+**Rejected:**
+
+- scan_text only — cannot rewrite text
+
+**Files:** src/whyline/sdlc/retro.py
+
+<!-- whyline-event: 6b13a766f4f04f24bcfe4b81a79adfa1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T14:34:53.093Z"} -->
+
+## 2026-12-22 — Pass DONE-4 testing: retrospective and plan-rule behavior meets the pinned acceptance bar
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-4
+
+**Because:** The 18 focused retrospective, CLI, and console tests passed; independent checks confirmed redaction, output limits, duplicate prevention, prompt ordering/caps, and no-effort handling; the full repository pytest suite exited 0
+
+**Files:** src/whyline/sdlc/retro.py, src/whyline/sdlc/runner.py, src/whyline/sdlc/cli.py, src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 88a4ec4582944979951f9b4f03e9284b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T15:06:25.176Z"} -->
+
+## 2026-12-22 — Approve DONE-4: retrospective, plan rules, CLI, and Docs console UI match the specification
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** DONE-4
+
+**Because:** Reviewed the full diff and new files; verified redaction, output/prompt caps, read-only agent guard, duplicate prevention, button-only rule writes, and CLI/console parity; full uv run pytest -q exited 0
+
+**Files:** src/whyline/sdlc/retro.py, src/whyline/sdlc/runner.py, src/whyline/sdlc/cli.py, src/whyline/console/docs_screen.py
+
+<!-- whyline-event: ac80524ae5e847d3895f9bd9f9f25aac -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-22T15:37:02.188Z"} -->

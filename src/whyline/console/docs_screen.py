@@ -29,6 +29,7 @@ from whyline.sdlc import docset, done as done_mod, export, github_repo, goldfish
 from whyline.sdlc import home as home_mod
 from whyline.sdlc import record as record_mod
 from whyline.sdlc import product as prd
+from whyline.sdlc import retro as retro_mod
 from whyline.sdlc import review as review_mod
 from whyline.sdlc import runner as runner_mod
 
@@ -39,8 +40,8 @@ PRD_DOC = "prd"
 CHANGELOG_DOC = "changelog"
 NOTHING = "Nothing to show yet."
 _ACTIONS = ("docs-check", "docs-open")
-_ALWAYS_ON = ("docs-history", "docs-export", "docs-close")
-_SET_ACTIONS = ("docs-close-set", "docs-pr", "docs-switch", "docs-github", "docs-done-open")
+_ALWAYS_ON = ("docs-history", "docs-export", "docs-close", "docs-rules")
+_SET_ACTIONS = ("docs-close-set", "docs-pr", "docs-switch", "docs-github", "docs-done-open", "docs-retro")
 _REVIEW = (
     ("docs-approve", "Approve"),
     ("docs-changes", "Ask for changes"),
@@ -257,6 +258,8 @@ def set_actions(docs: Path, slug: str) -> set[str]:
     if found.state == "moved":
         return {"docs-switch"} if library._moved_to(docs, slug) else shown
     shown.add("docs-done-open")
+    if getattr(found, "accepted", None) or found.state in ("released", "built"):
+        shown.add("docs-retro")  # accepted, or closed before Accept existed
     if not _github_recorded(docs, slug):
         shown.add("docs-github")
     built = found.document("build-record")
@@ -594,6 +597,207 @@ class RaaidItemScreen(ModalScreen):
         self.dismiss(None)
 
 
+class RetroScreen(ModalScreen):
+    """A set's retrospective: write it, then Add each proposed rule to the plan rules, make it a RAAID action, or Skip.
+
+    Only the Add and RAAID buttons write anything. Dismisses with None.
+    """
+
+    BINDINGS = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    RetroScreen { align: center middle; }
+    #retro-box { width: 100; height: auto; max-height: 90%; border: round $accent;
+        background: $surface; padding: 1 2; }
+    .retro-row { height: auto; }
+    .retro-row Static { width: 1fr; }
+    .retro-row Button { margin-left: 1; }
+    """
+
+    def __init__(self, root: Path, docs: Path, slug: str, *,
+                 writer: Callable[..., object] = retro_mod.write) -> None:
+        super().__init__()
+        self._root = Path(root)
+        self._docs = Path(docs)
+        self._slug = slug
+        self._writer = writer
+        self._result = retro_mod.load(self._docs, slug)
+        self._skipped: set[int] = set()
+        self._busy = False
+        self._round = 0
+        self.message = ""
+
+    def compose(self) -> ComposeResult:
+        yield VerticalScroll(id="retro-box")
+
+    def on_mount(self) -> None:
+        self._draw()
+
+    def _draw(self) -> None:
+        box = self.query_one("#retro-box", VerticalScroll)
+        box.remove_children()
+        self._round += 1
+        tag = self._round
+        rows: list = []
+        if self._result is None:
+            rows.append(Static("No retrospective has been written for this set yet."))
+        else:
+            for title, items in ((retro_mod.WENT_WELL, self._result.went_well),
+                                 (retro_mod.COST_ROUNDS, self._result.cost_rounds)):
+                rows.append(Static(title, classes="retro-title"))
+                rows += [Static(f"- {item}", markup=False) for item in items] or [Static("None.")]
+            rows.append(Static(retro_mod.PROPOSED, classes="retro-title"))
+            shown = False
+            for index, rule in enumerate(self._result.rules):
+                if index in self._skipped:
+                    continue
+                shown = True
+                buttons = [Button("Add to the plan rules", id=f"retro-add-{tag}-{index}")]
+                if retro_mod.raaid_installed():
+                    buttons.append(Button("Make it a RAAID action", id=f"retro-raaid-{tag}-{index}"))
+                buttons.append(Button("Skip", id=f"retro-skip-{tag}-{index}"))
+                rows.append(Horizontal(Static(rule, markup=False), *buttons, classes="retro-row"))
+            if not shown:
+                rows.append(Static("No rules to decide."))
+        rows.append(Static(self.message, id=f"retro-message-{tag}", classes="retro-message", markup=False))
+        label = "Write again" if self._result is not None else "Write retrospective"
+        rows.append(Horizontal(Button(label, id=f"retro-write-{tag}", classes="retro-write", disabled=self._busy),
+                               Button("Close", id=f"retro-close-{tag}")))
+        box.mount(*rows)
+
+    def _say(self, text: str) -> None:
+        self.message = text
+        try:
+            self.query_one(".retro-message", Static).update(text)
+        except Exception:  # the screen is being redrawn
+            pass
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        button_id = event.button.id or ""
+        if button_id.startswith("retro-close"):
+            self.dismiss(None)
+        elif button_id.startswith("retro-write"):
+            self._write()
+        elif button_id.startswith("retro-"):
+            _, action, _, index = button_id.split("-")
+            self._decide(action, int(index))
+
+    def _decide(self, action: str, index: int) -> None:
+        if self._result is None or index >= len(self._result.rules):
+            return
+        rule = self._result.rules[index]
+        if action == "skip":
+            self._skipped.add(index)
+            self.message = "Skipped."
+        elif action == "add":
+            added = retro_mod.add_rule(self._docs, rule, from_slug=self._slug)
+            self._skipped.add(index)
+            self.message = "Added to the plan rules." if added else "That rule is already in the plan rules."
+        elif action == "raaid":
+            try:
+                item = retro_mod.make_action(self._root, rule, self._slug)
+            except Exception as error:
+                self.message = f"Could not make a RAAID action: {error}"
+            else:
+                self._skipped.add(index)
+                self.message = f"RAAID action {item} raised."
+        self._draw()
+
+    def _write(self) -> None:
+        if self._busy:
+            return
+        self._busy = True
+        self._say("Writing the retrospective…")
+        self.query_one(".retro-write", Button).disabled = True
+        root, docs, slug = self._root, self._docs, self._slug
+
+        def work() -> tuple[object, str]:
+            try:
+                found = docset.load(docs, slug)
+                agent = retro_mod.agent_for(found)
+                return self._writer(root, docs, found, agent=agent), ""
+            except Exception as error:
+                return None, f"The retrospective failed: {error}"
+
+        def finish(outcome: tuple[object, str]) -> None:
+            result, error = outcome
+            self._busy = False
+            if result is not None:
+                self._result = result
+                self._skipped = set()
+                self.message = "Retrospective written."
+            else:
+                self.message = error
+            self._draw()
+
+        def run() -> None:
+            outcome = work()
+            try:
+                self.app.call_from_thread(finish, outcome)
+            except Exception:  # the screen closed while this ran
+                return
+
+        self.run_worker(run, thread=True, group="docs-retro")
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+class RulesScreen(ModalScreen):
+    """The plan rules every new plan and spec is written with, each with Remove. Dismisses with None."""
+
+    BINDINGS = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    RulesScreen { align: center middle; }
+    #rules-box { width: 100; height: auto; max-height: 90%; border: round $accent;
+        background: $surface; padding: 1 2; }
+    .rules-row { height: auto; }
+    .rules-row Static { width: 1fr; }
+    """
+
+    def __init__(self, docs: Path) -> None:
+        super().__init__()
+        self._docs = Path(docs)
+        self._round = 0
+
+    def compose(self) -> ComposeResult:
+        yield VerticalScroll(id="rules-box")
+
+    def on_mount(self) -> None:
+        self._draw()
+
+    def _draw(self) -> None:
+        box = self.query_one("#rules-box", VerticalScroll)
+        box.remove_children()
+        self._round += 1
+        found = retro_mod.rules(self._docs)
+        rows: list = [Static("Plan rules")]
+        if not found:
+            rows.append(Static("No plan rules yet. A retrospective proposes them; nothing is added until you choose Add."))
+        for number, rule in enumerate(found, 1):
+            rows.append(Horizontal(
+                Static(f"{number}. {rule}", markup=False),
+                Button("Remove", id=f"rules-remove-{self._round}-{number}"),
+                classes="rules-row"))
+        rows.append(Horizontal(Button("Close", id=f"rules-close-{self._round}")))
+        box.mount(*rows)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        button_id = event.button.id or ""
+        if button_id.startswith("rules-close"):
+            self.dismiss(None)
+        elif button_id.startswith("rules-remove-"):
+            try:
+                retro_mod.remove_rule(self._docs, int(button_id.rsplit("-", 1)[1]))
+            except docset.DocSetError:
+                pass
+            self._draw()
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
 class ConfirmForm(ModalScreen):
     """A question with Yes and No. Dismisses with True or False."""
 
@@ -732,6 +936,7 @@ class DocsScreen(ModalScreen):
         closer: Callable[..., object] = close_mod.close,
         pr_opener: Callable[..., str] = close_mod.open_pr,
         checklist: Callable[..., list] = done_mod.checklist,
+        retro_writer: Callable[..., object] = retro_mod.write,
         repo_creator: object = github_repo,
         open_home: bool = False,
         resume: bool = False,
@@ -744,6 +949,7 @@ class DocsScreen(ModalScreen):
         self._closer = closer
         self._pr_opener = pr_opener
         self._checklist = checklist
+        self._retro_writer = retro_writer
         self.done_lines: list | None = None
         self._done_turn = 0
         self.last_jump: tuple[str, str] | None = None
@@ -802,6 +1008,8 @@ class DocsScreen(ModalScreen):
                 Button("Close set", id="docs-close-set"),
                 Button("Open pull request", id="docs-pr"),
                 Button("Done checklist", id="docs-done-open"),
+                Button("Retrospective", id="docs-retro"),
+                Button("Plan rules", id="docs-rules"),
                 Button("Switch to it", id="docs-switch"),
                 Button("Create GitHub repository", id="docs-github"),
                 Button("History", id="docs-history"),
@@ -996,6 +1204,12 @@ class DocsScreen(ModalScreen):
                 self._revealer(self._exported[0])
         elif button_id == "docs-done-open":
             self._open_done()
+        elif button_id == "docs-retro":
+            if self.entry.startswith(SET_PREFIX):
+                self.app.push_screen(RetroScreen(self.root, self.docs, self._slug(),
+                                                 writer=self._retro_writer))
+        elif button_id == "docs-rules":
+            self.app.push_screen(RulesScreen(self.docs))
         elif button_id in _SET_ACTIONS:
             self._set_action(button_id)
         elif button_id in _ACTIONS and self.refusal is not None:

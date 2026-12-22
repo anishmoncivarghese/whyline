@@ -57,6 +57,14 @@ def _request(docset: DocSet) -> str:
     return docset.description or docset.name
 
 
+def _with_rules(docs: Path, request: str) -> str:
+    """The request followed by the repository's plan rules as a data block, when it has any."""
+    from whyline.sdlc import retro
+
+    block = retro.prompt_block(docs)
+    return f"{request}\n\n{block}" if block else request
+
+
 def _roles_list(value) -> list[str]:
     if isinstance(value, str):
         return [part.strip() for part in value.split(",") if part.strip()]
@@ -218,6 +226,8 @@ def _run_draft(docs: Path, docset: DocSet, kind: str, progress) -> StageResult:
         if readme.is_file():
             attachments.append(readme)
         request = f"{EXISTING_PROJECT_REQUEST}\n\n{request}"
+    if kind == "spec":
+        request = _with_rules(docs, request)
     draft = relay_ops.draft_document(
         docs,
         kind,
@@ -305,7 +315,7 @@ def _run_plan_synced(docs: Path, docset: DocSet, progress) -> StageResult:
     test_planner = _sync_test_planner(docs, docset)
     draft = relay_ops.draft_plan(
         docs,
-        f"{_request(docset)}\n\n{PLAN_COVERS_REQUEST}",
+        _with_rules(docs, f"{_request(docset)}\n\n{PLAN_COVERS_REQUEST}"),
         _attachments(docs, docset, "plan"),
         progress=progress,
         spec=_spec_source(docs, docset),

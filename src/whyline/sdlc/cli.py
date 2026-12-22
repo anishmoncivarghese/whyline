@@ -106,6 +106,18 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     done = sub.add_parser("done", help="Is the feature done? The checklist")
     done.add_argument("slug")
 
+    retro = sub.add_parser("retro", help="Write the set's retrospective and print it")
+    retro.add_argument("slug")
+    retro.add_argument("--agent", default=None, help="Read-only agent (default: the build-record reviewer)")
+
+    rules = sub.add_parser("rules", help="The plan rules every new plan and spec is written with")
+    rules_sub = rules.add_subparsers(dest="rules_command")
+    rules_sub.add_parser("list", help="The rules, numbered")
+    rules_add = rules_sub.add_parser("add", help="Add a rule")
+    rules_add.add_argument("text")
+    rules_remove = rules_sub.add_parser("remove", help="Remove a rule by its number")
+    rules_remove.add_argument("number", type=int)
+
     export = sub.add_parser("export", help="Write the set as a Word file and a PDF")
     export.add_argument("slug")
     export.add_argument("--out", default=None, metavar="DIR", help="Folder (default: ~/Downloads)")
@@ -392,6 +404,42 @@ def _done(root: Path, args) -> int:
     return EXIT_ERROR if done.pending(lines) else EXIT_OK
 
 
+def _retro(root: Path, args) -> int:
+    from whyline.sdlc import docset, retro
+
+    docs = _docs(root)
+    found = docset.load(docs, args.slug)
+    result = retro.write(root, docs, found, agent=args.agent or retro.agent_for(found))
+    print(result.path.read_text(encoding="utf-8"), end="")
+    print(f"Saved: {result.path}")
+    return EXIT_OK
+
+
+def _rules(root: Path, args) -> int:
+    from whyline.sdlc import retro
+
+    docs = _docs(root)
+    command = getattr(args, "rules_command", None)
+    if command == "list":
+        found = retro.rules(docs)
+        for number, rule in enumerate(found, 1):
+            print(f"{number}. {rule}")
+        if not found:
+            print("No plan rules yet.")
+        return EXIT_OK
+    if command == "add":
+        if retro.add_rule(docs, args.text, from_slug="cli"):
+            print("Added.")
+            return EXIT_OK
+        print("Not added: that rule is already there, or it is empty.")
+        return EXIT_ERROR
+    if command == "remove":
+        print(f"Removed: {retro.remove_rule(docs, args.number)}")
+        return EXIT_OK
+    print("usage: whyline docs rules list|add|remove", file=sys.stderr)
+    return EXIT_USAGE
+
+
 def _agents(found) -> list[str]:
     return sorted({str(a) for a in found.roles.values() if a}) or ["claude"]
 
@@ -460,7 +508,7 @@ _COMMANDS = {
     "names": _names, "home": _home, "github": _github,
     "list": _list, "show": _show, "start": _start, "prd": _prd, "resume": _resume,
     "approve": _approve, "change": _change, "redo": _redo, "answer": _answer,
-    "close": _close, "pr": _pr, "trace": _trace, "done": _done,
+    "close": _close, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
     "mode": _mode, "review": _review, "findings": _findings, "export": _export,
 }
 
