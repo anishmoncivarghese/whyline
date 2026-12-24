@@ -55190,3 +55190,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 5e1ec7d243314db7ada5baa771307674 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-24T02:00:53.844Z"} -->
+
+## 2026-12-24 — Require pypdf >=7.2,<8 (locked 7.4.2)
+
+**Actor:** claude
+**Role:** release
+**Task:** DONE-6
+
+**Because:** GHSA-vxwm-8m4v-3m2w (high) affects every pypdf before 7.2.0 and blocks the release; whyline reads user-supplied PDF CVs with it. A real PDF and tests/jobs/test_profile.py pass on 7.4.2
+
+**Rejected:**
+
+- allow the finding — users would still install a vulnerable pypdf
+
+**Files:** pyproject.toml
+
+<!-- whyline-event: 497ef3e5393f4e81ac53b5c6afd4074e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-24T20:19:11.296Z"} -->
