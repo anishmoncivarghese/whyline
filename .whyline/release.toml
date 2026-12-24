@@ -34,4 +34,4 @@ contents = "block"
 history_scanned = "2026-12-05"
 pre_commit = false
 audit = "off"
-skip_paths = ["tests/**/fixtures/**"]
+skip_paths = ["tests/**/fixtures/**", ".claude/worktrees/**"]

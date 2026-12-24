@@ -55207,3 +55207,21 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 497ef3e5393f4e81ac53b5c6afd4074e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-24T20:19:11.296Z"} -->
+
+## 2026-12-24 — Security scan skips .claude/worktrees/**
+
+**Actor:** claude
+**Role:** release
+**Task:** DONE-6
+
+**Because:** git-ignored working copies of this repo never ship; an old one's uv.lock blocked the 0.3.90 release for a pypdf version the project itself had already fixed. The user approved it
+
+**Rejected:**
+
+- delete the old worktree — a session was using the folder
+- allow the pypdf fingerprint — it would also hide the finding in the project's own lock file
+
+**Files:** .whyline/release.toml
+
+<!-- whyline-event: f2dee15280ba494eb589c75c78481ae3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-24T20:35:11.477Z"} -->
