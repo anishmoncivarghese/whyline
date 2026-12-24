@@ -117,6 +117,8 @@ whyline docs review | findings <slug> <doc>
 whyline docs prd [--history]
 whyline docs trace | export | close | pr <slug>
 whyline docs names | home | github <slug>
+whyline docs done | retro <slug>
+whyline docs rules list | add "<text>" | remove <n>
 ```
 
 `start` takes `--from-description` or `--from-file` (with `--as brainstorm|prd|spec`
@@ -146,6 +148,72 @@ didn't pass.
 - **Open pull request** pushes the relay branch and opens a PR whose body comes
   from the build record. It happens only when you press it and confirm, never in
   Auto. Merging stays with you.
+
+## Roles and the separation warning
+
+The **Stages** line names each role that applies, in this order: Product owner,
+Writer, Reviewer, Architect (Large only), Test planner, Implementer, Tester,
+Code reviewer, Release, Accept. When one agent both writes and reviews the
+documents, or both implements and reviews the code, a warning appears under the
+Stages line: `<agent> both writes and reviews the documents` or `<agent> both
+implements and reviews the code`. It is a warning only. The start still goes
+ahead, and `whyline docs start` prints the same lines. With only one agent
+enabled there is no conflict to raise; the line reads `Only <agent> is enabled,
+so it reviews its own work`.
+
+## The Done checklist
+
+**Docs** shows a **Done** line for the selected set (`Done`, or `<n> not done:`
+and the labels). Open it for the full checklist. Each line is done, not done, or
+not applicable with the reason, and each not-done line has a button to where it
+is fixed.
+
+| Line | Done when |
+|---|---|
+| Documents | every document is approved and none is out of date |
+| Criteria | every acceptance criterion passed, or is manual and marked passed (`<n> of <m> passing`; `results are older than the code` when stale) |
+| Findings | no open blocker finding from the fresh-eyes reviews |
+| RAAID | no open blocker issue or high risk scoped to this feature (not applicable when RAAID isn't installed) |
+| CI | the latest GitHub run for HEAD passed (not applicable offline or with no remote) |
+| Accepted | the set has been accepted |
+| Record | the build record exists and is newer than the last task commit |
+
+**The checklist warns and never blocks.** A line that is not done is shown and
+you decide. Older sets without criteria, estimates or evidence show those lines
+as `not applicable (older set)`. The same checklist goes into the build record
+and the pull request body, and Release shows it before its first irreversible
+step (see [release.md](release.md#the-done-checklist)). In a terminal,
+`whyline docs done <slug>` prints it and exits 0 when everything is done or not
+applicable, and 1 otherwise.
+
+## Estimates and the Effort table
+
+The plan stage asks for an estimate on each task, as a detail line
+`Estimate: S`, `M` or `L`: S expects one round, M up to three, L more. Once the
+plan is approved the Stages line reads `Build (<n> tasks: <s> S, <m> M, <l> L)`.
+
+The build record gets an **Effort** section: a table of task, estimate, rounds,
+minutes and tokens, with an `Over` mark when the rounds exceeded the estimate,
+and totals. Actuals come from the relay's history and logs and from git. Tokens
+appear only where a relay log already holds a total; anything missing shows
+`—`. A plan with no estimates gets a table of actuals only.
+
+## Retrospective and plan rules
+
+**Retrospective**, on an accepted set (or `whyline docs retro <slug>`), runs one
+read-only agent turn and saves `docs/sdlc/<slug>/retro.md`: **What went well**
+(at most 5 lines), **What cost rounds** (at most 5) and **Proposed rules** (at
+most 3, each at most 200 characters). Its inputs are the effort table, the tasks
+that went over with their review rounds, pause reasons, the Acceptance section
+and this feature's RAAID items, passed as labelled data with secrets redacted.
+
+Nothing is added to the plan rules without you. Each proposed rule has **Add to
+the plan rules**, **Make it a RAAID action** (when RAAID is installed) and
+**Skip**; only those buttons write. The rules live in
+`docs/product/plan-rules.md`, which you may edit. Docs has a **Plan rules**
+entry that lists them with **Remove** (`whyline docs rules list|add|remove`).
+The plan and spec writers receive them as data, newest first, at most 20 rules
+and 3000 characters.
 
 ## The product PRD
 

@@ -210,6 +210,17 @@ failure there is only a warning, never a failed release.
 - **step**: asks before every step.
 - **auto**: asks nothing. Only use it after Check is all ✓.
 
+### The Done checklist
+
+When the plan being released belongs to a document set, Release shows the set's
+Done checklist (see [sdlc.md](sdlc.md#the-done-checklist)) inside the
+confirmation before the first step that can't be undone. With lines not done it
+reads `<n> items aren't done:` and the list, with **Release anyway** and
+**Stop**. The checklist warns and never blocks: you can go on in every mode. In
+auto mode the list is written to the release log and the release continues.
+`whyline release run` prints the same list and asks in ask and step modes. A
+plan with no document set shows no checklist.
+
 ### Release notes
 
 The notes step asks an agent to draft `docs/releases/v<version>.md` (the

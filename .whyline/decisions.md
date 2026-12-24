@@ -55164,3 +55164,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 880a08b5ddd44a47b1e57b1d4eabb775 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-22T17:15:18.606Z"} -->
+
+## 2026-12-23 — Pass DONE-6 docs testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** DONE-6
+
+**Because:** Only README.md, docs/release.md and docs/sdlc.md changed; the docs cover all requested DONE-6 behavior, live CLI help and implementation paths match the claims, git diff --check is clean, and uv run pytest -q reached 100% with exit 0 (5 skipped, warnings only).
+
+**Files:** README.md, docs/release.md, docs/sdlc.md
+
+<!-- whyline-event: 6fbb922846ab4231b53ffaf582fe3f93 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-23T09:20:08.344Z"} -->
+
+## 2026-12-24 — Approve DONE-6 docs update
+
+**Actor:** antigravity
+**Role:** reviewer
+**Task:** DONE-6
+
+**Because:** Diff is strictly limited to README.md, docs/release.md, and docs/sdlc.md; covers the Done checklist and all 7 lines, warn-never-block behavior, estimates and Effort table, retrospective and plan rules, and role order with separation warning; independent uv run pytest -q exited 0.
+
+**Files:** README.md, docs/release.md, docs/sdlc.md
+
+<!-- whyline-event: 5e1ec7d243314db7ada5baa771307674 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-24T02:00:53.844Z"} -->
