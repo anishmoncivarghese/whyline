@@ -26,7 +26,7 @@ Rules every task keeps:
 
 ## Part 1: The log
 
-- [ ] RAAID-1: Items and the event file
+- [x] RAAID-1: Items and the event file
   Create `src/whyline/raaid/__init__.py`, `src/whyline/raaid/store.py` and `tests/raaid/test_store.py`. Edit `.gitattributes` (create it if missing) to add `.whyline/raaid.jsonl merge=union`.
   1. `Kind` is risk, assumption, action, issue or dependency, with prefixes `RSK`, `ASM`, `ACT`, `ISS`, `DEP` and labels "Risk" … "Dependency". `Severity` for risk is high, medium (default) or low; for issue blocker, major (default) or nit; None for the others.
   2. `Item` has id, kind, title, detail, severity, status (open or closed), outcome, reason, raised_by, raised_at, closed_by, closed_at, source (a dict: `type`, `path`, `line`, `ref`, `url`), source_plan (the plan the item was raised in; the design's `plan`, renamed so it isn't confused with fix_plan), task, set, key, fix_status, fix_plan, fix_reason, ticked_by, ticked_at, and history (the events).
