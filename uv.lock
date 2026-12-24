@@ -245,7 +245,7 @@ wheels = [
 
 [[package]]
 name = "whyline"
-version = "0.3.89"
+version = "0.3.90"
 source = { editable = "." }
 dependencies = [
     { name = "markdown" },
