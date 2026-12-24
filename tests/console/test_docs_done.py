@@ -117,8 +117,12 @@ async def test_raaid_jump_starts_a_fix_run_and_opens_the_settings(tmp_path, libr
     from whyline.console.raaid_tab import FixingScreen
     from whyline.raaid import cli as raaid_cli
     from whyline.raaid import settings as raaid_settings
+    from whyline.raaid import store as raaid_store
 
     started = []
+    monkeypatch.setattr(raaid_store, "load", lambda root: [
+        SimpleNamespace(id="R-1", title="Open risk", status="open", kind="risk", severity="high"),
+    ])
     monkeypatch.setattr(raaid_settings, "fix_available", lambda root: (True, ""))
     monkeypatch.setattr(raaid_cli, "start_fix", lambda root: started.append(root) or tmp_path / "runs.log")
     async with _with_done(tmp_path).run_test() as pilot:

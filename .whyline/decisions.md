@@ -55225,3 +55225,59 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f2dee15280ba494eb589c75c78481ae3 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-24T20:35:11.477Z"} -->
+
+## 2026-12-24 — RAAID store resolves merge id collisions on replay with b/c suffixes and uses ValueError for all refusals
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-1
+
+**Because:** Append-only JSONL with merge=union can produce duplicate add ids after a merge; suffixing later add events on replay keeps lines immutable while numbering new adds past the highest base number, and ValueError gives CLI and console callers one refusal exception type
+
+**Rejected:**
+
+- Rewrite .whyline/raaid.jsonl to renumber on load — violates append-only immutability and causes merge conflicts
+
+**Files:** src/whyline/raaid/store.py
+
+<!-- whyline-event: 6b263547257142a18f86bac35a909517 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-24T22:32:40.757Z"} -->
+
+## 2026-12-24 — Fail RAAID-1 test stage: creating whyline.raaid.store breaks tests/console/test_docs_done.py::test_raaid_jump_starts_a_fix_run_and_opens_the_settings
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RAAID-1
+
+**Because:** All 182 tests in tests/raaid/ pass, but docs_screen.raaid_items now imports whyline.raaid.store instead of falling back to the missing-store stub, causing R-1 to render as Not found in tmp_path
+
+**Files:** tests/console/test_docs_done.py
+
+<!-- whyline-event: 408ee99770ec4460b38a16a1bdeef9db -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-24T22:35:08.482Z"} -->
+
+## 2026-12-24 — Pass RAAID-1 round 4 testing
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RAAID-1
+
+**Because:** Full project pytest suite exited 0, including all RAAID store tests and the fixed tests/console/test_docs_done.py; .gitattributes contains .whyline/raaid.jsonl merge=union
+
+**Files:** src/whyline/raaid/store.py, tests/raaid/test_store.py, tests/console/test_docs_done.py, .gitattributes
+
+<!-- whyline-event: 630fc5d49ac74285933e7e17d176f707 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-24T23:07:09.012Z"} -->
+
+## 2026-12-24 — Approve RAAID-1: store, tests and union merge rule meet the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-1
+
+**Because:** Reviewed dedupe by key (open and closed), replay id suffixing (b, c) with next numbers from the highest, and tick/untick/set_fix refusals including re-tick from fix_failed; all match the spec. Full uv run pytest exits 0.
+
+**Files:** src/whyline/raaid/store.py
+
+<!-- whyline-event: d143bc02e7bf48b888c4ae572f5416a0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-24T23:57:43.317Z"} -->
