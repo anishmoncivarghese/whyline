@@ -86,7 +86,7 @@ Rules every task keeps:
   3. The Plan form shows the conflicts under the Stages line as a warning and still starts. `whyline docs start` prints them.
   Tests: the order for Small, Feature and Large, both conflicts, the single-agent wording, and that a start is never refused.
 
-- [ ] DONE-6: Docs
+- [x] DONE-6: Docs
   Edit `docs/sdlc.md` (or the page that documents the pipeline), `docs/release.md` and `README.md` only.
   Cover: the Done checklist and each line, that it warns and never blocks, estimates and the Effort table, the retrospective and plan rules, and the role order with the separation warning.
   Verify with `uv run pytest -q`.
