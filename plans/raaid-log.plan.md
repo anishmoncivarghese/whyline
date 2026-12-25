@@ -54,7 +54,7 @@ Rules every task keeps:
 
 ## Part 2: Filling the log
 
-- [ ] RAAID-3: Collecting from the relay
+- [x] RAAID-3: Collecting from the relay
   Create `src/whyline/raaid/collect.py` and `tests/raaid/test_collect.py`.
   1. `collect(root, *, now=None) -> CollectResult` (counts added and closed by kind). It calls each source in this task and the next two, catches and lists a source's error in `CollectResult.problems`, and goes on with the others.
   2. Relay pauses: when `whyline_relay.state.load(root)` returns a state with a `paused_reason`, add an issue `<task_id> paused: <paused_reason>` (first line, at most 120 characters), severity major, source type `relay-pause` with the state's `log_path`, source_plan the state's `plan`, key `pause:<task_id>:<round>:<sha1 of paused_reason>`, by `whyline`. The relay keeps only the current pause, so this is why the console collects when a relay pauses (RAAID-13). An open pause issue whose task has a later terminal handoff in the ledger is closed as Fixed, reason `task finished`, by `whyline`.
