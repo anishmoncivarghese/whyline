@@ -13,7 +13,7 @@ Design: `docs/superpowers/specs/2026-11-02-self-improvement-design.md`, changed 
 
 **Self-improvement finds and reports. It never fixes.** Fixing is the RAAID fix run's job (`plans/done/raaid-fix.plan.md`), and only for items the user ticks. The first design's own plan, fix, guard and approval steps were built there, so they are not in this plan:
 - **Levels** are **Report only** (digest and report) and **Report and log** (the default; also adds findings to the repository's RAAID log).
-- **Findings go to the RAAID log.** A finding chosen for action (IMP-12) is added with `whyline.raaid.store.add(repo.path, "issue", <title>, detail=<evidence and suggested fix>, severity=<blocker|major|nit from the finding>, source={"type": "self-check", "ref": <finding id>}, key="self-check:<finding fingerprint>", by="whyline self-check")`; a vulnerability likewise, with severity blocker for high or critical, else major, and key `self-check:vuln:<id>:<package>`. A dismissed or disputed finding (IMP-42) is not added. This append to the user's `.whyline/raaid.jsonl` is the one write self-improvement makes to the user's checkout.
+- **Findings go to the RAAID log.** A finding chosen for action (IMP-12) is added with `whyline.raaid.store.add(repo.path, "issue", <title>, detail=<evidence and suggested fix>, severity=<blocker|major|nit from the finding>, source={"type": "self-check", "ref": <finding id>}, key="self-check:<finding fingerprint>", by="whyline self-check")`; a vulnerability likewise, with severity blocker for high or critical, else major, and key `self-check:vuln:<id>:<package>`. The key is built only by `review.log_key` (IMP-12), from `dismissed.key` (IMP-39). A finding already in the log is skipped before the run picks what to add, so it never uses up one of the `max_fixes` places. A dismissed or disputed finding (IMP-42) is not added. This append to the user's `.whyline/raaid.jsonl` is the one write self-improvement makes to the user's checkout.
 
 What the user gets:
 - **Settings → Self-improvement** in the console: an **On / Off** switch, a Daily, Weekly or Monthly schedule, messages and delivery, limits, and the repos it looks after, each at a level. **Relay → Set up** shows the current repo's line, with a link into that tab.
@@ -55,13 +55,16 @@ IMP-1, IMP-13 to IMP-17, IMP-20 to IMP-23 and IMP-27 are gone: raaid-fix built w
      - a table of checks with ✓/✗/flaky
      - **Vulnerabilities:** a table of id, package, version → fixed, severity, new, and the resolution, or `not affected: <why>`
      - findings added to the RAAID log, with their ids, and findings only reported
+     - findings already in the log, as one line: `<n> already in the RAAID log: <ids>`
+     - **Came back after being fixed:** each finding whose item was closed as Fixed, with its id and `reopen it in the RAAID tab to fix it again`
      - a tail of each failing check in a fenced block
   2. `digest_lines(run) -> list[str]`: one line per repo, with ✅ 🛡 📝 ⏭ ⚠️ ⛔.
      - **🛡** a new vulnerability: `N new vulnerabilities: <pkg> <ver>, <id> (<severity>), fixed in <v> → added to the RAAID log | reported`
      - **📝** `N findings added to the RAAID log → tick Fix it on the ones to fix`
+     - **⚠️** `N fixed problems came back: <ids>`
   3. `digest_text(run)` is a header with the date, time and duration, then the lines, then `Full report attached.`
   4. `write_report(run) -> (md_path, docx_path)` uses `whyline.agents.docx.write`.
-  Tests: digest text exactly for a run with one repo of each outcome, the vulnerability table, redaction applied, and the docx written.
+  Tests: digest text exactly for a run with one repo of each outcome, the vulnerability table, the already-logged line, a finding that came back in both the report and the digest, redaction applied, and the docx written.
 
 - [ ] IMP-25: Sending the digest and alerts
   Create `src/whyline/improve/notify.py` and its tests.

@@ -13,7 +13,7 @@ Design: `docs/superpowers/specs/2026-11-02-self-improvement-design.md`, changed 
 
 **Self-improvement finds and reports. It never fixes.** Fixing is the RAAID fix run's job (`plans/done/raaid-fix.plan.md`), and only for items the user ticks. The first design's own plan, fix, guard and approval steps were built there, so they are not in this plan:
 - **Levels** are **Report only** (digest and report) and **Report and log** (the default; also adds findings to the repository's RAAID log).
-- **Findings go to the RAAID log.** A finding chosen for action (IMP-12) is added with `whyline.raaid.store.add(repo.path, "issue", <title>, detail=<evidence and suggested fix>, severity=<blocker|major|nit from the finding>, source={"type": "self-check", "ref": <finding id>}, key="self-check:<finding fingerprint>", by="whyline self-check")`; a vulnerability likewise, with severity blocker for high or critical, else major, and key `self-check:vuln:<id>:<package>`. A dismissed or disputed finding (IMP-42) is not added. This append to the user's `.whyline/raaid.jsonl` is the one write self-improvement makes to the user's checkout.
+- **Findings go to the RAAID log.** A finding chosen for action (IMP-12) is added with `whyline.raaid.store.add(repo.path, "issue", <title>, detail=<evidence and suggested fix>, severity=<blocker|major|nit from the finding>, source={"type": "self-check", "ref": <finding id>}, key="self-check:<finding fingerprint>", by="whyline self-check")`; a vulnerability likewise, with severity blocker for high or critical, else major, and key `self-check:vuln:<id>:<package>`. The key is built only by `review.log_key` (IMP-12), from `dismissed.key` (IMP-39). A finding already in the log is skipped before the run picks what to add, so it never uses up one of the `max_fixes` places. A dismissed or disputed finding (IMP-42) is not added. This append to the user's `.whyline/raaid.jsonl` is the one write self-improvement makes to the user's checkout.
 
 What the user gets:
 - **Settings → Self-improvement** in the console: an **On / Off** switch, a Daily, Weekly or Monthly schedule, messages and delivery, limits, and the repos it looks after, each at a level. **Relay → Set up** shows the current repo's line, with a link into that tab.
@@ -244,15 +244,21 @@ IMP-1, IMP-13 to IMP-17, IMP-20 to IMP-23 and IMP-27 are gone: raaid-fix built w
 
 - [ ] IMP-12: Choosing what to log
   Edit `src/whyline/improve/review.py` and its tests only.
-  `choose(findings, repo) -> (take, report_only)`:
-  - **take:** the findings added to the RAAID log: severity ≥ `fix_from` (critical counts above high), size small, up to `max_fixes`. Security findings come first, then the rest by severity.
-  - **report_only:** everything else, with the reason "below Fix from", "too big" or "over Max fixes"
-  - At level `report`, take is always empty.
-  Tests: each reason, security-first ordering, and the report level.
+  1. `log_key(repo_name, finding) -> str` is the one place the RAAID key is built: `self-check:vuln:<id>:<package>` for a vulnerability, else `self-check:<dismissed.key(repo_name, finding)>`.
+  2. `choose(findings, repo, *, in_log) -> Choice(take, report_only, already_logged, came_back)`. `in_log` maps each key in the repository's RAAID log to its item, open and closed. IMP-18 builds it from `whyline.raaid.store.load`; this function reads no file.
+  3. Before anything is counted, a finding whose `log_key` is in `in_log` is set aside, so the next new findings take its place:
+     - **came_back:** the item was closed as Fixed. The problem is there again.
+     - **already_logged:** every other item, open or closed.
+     Two findings in one run with the same key count once.
+  4. The rest are split:
+     - **take:** the findings added to the RAAID log: severity ≥ `fix_from` (critical counts above high), size small, up to `max_fixes`. Security findings come first, then the rest by severity.
+     - **report_only:** everything else, with the reason "below Fix from", "too big" or "over Max fixes"
+     - At level `report`, take is always empty.
+  Tests: each reason, security-first ordering, the report level, both key forms, one key found twice, an open and a closed (not Fixed) item in already_logged, a Fixed one in came_back, and `test_logged_findings_do_not_use_up_places`: with `max_fixes` 3 and five findings, a first run takes the top three, and a second run with those in the log takes the other two.
 
 - [ ] IMP-42: Dismissed and disputed findings are not logged
   Edit `src/whyline/improve/review.py` and its tests only.
-  1. `choose` moves a finding for which `dismissed.is_dismissed` is true to a third list, `dismissed`, with the entry's reason. It is not taken, not counted against `max_fixes`, and not in `report_only`.
+  1. `choose` moves a finding for which `dismissed.is_dismissed` is true to a third list, `dismissed`, with the entry's reason. It is not taken, not counted against `max_fixes`, and not in `report_only`. This is checked before the RAAID log, so a dismissed finding is never listed as already logged or come back.
   2. `choose` moves a `disputed` finding (IMP-41) to `report_only` with the reason `the second reviewer disagreed: <reason>`.
   3. The report gets one line, `<n> dismissed findings not shown`, and lists them only with `--show-dismissed` (CLI) or **Show dismissed** (console).
   Tests: a dismissed finding not taken and not counted, an expired dismissal taken again, a disputed finding reported with both views, and the report line.
@@ -270,13 +276,16 @@ IMP-1, IMP-13 to IMP-17, IMP-20 to IMP-23 and IMP-27 are gone: raaid-fix built w
   - **Check:** `prepare` → `run_all` + `ci_status`.
   - **Vulnerabilities:** `vulns.dependencies` + `lookup` + `dependabot_alerts` + `mark_new`. A new high or critical vulnerability calls `notify.alert` once.
   - **Review:** `review` with its focus (IMP-11, IMP-40) + `merge_failing` + `merge_vulns`, then the second opinion (IMP-41).
-  - **Choose:** `choose`, with the dismissed list (IMP-12, IMP-42).
-  - **Add to the log:** at level `log`, each taken finding is added with `whyline.raaid.store.add` as described under "Findings go to the RAAID log" above, and `RepoResult.logged` holds the ids. A finding whose key is already in the log adds nothing. At level `report`, this step is skipped.
+  - **Choose:** `choose`, with the dismissed list and the keys already in the repository's RAAID log (IMP-12, IMP-42). The log is read once, just before this step. If it can't be read, the repo fails with that reason and nothing is added.
+  - **Add to the log:** at level `log`, each taken finding is added with `whyline.raaid.store.add` as described under "Findings go to the RAAID log" above, and `RepoResult.logged` holds the ids. `already_logged` and `came_back` add nothing and are kept in the result, with their item ids, for the report. A closed item is never reopened by a run; the user reopens it. At level `report`, this step is skipped.
 
   `deps` bundles every injected callable, so tests swap them.
   Tests, one per level, plus:
   - skipped
   - a vulnerability and a finding added with the right key, severity and source, and not added twice by a second run
+  - a second run with more findings than `max_fixes` adds the next ones, not the same ones
+  - a finding whose item was closed as Fixed reported as come back, with the item still closed
+  - an unreadable log adding nothing
   - a dismissed and a disputed finding not added
   - a new critical vulnerability alerted once
   - nothing found → `ok`, with nothing added
