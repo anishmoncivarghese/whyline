@@ -150,7 +150,7 @@ Rules every task keeps:
   7. Buttons show only when they apply (Close on open items, Reopen on closed, Fix it on open issues and actions whose fix_status is none or fix_failed, Don't fix on to_fix).
   Tests with stubs: each action calling the store with `by="you"`, the required reason, the follow-up offer and its prefill, Fix it and Don't fix, a tick refusal shown, and button visibility for each kind and fix status.
 
-- [ ] RAAID-12: Review rounds in the tab, and the Issues button
+- [x] RAAID-12: Review rounds in the tab, and the Issues button
   Edit `src/whyline/console/raaid_tab.py`, `src/whyline/console/relay_screens.py`, `src/whyline/console/tui.py` and their tests only.
   1. On **Issues** with scope **This plan**, a **Review rounds** section sits above the list: a task select (the plan's tasks, default the relay's current task), and the text from `relay_screens.issues_text(relay_ops.task_rounds(root, task))` in a read-only text area, with **Copy all** and **Copy selected issue** working as in the popup.
   2. The Relay screen's **Issues** button opens the Files pane on RAAID → Issues → This plan with the current task selected. It keeps its enabled rule.
