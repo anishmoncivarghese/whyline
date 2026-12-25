@@ -6,6 +6,7 @@ import secrets
 from pathlib import Path
 
 from whyline import brief, gitq, handoff, ownership, textbudget
+from whyline.raaid import store as raaid_store
 
 DEFAULT_TOKEN_BUDGET = 1200
 MIN_TOKEN_BUDGET = 200
@@ -217,6 +218,40 @@ def _live_ownership_lines(ownership_state: dict, *, compact: bool = False) -> li
     return lines
 
 
+_RAAID_PLURALS: dict[raaid_store.Kind, tuple[str, str]] = {
+    raaid_store.Kind.RISK: ("risk", "risks"),
+    raaid_store.Kind.ASSUMPTION: ("assumption", "assumptions"),
+    raaid_store.Kind.ACTION: ("action", "actions"),
+    raaid_store.Kind.ISSUE: ("issue", "issues"),
+    raaid_store.Kind.DEPENDENCY: ("dependency", "dependencies"),
+}
+_RAAID_TASK_LIMIT = 5
+
+
+def _raaid_lines(root: Path, task: str | None) -> list[str]:
+    open_items = [item for item in raaid_store.load(root) if item.status == "open"]
+    if not open_items:
+        return []
+    parts: list[str] = []
+    for kind in raaid_store.Kind:
+        count = sum(1 for item in open_items if item.kind is kind)
+        if count:
+            singular, plural = _RAAID_PLURALS[kind]
+            parts.append(f"{count} {singular if count == 1 else plural}")
+    if not parts:
+        return []
+    lines = [f"RAAID: {', '.join(parts)} open (whyline raaid list)"]
+    if task:
+        task_items = [item for item in open_items if item.task == task]
+        for item in task_items[:_RAAID_TASK_LIMIT]:
+            lines.append(
+                f"- {_safe(item.id)} [{item.kind.value}] {_clipped(item.title, 100)}"
+            )
+        if len(task_items) > _RAAID_TASK_LIMIT:
+            lines.append(f"… and {len(task_items) - _RAAID_TASK_LIMIT} more")
+    return lines
+
+
 def compose(
     root: Path,
     *,
@@ -237,6 +272,7 @@ def compose(
         effective_files,
     ) = _state(root, task, files)
     recorded = len(loaded.notes)
+    raaid_lines = _raaid_lines(root, effective_task)
     nonce = secrets.token_hex(8)
     open_tag = f"<{TAG}-{nonce}>"
     close_tag = f"</{TAG}-{nonce}>"
@@ -290,6 +326,9 @@ def compose(
             lines.append(
                 "Selection files: " + ", ".join(_safe(path) for path in effective_files)
             )
+        if raaid_lines and not compact:
+            lines.append("")
+            lines.extend(raaid_lines)
         lines.append(close_tag)
         template = "\n".join(lines)
         estimate = 0

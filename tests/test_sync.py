@@ -1,6 +1,7 @@
 import json
 
 from whyline import events, ledger, ownership, paths, sync
+from whyline.raaid import store as raaid_store
 
 
 def _note(repo, decision, *, task, files):
@@ -198,3 +199,95 @@ def test_an_explicit_file_filter_still_narrows_but_discloses_the_total(repo):
 
     assert "decision about a.py" not in packet
     assert "1 recorded in total" in packet
+
+
+def test_sync_omits_raaid_when_log_missing_or_empty(repo):
+    repo.commit({"a.py": "one\n"}, "first", epoch=1_000_000)
+    paths.ledger_path(repo.path).parent.mkdir(parents=True, exist_ok=True)
+    paths.ledger_path(repo.path).touch()
+
+    assert "RAAID:" not in sync.compose(repo.path)
+
+    raaid_store.log_path(repo.path).write_text("", encoding="utf-8")
+    assert "RAAID:" not in sync.compose(repo.path)
+
+    closed = raaid_store.add(
+        repo.path, kind="risk", title="Already handled", by="agent"
+    )
+    raaid_store.close(
+        repo.path, closed.id, outcome="Mitigated", reason="fixed", by="you"
+    )
+    assert "RAAID:" not in sync.compose(repo.path)
+
+
+def test_sync_shows_raaid_summary_line_in_kind_order(repo):
+    repo.commit({"a.py": "one\n"}, "first", epoch=1_000_000)
+    paths.ledger_path(repo.path).parent.mkdir(parents=True, exist_ok=True)
+    paths.ledger_path(repo.path).touch()
+
+    raaid_store.add(repo.path, kind="issue", title="Broken link", by="agent")
+    raaid_store.add(repo.path, kind="risk", title="First risk", by="agent")
+    raaid_store.add(repo.path, kind="risk", title="Second risk", by="agent")
+    for idx in range(5):
+        raaid_store.add(
+            repo.path, kind="assumption", title=f"Assumption {idx}", by="agent"
+        )
+
+    packet = sync.compose(repo.path)
+
+    assert "RAAID: 2 risks, 5 assumptions, 1 issue open (whyline raaid list)" in packet
+    assert "action" not in packet
+    assert "dependency" not in packet
+    assert packet.index("Relevant decisions") < packet.index("RAAID:")
+
+
+def test_sync_lists_task_raaid_items_with_limit_of_five(repo):
+    repo.commit({"a.py": "one\n"}, "first", epoch=1_000_000)
+    paths.ledger_path(repo.path).parent.mkdir(parents=True, exist_ok=True)
+    paths.ledger_path(repo.path).touch()
+
+    for idx in range(7):
+        raaid_store.add(
+            repo.path,
+            kind="assumption",
+            title=f"Task assumption {idx}",
+            task="WL-42",
+            by="agent",
+        )
+    raaid_store.add(
+        repo.path,
+        kind="risk",
+        title="Other task risk",
+        task="WL-99",
+        by="agent",
+    )
+
+    packet = sync.compose(repo.path, task="WL-42")
+
+    assert "RAAID: 1 risk, 7 assumptions open (whyline raaid list)" in packet
+    for idx in range(5):
+        assert f"Task assumption {idx}" in packet
+    assert "Task assumption 5" not in packet
+    assert "Task assumption 6" not in packet
+    assert "Other task risk" not in packet
+    assert "… and 2 more" in packet
+
+
+def test_sync_drops_raaid_first_in_compact_mode(repo):
+    repo.commit({"a.py": "one\n"}, "first", epoch=1_000_000)
+    paths.ledger_path(repo.path).parent.mkdir(parents=True, exist_ok=True)
+    paths.ledger_path(repo.path).touch()
+
+    for idx in range(6):
+        raaid_store.add(
+            repo.path,
+            kind="assumption",
+            title=f"Long assumption {idx} " + "x" * 80,
+            task="WL-42",
+            by="agent",
+        )
+
+    packet = sync.compose(repo.path, task="WL-42", token_budget=200)
+
+    assert sync.approximate_tokens(packet) <= 200
+    assert "RAAID:" not in packet
