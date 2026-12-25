@@ -821,7 +821,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
 
 
 def cmd_note(args: argparse.Namespace) -> int:
-    from whyline import decisions, events, ledger, paths
+    from whyline import decisions, events, paths
 
     root = _require_repo()
     if not paths.is_initialised(root):
@@ -868,33 +868,18 @@ def cmd_note(args: argparse.Namespace) -> int:
         from whyline import handoff
 
         bound["tests"] = [handoff.parse_test(value) for value in args.tests]
-    alternatives = [
-        {
-            "option": decisions.one_line(alt["option"]),
-            "why_not": decisions.one_line(alt["why_not"]),
-        }
-        for alt in events.parse_rejected(args.rejected)
-    ]
-    event = events.new_event(
-        events.NOTE,
-        decision=decisions.one_line(args.decision),
-        because=decisions.one_line(args.because),
-        alternatives=alternatives,
-        files=[decisions.one_line(f) for f in args.files],
-        actor=decisions.one_line(args.actor),
-        role=decisions.one_line(args.role),
-        task=decisions.one_line(args.task),
-        **bound,
-    )
-    # decisions.md FIRST, then the ledger. Order matters at the failure
-    # boundary, found 2026-08-18: with the ledger written first, a failure on
-    # decisions.md left the note in the local ledger only — `brief` and `status`
-    # both reported it, but decisions.md is what is committed, so a clone would
-    # never see it and the two stores diverged silently. Writing the durable,
-    # committed artefact first makes the surviving failure direction the safe
-    # one, since `brief` falls back to parsing decisions.md.
     try:
-        decisions.append_entry(paths.decisions_path(root), event)
+        event = decisions.record_note(
+            root,
+            decision=args.decision,
+            because=args.because,
+            alternatives=events.parse_rejected(args.rejected),
+            files=args.files,
+            actor=args.actor,
+            role=args.role,
+            task=args.task,
+            **bound,
+        )
     except OSError as error:
         print(
             f"could not write {paths.decisions_path(root)}: {error.strerror}.\n"
@@ -902,15 +887,6 @@ def cmd_note(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return EXIT_ERROR
-    try:
-        ledger.append(paths.ledger_path(root), event)
-    except OSError as error:
-        # decisions.md already holds it, which is the artefact that travels.
-        print(
-            f"warning: recorded in {paths.decisions_path(root)} but could not "
-            f"write the local ledger: {error.strerror}",
-            file=sys.stderr,
-        )
     # Echo what was stored, not what was typed — they differ when a multi-line
     # value is normalised, and printing the raw form would misreport the record.
     print(f"Recorded: {event['decision']}")

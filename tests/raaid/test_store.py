@@ -111,7 +111,7 @@ def test_edit_close_reopen_events_and_refusals(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="already open"):
         reopen(tmp_path, item.id, reason="not closed", by="you")
 
-    closed = close(tmp_path, item.id, outcome="Mitigated", reason="Added guard", by="you")
+    closed = close(tmp_path, item.id, outcome="Mitigated", reason="Added guard", by="you").item
     assert closed.status == "closed"
     assert closed.outcome == "Mitigated"
     assert closed.reason == "Added guard"
@@ -224,7 +224,7 @@ def test_set_fix_refuses_to_fix_and_close_preserves_fix_fields(tmp_path: Path) -
 
     tick(tmp_path, issue.id, by="you")
     set_fix(tmp_path, issue.id, status="fix_ready", plan="raaid-fix-2026-12-25", reason="PR ready")
-    closed = close(tmp_path, issue.id, outcome="Fixed", reason="Merged PR #1", by="whyline")
+    closed = close(tmp_path, issue.id, outcome="Fixed", reason="Merged PR #1", by="whyline").item
 
     assert closed.status == "closed"
     assert closed.fix_status == "fix_ready"

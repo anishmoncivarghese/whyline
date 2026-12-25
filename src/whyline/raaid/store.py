@@ -108,6 +108,20 @@ FIX_LABELS: dict[str, str] = {
     "fix_failed": "Fix failed",
 }
 
+_JUDGMENT_OUTCOMES: frozenset[tuple[Kind, str]] = frozenset({
+    (Kind.RISK, "Accepted"),
+    (Kind.ASSUMPTION, "Confirmed"),
+    (Kind.ASSUMPTION, "Wrong"),
+    (Kind.ACTION, "Dropped"),
+    (Kind.ISSUE, "Accepted (won't fix)"),
+    (Kind.DEPENDENCY, "Dropped"),
+})
+
+_FOLLOW_UP_KINDS: dict[tuple[Kind, str], Kind] = {
+    (Kind.RISK, "Happened"): Kind.ISSUE,
+    (Kind.ASSUMPTION, "Wrong"): Kind.ISSUE,
+}
+
 _VALID_EVENTS = frozenset({"add", "edit", "close", "reopen", "tick", "untick", "fix"})
 _ID_RE = re.compile(r"^([A-Z]+)-(\d+)([a-z]*)$")
 _TASK_LINE_RE = re.compile(r"^\s*-\s*\[[ xX]\]\s+([A-Za-z0-9][A-Za-z0-9_-]*)\s*:")
@@ -138,6 +152,12 @@ class Item:
     ticked_by: str | None = None
     ticked_at: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CloseResult:
+    item: Item
+    follow_up_kind: Kind | None = None
 
 
 def log_path(root: Path | str) -> Path:
@@ -488,7 +508,7 @@ def close(
     outcome: str,
     reason: str,
     by: str,
-) -> Item:
+) -> CloseResult:
     item = _get_item(root, id)
     allowed = OUTCOMES[item.kind]
     if outcome not in allowed:
@@ -508,7 +528,20 @@ def close(
         "reason": clean_reason,
     }
     _append_event(root, event)
-    return _get_item(root, item.id)
+    closed_item = _get_item(root, item.id)
+    if (closed_item.kind, outcome) in _JUDGMENT_OUTCOMES:
+        from whyline import decisions
+
+        decisions.record_note(
+            root,
+            decision=f"{closed_item.id} {outcome}: {closed_item.title}",
+            because=clean_reason,
+            actor=by,
+            role="raaid",
+            task=closed_item.task or "raaid",
+        )
+    follow_up_kind = _FOLLOW_UP_KINDS.get((closed_item.kind, outcome))
+    return CloseResult(item=closed_item, follow_up_kind=follow_up_kind)
 
 
 def reopen(
@@ -618,6 +651,7 @@ def set_fix(
 
 
 __all__ = [
+    "CloseResult",
     "DEFAULT_SEVERITY",
     "FIX_LABELS",
     "FIX_STATUSES",

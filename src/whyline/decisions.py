@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 HEADING = "# Decisions\n\nAppend-only. Written by whyline; readable without it.\n"
@@ -148,6 +150,60 @@ def append_entry(path: Path, event: dict) -> None:
         path.write_text(HEADING, encoding="utf-8")
     with path.open("a", encoding="utf-8") as handle:
         handle.write("\n" + render_entry(event))
+
+
+def record_note(
+    root: Path | str,
+    *,
+    decision: str,
+    because: str,
+    alternatives: Iterable[dict] = (),
+    files: Iterable[str] = (),
+    actor: str,
+    role: str,
+    task: str,
+    **bound,
+) -> dict:
+    """Build a note event and write it to decisions.md first, then the ledger."""
+    from whyline import events, ledger, paths
+
+    root_path = Path(root)
+    normalised_alternatives = [
+        {
+            "option": one_line(alt["option"]),
+            "why_not": one_line(alt.get("why_not", "")),
+        }
+        for alt in alternatives
+    ]
+    event = events.new_event(
+        events.NOTE,
+        decision=one_line(decision),
+        because=one_line(because),
+        alternatives=normalised_alternatives,
+        files=[one_line(f) for f in files],
+        actor=one_line(actor),
+        role=one_line(role),
+        task=one_line(task),
+        **bound,
+    )
+    # decisions.md FIRST, then the ledger. Order matters at the failure
+    # boundary, found 2026-08-18: with the ledger written first, a failure on
+    # decisions.md left the note in the local ledger only — `brief` and `status`
+    # both reported it, but decisions.md is what is committed, so a clone would
+    # never see it and the two stores diverged silently. Writing the durable,
+    # committed artefact first makes the surviving failure direction the safe
+    # one, since `brief` falls back to parsing decisions.md.
+    append_entry(paths.decisions_path(root_path), event)
+    try:
+        ledger.append(paths.ledger_path(root_path), event)
+    except OSError as error:
+        # decisions.md already holds it, which is the artefact that travels.
+        print(
+            f"warning: recorded in {paths.decisions_path(root_path)} but could not "
+            f"write the local ledger: {error.strerror}",
+            file=sys.stderr,
+        )
+    return event
 
 
 def _parse_alternatives(body: str) -> list[dict]:

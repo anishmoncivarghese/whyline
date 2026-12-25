@@ -55281,3 +55281,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: d143bc02e7bf48b888c4ae572f5416a0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-24T23:57:43.317Z"} -->
+
+## 2026-12-25 — Extract decisions.record_note from cmd_note and have store.close record judgment notes and return CloseResult
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-2
+
+**Because:** Sharing record_note preserves the decisions.md-first write order and boundary normalisation across CLI and RAAID store; returning CloseResult(item, follow_up_kind) lets callers offer follow-up issues for risk Happened and assumption Wrong without close() mutating extra items
+
+**Rejected:**
+
+- Return a plain tuple from store.close — named CloseResult dataclass is clearer and self-documenting for callers
+
+**Files:** src/whyline/decisions.py, src/whyline/cli.py, src/whyline/raaid/store.py
+
+<!-- whyline-event: 9b792522b6c748f5ad5b83f92296f16d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T03:37:18.917Z"} -->
+
+## 2026-12-25 — Pass RAAID-2 round 2 testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** RAAID-2
+
+**Because:** The targeted record_note and RAAID close tests passed 57/57, and the full project pytest suite exited 0; judgment outcomes write notes, fact outcomes do not, follow-up kinds are returned without adding items, and existing note behavior remains green
+
+**Files:** tests/raaid/test_close_notes.py, src/whyline/decisions.py, src/whyline/raaid/store.py
+
+<!-- whyline-event: a94629a4e0c244fd99c9c9edec515c85 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T04:09:14.386Z"} -->
+
+## 2026-12-25 — Approve RAAID-2: record_note extracted, close records judgment notes and returns CloseResult
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-2
+
+**Because:** Diff matches spec: decisions.md-first write order preserved, cmd_note keeps errors/exit codes, only the six judgment outcomes record notes, follow_up_kind set for risk Happened and assumption Wrong without adding items; only caller fixrun ignores the return value; tests cover all outcomes; full uv run pytest exits 0
+
+**Files:** src/whyline/raaid/store.py, src/whyline/decisions.py
+
+<!-- whyline-event: 0571f0b33dc94738a65e96ba1d085969 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T05:00:13.486Z"} -->
