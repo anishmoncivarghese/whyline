@@ -55324,3 +55324,84 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 0571f0b33dc94738a65e96ba1d085969 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T05:00:13.486Z"} -->
+
+## 2026-12-25 — Structure raaid.collect around a _SOURCES registry with per-source error isolation and parsed ISO timestamp comparison
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-3
+
+**Because:** RAAID-4 and RAAID-5 add more sources to the same collect() loop; isolating each source keeps partial failures in CollectResult.problems without aborting other sources, and parsing ISO timestamps avoids Z vs +00:00 string-comparison mismatches between ledger and raaid.jsonl
+
+**Rejected:**
+
+- Raw string comparison on ISO timestamps — ledger uses .fffZ while raaid store uses +00:00
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: a5a116d5e3a54f7e905a84b345e201ca -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T06:42:22.530Z"} -->
+
+## 2026-12-25 — Fail RAAID-3 testing on strict-later and last-ledger-handoff semantics
+
+**Actor:** codex
+**Role:** tester
+**Task:** RAAID-3
+
+**Because:** The focused suite passed 7/7 and the full suite passed 6894 with 5 skipped, but independent probes showed an equal-time terminal handoff closes a pause despite the strict later requirement, and timestamp sorting ignores a later-appended passing handoff when its timestamp is earlier
+
+**Rejected:**
+
+- Pass on green authored tests — the uncovered behaviors contradict explicit task requirements
+
+**Files:** src/whyline/raaid/collect.py, tests/raaid/test_collect.py
+
+<!-- whyline-event: 428a003e57054ea2adaef80b3eb25316 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T07:15:08.610Z"} -->
+
+## 2026-12-25 — Enforce strict later timestamp check for pause auto-close and ledger append order for last handoff
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-3
+
+**Because:** A terminal handoff at the same timestamp as a pause is not strictly later, and the ledger is append-only so the last handoff for a task is the last appended event regardless of clock skew
+
+**Rejected:**
+
+- Timestamp-sorted last handoff — ignores a later-appended passing handoff when its timestamp is earlier
+
+**Files:** src/whyline/raaid/collect.py, tests/raaid/test_collect.py
+
+<!-- whyline-event: 34be13cb6fe54dcf8ad540243a73eb93 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T07:16:22.329Z"} -->
+
+## 2026-12-25 — Pass RAAID-3 Round 4 behavioral testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** RAAID-3
+
+**Because:** The focused suite passed 9/9, the full suite passed 6896 with 5 skipped, and independent probes verified mixed-offset strict-later pause closure, append-order review selection, idempotency, title truncation, and per-source continuation
+
+**Rejected:**
+
+- Fail on the prior round defects — equal-time closure and timestamp-sorted last-handoff behavior are now corrected and covered
+
+**Files:** src/whyline/raaid/collect.py, tests/raaid/test_collect.py
+
+<!-- whyline-event: ddf1dc8b08154d5c835251f8b14fb6d0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T07:49:05.051Z"} -->
+
+## 2026-12-25 — Approve RAAID-3 collect.py
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-3
+
+**Because:** Pauses, strict-later closure, review issues from last passing handoff, and per-source error isolation match the task; 9 focused tests pass, full suite green per tester
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: 96d4b01c5e6e42d2a4895a1f22f6f95e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T07:49:25.973Z"} -->
