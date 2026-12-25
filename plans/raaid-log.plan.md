@@ -71,7 +71,7 @@ Rules every task keeps:
   3. PRD waits: when `product.claim_holder(root)` is set, every other set with a PRD update in draft adds `<set> waits for <holder>'s PRD update`, key `dep:prd:<set>:<holder>`, closed as Met when that claim is released.
   Tests: before and after `before`, the same pair found from both plans once, `needs:` met and unmet and missing, the done-plan close, and the PRD wait with its close.
 
-- [ ] RAAID-5: Collecting from document sets
+- [x] RAAID-5: Collecting from document sets
   Edit `src/whyline/raaid/collect.py` and its tests only.
   For each document set (`library.sets(root)`, reading each set's `docset.json` in `workspace.docs_root(root)`):
   1. Approved PRD, spec or design: each bullet in its `## Risks` section is a risk, and each in `## Assumptions` an assumption (sections from `templates.sections`, bullets are lines starting `- `). Key `doc:<slug>:<kind>:<section>:<sha1 of the bullet text>`, source type `docs` with the document and line (every item this task adds has source type `docs`), set the slug, by the document's writer. `Not applicable — …` lines add nothing.
