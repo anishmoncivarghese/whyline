@@ -304,3 +304,231 @@ def test_review_uses_ledger_append_order_for_last_handoff(
     assert len(items) == 1
     assert items[0].title == "Later-appended nit"
     assert items[0].key == f"review:T-9:{later_ts}:1"
+
+
+def _write_plan(root: Path, rel: str, content: str) -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def test_plan_dependencies_before_and_after_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+    _write_plan(
+        tmp_path,
+        "plans/mid.plan.md",
+        "# Mid\n\n"
+        "Runs after `plans/early-a.plan.md` and `plans/early-b.plan.md`, "
+        "and before `plans/late-a.plan.md` and `plans/late-b.plan.md`.\n\n"
+        "## Tasks\n"
+        "Runs after `plans/ignored.plan.md`.\n",
+    )
+
+    deps = raaid_collect.plan_dependencies(tmp_path)
+    pairs = {(d.waiter, d.target) for d in deps}
+    assert pairs == {
+        ("plans/mid.plan.md", "plans/early-a.plan.md"),
+        ("plans/mid.plan.md", "plans/early-b.plan.md"),
+        ("plans/late-a.plan.md", "plans/mid.plan.md"),
+        ("plans/late-b.plan.md", "plans/mid.plan.md"),
+    }
+    assert all(d.line == 3 for d in deps)
+    assert all(d.plan_file == d.waiter for d in deps)
+
+    res = raaid_collect.collect(tmp_path)
+    assert res.problems == []
+    assert res.added[Kind.DEPENDENCY] == 4
+    items = store.load(tmp_path)
+    assert len(items) == 4
+    by_key = {item.key: item for item in items}
+    assert by_key["dep:plans/mid.plan.md:plans/early-a.plan.md"].title == (
+        "plans/mid.plan.md waits for plans/early-a.plan.md"
+    )
+    assert by_key["dep:plans/mid.plan.md:plans/early-a.plan.md"].source == {
+        "type": "plan-header",
+        "path": "plans/mid.plan.md",
+        "line": 3,
+    }
+    assert by_key["dep:plans/mid.plan.md:plans/early-a.plan.md"].source_plan == "plans/mid.plan.md"
+    assert by_key["dep:plans/late-a.plan.md:plans/mid.plan.md"].source == {
+        "type": "plan-header",
+        "path": "plans/late-a.plan.md",
+        "line": 3,
+    }
+    assert by_key["dep:plans/late-a.plan.md:plans/mid.plan.md"].source_plan == "plans/late-a.plan.md"
+
+
+def test_same_plan_pair_found_from_both_plans_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+    _write_plan(
+        tmp_path,
+        "plans/alpha.plan.md",
+        "# Alpha\n\nRuns after `plans/zero.plan.md`, and before `plans/beta.plan.md`.\n\n## Tasks\n",
+    )
+    _write_plan(
+        tmp_path,
+        "plans/beta.plan.md",
+        "# Beta\n\n\nRuns after `plans/alpha.plan.md`.\n\n## Tasks\n",
+    )
+
+    deps = raaid_collect.plan_dependencies(tmp_path)
+    alpha_beta = [
+        d for d in deps if d.waiter == "plans/beta.plan.md" and d.target == "plans/alpha.plan.md"
+    ]
+    assert len(alpha_beta) == 1
+    assert alpha_beta[0].plan_file == "plans/beta.plan.md"
+    assert alpha_beta[0].line == 4
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.problems == []
+    assert res1.added[Kind.DEPENDENCY] == 2  # alpha->zero and beta->alpha
+
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.added[Kind.DEPENDENCY] == 0
+
+    items = store.load(tmp_path)
+    beta_items = [i for i in items if i.key == "dep:plans/beta.plan.md:plans/alpha.plan.md"]
+    assert len(beta_items) == 1
+    assert beta_items[0].source == {
+        "type": "plan-header",
+        "path": "plans/beta.plan.md",
+        "line": 4,
+    }
+
+
+def test_needs_package_met_unmet_and_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.metadata
+
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+    _write_plan(
+        tmp_path,
+        "plans/pkg.plan.md",
+        "# Pkg\n"
+        "needs: metpkg >= 2.2\n"
+        "needs: oldpkg >= 2.10\n"
+        "needs: missingpkg >= 1.0\n"
+        "## Tasks\n"
+        "needs: ignoredpkg >= 1.0\n",
+    )
+
+    versions = {"metpkg": "2.10.0", "oldpkg": "2.2.0"}
+
+    def fake_version(name: str) -> str:
+        if name not in versions:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return versions[name]
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_version)
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.problems == []
+    assert res1.added[Kind.DEPENDENCY] == 3
+    assert res1.closed[Kind.DEPENDENCY] == 1
+
+    items = {i.key: i for i in store.load(tmp_path)}
+    met_item = items["dep:plans/pkg.plan.md:metpkg >= 2.2"]
+    assert met_item.status == "closed"
+    assert met_item.outcome == "Met"
+    assert met_item.closed_by == "whyline"
+
+    unmet_item = items["dep:plans/pkg.plan.md:oldpkg >= 2.10"]
+    assert unmet_item.status == "open"
+
+    missing_item = items["dep:plans/pkg.plan.md:missingpkg >= 1.0"]
+    assert missing_item.status == "open"
+
+    # Second collect is idempotent
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.added[Kind.DEPENDENCY] == 0
+    assert res2.closed[Kind.DEPENDENCY] == 0
+
+
+def test_done_plan_closes_dependency_as_met(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+    _write_plan(
+        tmp_path,
+        "plans/waiter.plan.md",
+        "# Waiter\nRuns after `plans/target.plan.md`.\n## Tasks\n",
+    )
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.added[Kind.DEPENDENCY] == 1
+    assert res1.closed[Kind.DEPENDENCY] == 0
+    assert store.load(tmp_path)[0].status == "open"
+
+    _write_plan(tmp_path, "plans/done/target.plan.md", "# Target\n")
+
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.problems == []
+    assert res2.added[Kind.DEPENDENCY] == 0
+    assert res2.closed[Kind.DEPENDENCY] == 1
+
+    item = store.load(tmp_path)[0]
+    assert item.status == "closed"
+    assert item.outcome == "Met"
+    assert item.closed_by == "whyline"
+
+
+def test_prd_wait_added_and_closed_when_claim_released(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from whyline.sdlc import docset, product
+
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+
+    holder_set = docset.create(
+        tmp_path, "Alpha", size=docset.Size.FEATURE, mode=docset.Mode.AUTO, prd_mode=docset.PrdMode.UPDATE, roles={}
+    )
+    waiting_set = docset.create(
+        tmp_path, "Beta", size=docset.Size.FEATURE, mode=docset.Mode.AUTO, prd_mode=docset.PrdMode.UPDATE, roles={}
+    )
+    no_prd_set = docset.create(
+        tmp_path, "Gamma", size=docset.Size.FEATURE, mode=docset.Mode.AUTO, prd_mode=docset.PrdMode.NONE, roles={}
+    )
+    approved_prd_set = docset.create(
+        tmp_path, "Delta", size=docset.Size.FEATURE, mode=docset.Mode.AUTO, prd_mode=docset.PrdMode.UPDATE, roles={}
+    )
+    delta_prd = approved_prd_set.document("prd")
+    assert delta_prd is not None
+    delta_prd["status"] = docset.Status.APPROVED.value
+    docset.save(tmp_path, approved_prd_set)
+
+    assert no_prd_set.slug == "gamma"
+    assert product.claim_update(tmp_path, holder_set.slug) is True
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.problems == []
+    assert res1.added[Kind.DEPENDENCY] == 1
+    assert res1.closed[Kind.DEPENDENCY] == 0
+
+    items = store.load(tmp_path)
+    assert len(items) == 1
+    item = items[0]
+    assert item.kind == Kind.DEPENDENCY
+    assert item.title == f"{waiting_set.slug} waits for {holder_set.slug}'s PRD update"
+    assert item.key == f"dep:prd:{waiting_set.slug}:{holder_set.slug}"
+    assert item.set == waiting_set.slug
+    assert item.raised_by == "whyline"
+    assert item.status == "open"
+
+    # Release the claim -> closed as Met
+    product.release_update(tmp_path, holder_set.slug)
+
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.problems == []
+    assert res2.added[Kind.DEPENDENCY] == 0
+    assert res2.closed[Kind.DEPENDENCY] == 1
+
+    closed_item = store.load(tmp_path)[0]
+    assert closed_item.status == "closed"
+    assert closed_item.outcome == "Met"
+    assert closed_item.closed_by == "whyline"

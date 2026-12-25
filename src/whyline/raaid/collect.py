@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
+import importlib.metadata
 from pathlib import Path
+import re
 from typing import Callable
 
 from whyline import events, handoff, ledger, paths
@@ -14,6 +16,21 @@ from whyline.raaid.store import Kind
 
 _PASSED_STATUSES = (handoff.TERMINAL_STATUSES - {"cancelled", "canceled"}) | {"passed"}
 _MAX_TITLE_LEN = 120
+_BACKTICK_PLAN_RE = re.compile(r"`(plans/[^/`\s]+\.plan\.md)`")
+_BEFORE_WORD_RE = re.compile(r"\bbefore\b")
+_NEEDS_RE = re.compile(r"^\s*needs:\s*([A-Za-z0-9._-]+)\s*>=\s*(\S+)\s*$")
+_LEADING_INT_RE = re.compile(r"^(\d+)")
+
+
+@dataclass(frozen=True)
+class Dep:
+    waiter: str
+    target: str
+    kind: str
+    plan_file: str
+    line: int
+    package: str | None = None
+    min_version: str | None = None
 
 
 @dataclass
@@ -183,11 +200,238 @@ def _collect_review_issues(
             result.added[Kind.ISSUE] += 1
 
 
+def _version_tuple(version: str) -> tuple[int, ...] | None:
+    parts: list[int] = []
+    for part in version.strip().split("."):
+        match = _LEADING_INT_RE.match(part)
+        if not match:
+            return None
+        parts.append(int(match.group(1)))
+    return tuple(parts) if parts else None
+
+
+def _package_version_at_least(package: str, required: str) -> bool:
+    try:
+        installed = importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    inst_parts = _version_tuple(installed)
+    req_parts = _version_tuple(required)
+    if inst_parts is None or req_parts is None:
+        return False
+    width = max(len(inst_parts), len(req_parts))
+    inst_padded = inst_parts + (0,) * (width - len(inst_parts))
+    req_padded = req_parts + (0,) * (width - len(req_parts))
+    return inst_padded >= req_padded
+
+
+def plan_dependencies(root: Path | str) -> list[Dep]:
+    """Read plan-to-plan and package dependencies from headers of plans/*.plan.md."""
+    root_path = Path(root)
+    plans_dir = root_path / "plans"
+    if not plans_dir.is_dir():
+        return []
+
+    by_pair: dict[tuple[str, str], Dep] = {}
+    waiter_declared: set[tuple[str, str]] = set()
+
+    for plan_path in sorted(plans_dir.glob("*.plan.md")):
+        this_plan = plan_path.relative_to(root_path).as_posix()
+        try:
+            text = plan_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            if line.startswith("## "):
+                break
+            stripped = line.strip()
+            if stripped.startswith("Runs after"):
+                parts = _BEFORE_WORD_RE.split(stripped, maxsplit=1)
+                before_part = parts[0]
+                after_part = parts[1] if len(parts) > 1 else ""
+
+                for target in _BACKTICK_PLAN_RE.findall(before_part):
+                    if target == this_plan:
+                        continue
+                    dep = Dep(
+                        waiter=this_plan,
+                        target=target,
+                        kind="plan",
+                        plan_file=this_plan,
+                        line=lineno,
+                    )
+                    pair = (dep.waiter, dep.target)
+                    by_pair[pair] = dep
+                    waiter_declared.add(pair)
+
+                for waiter in _BACKTICK_PLAN_RE.findall(after_part):
+                    if waiter == this_plan:
+                        continue
+                    dep = Dep(
+                        waiter=waiter,
+                        target=this_plan,
+                        kind="plan",
+                        plan_file=waiter,
+                        line=lineno,
+                    )
+                    pair = (dep.waiter, dep.target)
+                    if pair not in waiter_declared:
+                        by_pair[pair] = dep
+                continue
+
+            needs_match = _NEEDS_RE.match(line)
+            if needs_match:
+                package = needs_match.group(1)
+                min_version = needs_match.group(2)
+                target = f"{package} >= {min_version}"
+                dep = Dep(
+                    waiter=this_plan,
+                    target=target,
+                    kind="package",
+                    plan_file=this_plan,
+                    line=lineno,
+                    package=package,
+                    min_version=min_version,
+                )
+                by_pair[(dep.waiter, dep.target)] = dep
+
+    return list(by_pair.values())
+
+
+def _is_plan_header_dep_met(root: Path, target: str) -> tuple[bool, str]:
+    if target.startswith("plans/") and target.endswith(".plan.md"):
+        done_path = root / "plans" / "done" / Path(target).name
+        if done_path.is_file():
+            return True, "target plan is in plans/done/"
+        return False, ""
+    if ">=" in target:
+        package, required = (part.strip() for part in target.split(">=", 1))
+        if package and required and _package_version_at_least(package, required):
+            return True, f"{package} >= {required} is installed"
+    return False, ""
+
+
+def _collect_plan_dependencies(
+    root: Path,
+    result: CollectResult,
+    *,
+    now: datetime | None = None,
+) -> None:
+    del now
+    deps = plan_dependencies(root)
+    existing_keys = {item.key for item in store.load(root) if item.key is not None}
+
+    for dep in deps:
+        key = f"dep:{dep.waiter}:{dep.target}"
+        if key in existing_keys:
+            continue
+        title = f"{dep.waiter} waits for {dep.target}"
+        store.add(
+            root,
+            Kind.DEPENDENCY,
+            title,
+            source={"type": "plan-header", "path": dep.plan_file, "line": dep.line},
+            source_plan=dep.waiter,
+            key=key,
+            by="whyline",
+        )
+        existing_keys.add(key)
+        result.added[Kind.DEPENDENCY] += 1
+
+    open_deps = [
+        item
+        for item in store.load(root)
+        if item.status == "open"
+        and item.kind == Kind.DEPENDENCY
+        and item.source.get("type") == "plan-header"
+        and item.key
+        and item.key.startswith("dep:")
+    ]
+    for item in open_deps:
+        parts = (item.key or "").split(":", 2)
+        if len(parts) != 3:
+            continue
+        target = parts[2]
+        met, reason = _is_plan_header_dep_met(root, target)
+        if met:
+            store.close(
+                root,
+                item.id,
+                outcome="Met",
+                reason=reason,
+                by="whyline",
+            )
+            result.closed[Kind.DEPENDENCY] += 1
+
+
+def _collect_prd_waits(
+    root: Path,
+    result: CollectResult,
+    *,
+    now: datetime | None = None,
+) -> None:
+    del now
+    from whyline.sdlc import docset, product
+
+    holder = product.claim_holder(root)
+    existing_keys = {item.key for item in store.load(root) if item.key is not None}
+
+    if holder:
+        for ds in docset.all_sets(root):
+            if ds.slug == holder:
+                continue
+            if ds.prd_mode != docset.PrdMode.UPDATE.value:
+                continue
+            prd = ds.document("prd")
+            if prd is None or prd.get("status") != docset.Status.DRAFT.value:
+                continue
+            key = f"dep:prd:{ds.slug}:{holder}"
+            if key in existing_keys:
+                continue
+            store.add(
+                root,
+                Kind.DEPENDENCY,
+                f"{ds.slug} waits for {holder}'s PRD update",
+                source={"type": "docs"},
+                set=ds.slug,
+                key=key,
+                by="whyline",
+            )
+            existing_keys.add(key)
+            result.added[Kind.DEPENDENCY] += 1
+
+    open_prd_waits = [
+        item
+        for item in store.load(root)
+        if item.status == "open"
+        and item.kind == Kind.DEPENDENCY
+        and item.key
+        and item.key.startswith("dep:prd:")
+    ]
+    for item in open_prd_waits:
+        parts = (item.key or "").split(":", 3)
+        if len(parts) != 4:
+            continue
+        wait_holder = parts[3]
+        if holder != wait_holder:
+            store.close(
+                root,
+                item.id,
+                outcome="Met",
+                reason="PRD update claim released",
+                by="whyline",
+            )
+            result.closed[Kind.DEPENDENCY] += 1
+
+
 SourceFn = Callable[[Path, CollectResult], None]
 
 _SOURCES: tuple[tuple[str, Callable[..., None]], ...] = (
     ("relay-pause", _collect_relay_pauses),
     ("review", _collect_review_issues),
+    ("plan-header", _collect_plan_dependencies),
+    ("prd-waits", _collect_prd_waits),
 )
 
 
@@ -205,5 +449,7 @@ def collect(root: Path | str, *, now: datetime | None = None) -> CollectResult:
 
 __all__ = [
     "CollectResult",
+    "Dep",
     "collect",
+    "plan_dependencies",
 ]

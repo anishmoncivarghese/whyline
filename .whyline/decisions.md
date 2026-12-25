@@ -55405,3 +55405,85 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 96d4b01c5e6e42d2a4895a1f22f6f95e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T07:49:25.973Z"} -->
+
+## 2026-12-25 — Deduplicate plan_dependencies by (waiter, target) preferring the waiter's plan file and line, and zero-pad integer version parts for needs: checks
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-4
+
+**Because:** Both plans can declare the same dependency pair via Runs after / before; preferring the waiter's file keeps source attribution accurate regardless of glob order, and zero-padding avoids 1.0 < 1.0.0 tuple comparison surprises
+
+**Rejected:**
+
+- First-seen wins — depends on alphabetical filename order
+- Raw tuple comparison without padding — treats 1.0 as less than 1.0.0
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: 4539e7a0ee8341adbd19547ab5017f84 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T07:56:27.234Z"} -->
+
+## 2026-12-25 — Fail RAAID-4 Round 2 dependency-source testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** RAAID-4
+
+**Because:** The 14 focused tests pass and full-suite failures are unrelated environment issues, but an independent before-only probe shows waiter plans/beta.plan.md sourced to plans/alpha.plan.md, violating the requirement that plan-header dependencies use the waiter's plan file
+
+**Rejected:**
+
+- Pass based on focused tests — they assert source_plan for after-before dependencies but do not assert the required source path
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: 5cd5494c3cc2421491ea5824990f9f8e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T08:30:00.288Z"} -->
+
+## 2026-12-25 — Set plan_file to waiter for after-before plan dependencies while tracking waiter_declared pairs
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-4
+
+**Because:** RAAID-4 requires plan-header source.path to be the waiter's plan file even for before-only declarations, while still preferring the waiter's own line number when both plans declare the pair
+
+**Rejected:**
+
+- Keeping plan_file=this_plan for after-before — attributes before-only dependencies to the target plan instead of the waiter
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: 915d9ad5b39c409293183f6c6b102f3d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T08:31:03.544Z"} -->
+
+## 2026-12-25 — Pass RAAID-4 Round 4 dependency collection testing
+
+**Actor:** codex
+**Role:** tester
+**Task:** RAAID-4
+
+**Because:** All 14 focused collector tests and an independent duplicate-attribution probe pass; the full suite passed every RAAID test with 6893 passed overall, while its 8 failures are unrelated environment/process failures in awake, AppKit PDF, and shell python availability
+
+**Rejected:**
+
+- Fail due to full-suite failures — all failures are outside collect.py and its tests and are caused by unavailable AppKit, missing python command alias, or caffeinate process detection
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: 1e26a6329d6e4d48b0a4771a3079bbba -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T09:03:30.020Z"} -->
+
+## 2026-12-25 — Approve RAAID-4 plan-header and PRD dependency collection
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-4
+
+**Because:** Header parsing before/after 'before', waiter-attributed dedup, needs: integer compare with missing package unmet, done-plan close, and PRD wait closed on claim release match the task; 14 focused tests pass
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: 121c974481bc4249bd1d71d7d80faca1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T09:03:53.561Z"} -->
