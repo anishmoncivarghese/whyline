@@ -62,7 +62,7 @@ Rules every task keeps:
   4. Rounds that were sent back and later passed add nothing.
   Tests with a temporary ledger and a stubbed `state.load`: a pause added once on two collects, a second pause of the same task in a later round added as its own item, the pause closed after the task finishes, issues in a passing round added, sent-back rounds adding nothing, and a failing source listed in problems while the others still run.
 
-- [ ] RAAID-4: Collecting dependencies from plan headers
+- [x] RAAID-4: Collecting dependencies from plan headers
   Edit `src/whyline/raaid/collect.py` and its tests only.
   1. `plan_dependencies(root) -> list[Dep]` reads the header (the lines before the first `## `) of each `plans/*.plan.md`:
      - In the line that starts `Runs after`, every backticked `plans/<name>.plan.md` before the word `before` is a plan this one waits for; every one after it waits for this one.
