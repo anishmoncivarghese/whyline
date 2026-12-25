@@ -55716,3 +55716,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 21acfa910b714a3c9649e562cf0383eb -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T15:32:49.065Z"} -->
+
+## 2026-12-25 — RAAID-12 passes testing: Review rounds section, Issues button and IssuesScreen removal behave per spec
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-12
+
+**Because:** test_raaid_tab.py, test_tui_relay_run.py (107), tests/raaid, file pane/follow suites pass with --reruns 0; no IssuesScreen references remain in src or tests. Full suite reached ~25% with no failures before the 10 min background limit
+
+**Files:** src/whyline/console/raaid_tab.py
+
+<!-- whyline-event: 2b9616e7542a4d05b2600ce7997e1211 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T15:48:56.465Z"} -->
+
+## 2026-12-25 — Approve RAAID-12: Review rounds section in RAAID Issues/This plan, Issues button opens the tab, IssuesScreen removed
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-12
+
+**Because:** Diff matches spec; section shown only for Issues+This plan, task select re-renders issues_text, both copy buttons, Issues button routes via show_issues(task); no IssuesScreen refs left; test_raaid_tab.py and test_tui_relay_run.py pass (107)
+
+**Files:** src/whyline/console/raaid_tab.py
+
+<!-- whyline-event: 666e58d3f22848da840d240b852942b2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T15:59:47.615Z"} -->

@@ -2635,11 +2635,18 @@ class WhylineConsoleApp(App):
             return ("", [])
 
     def _open_issues(self) -> None:
-        from whyline.console.relay_screens import IssuesScreen
-
         task, rounds = self._task_outcomes()
-        if rounds:
-            self.push_screen(IssuesScreen(task, rounds), self._after_copy_view)
+        if not rounds:
+            return
+        if not self._files_on:
+            self._files_on = True
+            self._sync_split()
+            self._cb_fit()
+            self.call_after_refresh(self._cb_fit)
+        self._select_file_choice("raaid")
+        panel = self._main_widget("#raaid-panel")
+        if panel is not None:
+            panel.show_issues(task)
 
     def _sync_relay_buttons(self) -> None:
         """Plan and Set up only make sense in Relay mode; Resume only when a

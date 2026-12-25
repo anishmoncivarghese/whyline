@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+import re
 from typing import Callable
 import webbrowser
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, DataTable, Input, Label, Select, Static, Switch
+from textual.widgets import Button, DataTable, Input, Label, Select, Static, Switch, TextArea
 
 from whyline.agents.definitions import DAYS
 from whyline.console import file_pane, relay_ops
@@ -690,6 +691,35 @@ class ReopenItemScreen(ModalScreen):
             self._save()
 
 
+_ISSUE_NUMBER = re.compile(r"^\s*\d+\.\s+")
+_TASK_LINE = re.compile(r"^\s*[-*]\s+\[[ xX]\]\s+([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def _plan_task_ids(active_plan: Path | None) -> list[str]:
+    if active_plan is None:
+        return []
+    try:
+        content = active_plan.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    try:
+        from whyline_relay import plan as relay_plan
+
+        return [t.task_id for t in relay_plan.parse(content)]
+    except Exception:
+        pass
+    seen: set[str] = set()
+    ids: list[str] = []
+    for line in content.splitlines():
+        match = _TASK_LINE.match(line)
+        if match:
+            tid = match.group(1)
+            if tid not in seen:
+                seen.add(tid)
+                ids.append(tid)
+    return ids
+
+
 def _copy_text(item: raaid_store.Item) -> str:
     head = f"{item.id} · {item.title}"
     return f"{head}\n{item.detail}" if item.detail else head
@@ -705,6 +735,12 @@ class RaaidPanel(Vertical):
     RaaidPanel #raaid-filters { height: 3; }
     RaaidPanel #raaid-filters Button { margin-right: 1; }
     RaaidPanel #raaid-scope { width: 22; }
+    RaaidPanel #raaid-rounds { height: auto; max-height: 14; border-bottom: solid $accent; padding: 0 1; display: none; }
+    RaaidPanel #raaid-rounds-bar { height: 3; }
+    RaaidPanel #raaid-rounds-bar Label { padding: 1 1 0 0; }
+    RaaidPanel #raaid-rounds-task { width: 24; margin-right: 1; }
+    RaaidPanel #raaid-rounds-bar Button { margin-right: 1; }
+    RaaidPanel #raaid-rounds-text { height: 8; }
     RaaidPanel #raaid-empty { padding: 1 2; display: none; }
     RaaidPanel #raaid-table { height: 1fr; min-height: 5; }
     RaaidPanel #raaid-status { height: auto; padding: 0 1; }
@@ -735,6 +771,9 @@ class RaaidPanel(Vertical):
         self._selected_id: str | None = None
         self._last_mtime: int | None = None
         self._collecting: bool = False
+        self._rounds_task: str | None = None
+        self._rounds_text: str = ""
+        self._updating_rounds_select: bool = False
 
     def compose(self) -> ComposeResult:
         yield RaaidHeader(self._root, id="raaid-header")
@@ -751,11 +790,18 @@ class RaaidPanel(Vertical):
             yield Button("Closed", id="raaid-status-closed")
             yield Select(
                 [("This plan", "plan"), ("This feature", "feature"), ("All", "all")],
-                value="all",
+                value=self._scope,
                 allow_blank=False,
                 id="raaid-scope",
             )
             yield Button("Add", id="raaid-add", variant="primary")
+        with Vertical(id="raaid-rounds"):
+            with Horizontal(id="raaid-rounds-bar"):
+                yield Label("Review rounds")
+                yield Select([], allow_blank=True, id="raaid-rounds-task")
+                yield Button("Copy all", id="raaid-rounds-copy-all")
+                yield Button("Copy selected issue", id="raaid-rounds-copy-one")
+            yield TextArea("", id="raaid-rounds-text", read_only=True, soft_wrap=True)
         yield Static(EMPTY_LOG_TEXT, id="raaid-empty", markup=False)
         yield DataTable(id="raaid-table", cursor_type="row")
         yield Static("", id="raaid-status", markup=False)
@@ -830,6 +876,8 @@ class RaaidPanel(Vertical):
             scope_select.disabled = True
         else:
             scope_select.disabled = False
+            if scope_select.value != self._scope:
+                scope_select.value = self._scope
         return active
 
     def _items_in_scope(
@@ -883,6 +931,8 @@ class RaaidPanel(Vertical):
             self.query_one(btn_id, Button).variant = (
                 "success" if self._status_filter == key else "default"
             )
+
+        self._sync_rounds(active_plan)
 
         empty_widget = self.query_one("#raaid-empty", Static)
         table = self.query_one("#raaid-table", DataTable)
@@ -951,6 +1001,73 @@ class RaaidPanel(Vertical):
             return relay_ops.current_task(self._root)
         except Exception:
             return None
+
+    def show_issues(self, task: str | None = None) -> None:
+        self._kind = Kind.ISSUE
+        self._scope = "plan"
+        if task:
+            self._rounds_task = task
+        if self.is_mounted:
+            self.reload()
+
+    def _sync_rounds(self, active_plan: Path | None) -> None:
+        show = self._kind == Kind.ISSUE and self._scope == "plan"
+        rounds_box = self.query_one("#raaid-rounds", Vertical)
+        rounds_box.display = show
+        if not show:
+            return
+
+        tasks = _plan_task_ids(active_plan)
+        current = self._current_task()
+        if current and current not in tasks:
+            tasks.append(current)
+        if self._rounds_task and self._rounds_task not in tasks:
+            tasks.append(self._rounds_task)
+
+        if self._rounds_task in tasks:
+            chosen = self._rounds_task
+        elif current in tasks:
+            chosen = current
+        elif tasks:
+            chosen = tasks[0]
+        else:
+            chosen = None
+        self._rounds_task = chosen
+
+        sel = self.query_one("#raaid-rounds-task", Select)
+        self._updating_rounds_select = True
+        try:
+            sel.set_options([(t, t) for t in tasks])
+            sel.value = chosen if chosen is not None else Select.BLANK
+        finally:
+            self._updating_rounds_select = False
+
+        self._render_rounds_text()
+
+    def _render_rounds_text(self) -> None:
+        from whyline.console import relay_screens
+
+        if self._rounds_task:
+            try:
+                rounds = relay_ops.task_rounds(self._root, self._rounds_task)
+            except Exception:
+                rounds = []
+        else:
+            rounds = []
+        self._rounds_text = relay_screens.issues_text(rounds)
+        self.query_one("#raaid-rounds-text", TextArea).load_text(self._rounds_text)
+
+    def _copy_rounds_all(self) -> None:
+        self.app.copy_to_clipboard(self._rounds_text)
+        self._set_status("Issues copied to clipboard.")
+
+    def _copy_rounds_selected(self) -> None:
+        area = self.query_one("#raaid-rounds-text", TextArea)
+        row = area.cursor_location[0]
+        line = _ISSUE_NUMBER.sub("", area.document.get_line(row)).strip()
+        if line:
+            self.app.copy_to_clipboard(line)
+            self._set_status("Copied 1 line to clipboard.")
 
     def _render_detail(self, item: raaid_store.Item | None) -> None:
         detail_widget = self.query_one("#raaid-detail", Static)
@@ -1043,6 +1160,14 @@ class RaaidPanel(Vertical):
         self._render_detail(self._selected_item())
 
     def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "raaid-rounds-task":
+            if self._updating_rounds_select:
+                return
+            val = str(event.value) if event.value not in (None, Select.BLANK) else None
+            if val != self._rounds_task:
+                self._rounds_task = val
+                self._render_rounds_text()
+            return
         if event.select.id != "raaid-scope":
             return
         value = str(event.value) if event.value is not None else "all"
@@ -1092,6 +1217,12 @@ class RaaidPanel(Vertical):
             event.stop()
         elif bid == "raaid-dont-fix":
             self._untick_selected()
+            event.stop()
+        elif bid == "raaid-rounds-copy-all":
+            self._copy_rounds_all()
+            event.stop()
+        elif bid == "raaid-rounds-copy-one":
+            self._copy_rounds_selected()
             event.stop()
 
     def _open_add(

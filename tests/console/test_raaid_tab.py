@@ -788,3 +788,121 @@ async def test_button_visibility_for_each_kind_and_fix_status(tmp_path):
             assert vis(Item(id="X-1", kind=kind, title="t", status="closed", fix_status="none")) == (
                 False, True, False, False
             )
+
+
+def _round_outcome(
+    *,
+    issues=("fix a", "fix b"),
+    sent_back=True,
+    summary="needs fixes",
+    tests=(("uv run pytest", "1 failed"),),
+):
+    from whyline.console.relay_ops import RoundOutcome
+
+    return RoundOutcome(
+        at="2026-01-01T00:00:00Z",
+        from_actor="codex",
+        to_actor="claude",
+        status="changes" if sent_back else "approved",
+        summary=summary,
+        issues=issues,
+        tests=tests,
+        sent_back=sent_back,
+        derived=False,
+        source="",
+    )
+
+
+async def test_review_rounds_section_only_on_issues_with_this_plan(tmp_path, monkeypatch):
+    from textual.containers import Vertical
+    from textual.widgets import Select
+    from whyline.console import file_pane, relay_ops
+    from whyline.console.raaid_tab import RaaidPanel
+
+    plan = tmp_path / "plans" / "demo.plan.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("- [ ] T1: First\n- [ ] T2: Second\n", encoding="utf-8")
+    monkeypatch.setattr(file_pane, "active_plan_file", lambda _root: plan)
+    monkeypatch.setattr(relay_ops, "current_task", lambda _root: "T2")
+    monkeypatch.setattr(relay_ops, "task_rounds", lambda _root, _task: [_round_outcome()])
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        rounds_box = panel.query_one("#raaid-rounds", Vertical)
+        # Default is Risks + All -> hidden
+        assert not rounds_box.display
+
+        # Risks + This plan -> still hidden
+        panel.query_one("#raaid-scope", Select).value = "plan"
+        await pilot.pause()
+        assert not rounds_box.display
+
+        # Issues + This plan -> shown
+        await pilot.click("#raaid-kind-issue")
+        await pilot.pause()
+        assert rounds_box.display
+
+        # Issues + This feature -> hidden
+        panel.query_one("#raaid-scope", Select).value = "feature"
+        await pilot.pause()
+        assert not rounds_box.display
+
+        # Issues + All -> hidden
+        panel.query_one("#raaid-scope", Select).value = "all"
+        await pilot.pause()
+        assert not rounds_box.display
+
+
+async def test_review_rounds_task_select_and_copy_buttons(tmp_path, monkeypatch):
+    from textual.widgets import Select, TextArea
+    from whyline.console import file_pane, relay_ops
+    from whyline.console.raaid_tab import RaaidPanel
+
+    plan = tmp_path / "plans" / "demo.plan.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("- [ ] T1: First\n- [ ] T2: Second\n", encoding="utf-8")
+    monkeypatch.setattr(file_pane, "active_plan_file", lambda _root: plan)
+    monkeypatch.setattr(relay_ops, "current_task", lambda _root: "T2")
+
+    by_task = {
+        "T1": [_round_outcome(issues=("first task issue",))],
+        "T2": [_round_outcome(issues=("fix a", "fix b")), _round_outcome(issues=(), sent_back=False)],
+    }
+    monkeypatch.setattr(relay_ops, "task_rounds", lambda _root, task: by_task.get(task, []))
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    copied: list[str] = []
+    async with host.run_test(size=(120, 40)) as pilot:
+        monkeypatch.setattr(host, "copy_to_clipboard", lambda text: copied.append(text))
+        await _settle(host, pilot)
+
+        panel.show_issues()
+        await pilot.pause()
+
+        task_sel = panel.query_one("#raaid-rounds-task", Select)
+        area = panel.query_one("#raaid-rounds-text", TextArea)
+        # Defaults to relay's current task (T2)
+        assert task_sel.value == "T2"
+        assert "1. fix a" in area.text
+        assert "2. fix b" in area.text
+        assert "Round 2 · codex → claude · ✓ passed · 0 issues" in area.text
+
+        # Copy all
+        await pilot.click("#raaid-rounds-copy-all")
+        await pilot.pause()
+        assert copied == [area.text]
+
+        # Move cursor to line 2 ("  2. fix b") and Copy selected issue
+        area.move_cursor((2, 0))
+        await pilot.click("#raaid-rounds-copy-one")
+        await pilot.pause()
+        assert copied[-1] == "fix b"
+
+        # Switching task select changes the text
+        task_sel.value = "T1"
+        await pilot.pause()
+        assert "1. first task issue" in area.text
+        assert "fix a" not in area.text
