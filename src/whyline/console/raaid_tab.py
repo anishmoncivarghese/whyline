@@ -12,7 +12,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Input, Label, Select, Static, Switch
 
 from whyline.agents.definitions import DAYS
-from whyline.console import file_pane
+from whyline.console import file_pane, relay_ops
 from whyline.raaid import cli as raaid_cli
 from whyline.raaid import collect as raaid_collect
 from whyline.raaid import fixrun
@@ -363,6 +363,338 @@ def _format_history(history: list[dict]) -> str:
     return "\n".join(lines)
 
 
+class AddItemScreen(ModalScreen):
+    """Form to add a new RAAID item."""
+
+    DEFAULT_CSS = _FORM_CSS.format(name="AddItemScreen")
+    BINDINGS = [("escape", "close", "Back")]
+
+    def __init__(
+        self,
+        root: Path | str,
+        *,
+        kind: Kind = Kind.RISK,
+        title: str = "",
+        detail: str = "",
+        task: str | None = None,
+        store=None,
+    ) -> None:
+        super().__init__()
+        self._root = Path(root)
+        self._kind = kind
+        self._title = title
+        self._detail = detail
+        self._initial_task = task or ""
+        self._store = store
+
+    def compose(self) -> ComposeResult:
+        severities = raaid_store.SEVERITIES[self._kind]
+        sev_options = [(s, s) for s in severities] if severities else [("—", "")]
+        sev_default = raaid_store.DEFAULT_SEVERITY[self._kind] or ""
+        with Vertical(id="raaid-form-box"):
+            yield Label("Add RAAID item")
+            with Horizontal(classes="raaid-row"):
+                yield Label("Kind")
+                yield Select(
+                    [(k.label, k.value) for k in Kind],
+                    value=self._kind.value,
+                    allow_blank=False,
+                    id="raaid-add-kind",
+                )
+            with Horizontal(classes="raaid-row"):
+                yield Label("Title")
+                yield Input(self._title, id="raaid-add-title")
+            with Horizontal(classes="raaid-row"):
+                yield Label("Detail")
+                yield Input(self._detail, id="raaid-add-detail")
+            with Horizontal(classes="raaid-row", id="raaid-add-severity-row"):
+                yield Label("Severity")
+                yield Select(
+                    sev_options,
+                    value=sev_default,
+                    allow_blank=False,
+                    id="raaid-add-severity",
+                )
+            with Horizontal(classes="raaid-row"):
+                yield Label("Task")
+                yield Input(self._initial_task, id="raaid-add-task")
+            yield Static("", id="raaid-form-message", markup=False)
+            with Horizontal(id="raaid-form-buttons"):
+                yield Button("Add", id="raaid-form-save", variant="success")
+                yield Button("Cancel", id="raaid-form-cancel")
+
+    def on_mount(self) -> None:
+        self._sync_severity(self._kind)
+
+    def _sync_severity(self, kind: Kind) -> None:
+        row = self.query_one("#raaid-add-severity-row", Horizontal)
+        sel = self.query_one("#raaid-add-severity", Select)
+        severities = raaid_store.SEVERITIES[kind]
+        if severities:
+            row.display = True
+            sel.set_options([(s, s) for s in severities])
+            sel.value = raaid_store.DEFAULT_SEVERITY[kind] or severities[0]
+        else:
+            row.display = False
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "raaid-add-kind" and event.value is not None:
+            self._sync_severity(Kind(str(event.value)))
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+    def _save(self) -> None:
+        store = self._store or raaid_store
+        kind = Kind(str(self.query_one("#raaid-add-kind", Select).value))
+        title = self.query_one("#raaid-add-title", Input).value.strip()
+        detail = self.query_one("#raaid-add-detail", Input).value
+        task = self.query_one("#raaid-add-task", Input).value.strip() or None
+        severity = (
+            str(self.query_one("#raaid-add-severity", Select).value)
+            if raaid_store.SEVERITIES[kind]
+            else None
+        )
+        try:
+            item = store.add(
+                self._root,
+                kind,
+                title,
+                detail=detail,
+                severity=severity,
+                task=task,
+                by="you",
+            )
+        except ValueError as exc:
+            self.query_one("#raaid-form-message", Static).update(str(exc))
+            return
+        self.dismiss(item)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "raaid-form-cancel":
+            self.dismiss(None)
+        elif event.button.id == "raaid-form-save":
+            self._save()
+
+
+class EditItemScreen(ModalScreen):
+    """Form to edit an existing RAAID item."""
+
+    DEFAULT_CSS = _FORM_CSS.format(name="EditItemScreen")
+    BINDINGS = [("escape", "close", "Back")]
+
+    def __init__(self, root: Path | str, item: raaid_store.Item, *, store=None) -> None:
+        super().__init__()
+        self._root = Path(root)
+        self._item = item
+        self._store = store
+
+    def compose(self) -> ComposeResult:
+        severities = raaid_store.SEVERITIES[self._item.kind]
+        with Vertical(id="raaid-form-box"):
+            yield Label(f"Edit {self._item.id}")
+            with Horizontal(classes="raaid-row"):
+                yield Label("Title")
+                yield Input(self._item.title, id="raaid-edit-title")
+            with Horizontal(classes="raaid-row"):
+                yield Label("Detail")
+                yield Input(self._item.detail, id="raaid-edit-detail")
+            if severities:
+                with Horizontal(classes="raaid-row", id="raaid-edit-severity-row"):
+                    yield Label("Severity")
+                    yield Select(
+                        [(s, s) for s in severities],
+                        value=self._item.severity or raaid_store.DEFAULT_SEVERITY[self._item.kind],
+                        allow_blank=False,
+                        id="raaid-edit-severity",
+                    )
+            yield Static("", id="raaid-form-message", markup=False)
+            with Horizontal(id="raaid-form-buttons"):
+                yield Button("Save", id="raaid-form-save", variant="success")
+                yield Button("Cancel", id="raaid-form-cancel")
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+    def _save(self) -> None:
+        store = self._store or raaid_store
+        title = self.query_one("#raaid-edit-title", Input).value.strip()
+        detail = self.query_one("#raaid-edit-detail", Input).value
+        severity = (
+            str(self.query_one("#raaid-edit-severity", Select).value)
+            if raaid_store.SEVERITIES[self._item.kind]
+            else None
+        )
+        try:
+            updated = store.edit(
+                self._root,
+                self._item.id,
+                title=title,
+                detail=detail,
+                severity=severity,
+                by="you",
+            )
+        except ValueError as exc:
+            self.query_one("#raaid-form-message", Static).update(str(exc))
+            return
+        self.dismiss(updated)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "raaid-form-cancel":
+            self.dismiss(None)
+        elif event.button.id == "raaid-form-save":
+            self._save()
+
+
+class CloseItemScreen(ModalScreen):
+    """Form to close a RAAID item with an outcome and required reason."""
+
+    DEFAULT_CSS = _FORM_CSS.format(name="CloseItemScreen")
+    BINDINGS = [("escape", "close", "Back")]
+
+    def __init__(self, root: Path | str, item: raaid_store.Item, *, store=None) -> None:
+        super().__init__()
+        self._root = Path(root)
+        self._item = item
+        self._store = store
+
+    def compose(self) -> ComposeResult:
+        outcomes = raaid_store.OUTCOMES[self._item.kind]
+        with Vertical(id="raaid-form-box"):
+            yield Label(f"Close {self._item.id}")
+            with Horizontal(classes="raaid-row"):
+                yield Label("Outcome")
+                yield Select(
+                    [(o, o) for o in outcomes],
+                    value=outcomes[0],
+                    allow_blank=False,
+                    id="raaid-close-outcome",
+                )
+            with Horizontal(classes="raaid-row"):
+                yield Label("Reason")
+                yield Input("", id="raaid-close-reason", placeholder="Required")
+            yield Static("", id="raaid-form-message", markup=False)
+            with Horizontal(id="raaid-form-buttons"):
+                yield Button("Close", id="raaid-form-save", variant="success")
+                yield Button("Cancel", id="raaid-form-cancel")
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+    def _save(self) -> None:
+        reason = self.query_one("#raaid-close-reason", Input).value.strip()
+        if not reason:
+            self.query_one("#raaid-form-message", Static).update("Reason is required")
+            return
+        outcome = str(self.query_one("#raaid-close-outcome", Select).value)
+        store = self._store or raaid_store
+        try:
+            result = store.close(
+                self._root,
+                self._item.id,
+                outcome=outcome,
+                reason=reason,
+                by="you",
+            )
+        except ValueError as exc:
+            self.query_one("#raaid-form-message", Static).update(str(exc))
+            return
+        self.dismiss(result)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "raaid-form-cancel":
+            self.dismiss(None)
+        elif event.button.id == "raaid-form-save":
+            self._save()
+
+
+class FollowUpScreen(ModalScreen):
+    """Prompt asking whether to raise a follow-up item after closing."""
+
+    DEFAULT_CSS = _FORM_CSS.format(name="FollowUpScreen")
+    BINDINGS = [("escape", "close", "Back")]
+
+    def __init__(self, item: raaid_store.Item, follow_up_kind: Kind) -> None:
+        super().__init__()
+        self._item = item
+        self._follow_up_kind = follow_up_kind
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="raaid-form-box"):
+            yield Label(
+                f"Raise a follow-up {self._follow_up_kind.value}?",
+                id="raaid-followup-prompt",
+            )
+            with Horizontal(id="raaid-form-buttons"):
+                yield Button("Yes", id="raaid-followup-yes", variant="success")
+                yield Button("No", id="raaid-followup-no")
+
+    def action_close(self) -> None:
+        self.dismiss(False)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "raaid-followup-yes":
+            self.dismiss(True)
+        elif event.button.id == "raaid-followup-no":
+            self.dismiss(False)
+
+
+class ReopenItemScreen(ModalScreen):
+    """Form to reopen a closed RAAID item with a required reason."""
+
+    DEFAULT_CSS = _FORM_CSS.format(name="ReopenItemScreen")
+    BINDINGS = [("escape", "close", "Back")]
+
+    def __init__(self, root: Path | str, item: raaid_store.Item, *, store=None) -> None:
+        super().__init__()
+        self._root = Path(root)
+        self._item = item
+        self._store = store
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="raaid-form-box"):
+            yield Label(f"Reopen {self._item.id}")
+            with Horizontal(classes="raaid-row"):
+                yield Label("Reason")
+                yield Input("", id="raaid-reopen-reason", placeholder="Required")
+            yield Static("", id="raaid-form-message", markup=False)
+            with Horizontal(id="raaid-form-buttons"):
+                yield Button("Reopen", id="raaid-form-save", variant="success")
+                yield Button("Cancel", id="raaid-form-cancel")
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+    def _save(self) -> None:
+        reason = self.query_one("#raaid-reopen-reason", Input).value.strip()
+        if not reason:
+            self.query_one("#raaid-form-message", Static).update("Reason is required")
+            return
+        store = self._store or raaid_store
+        try:
+            updated = store.reopen(
+                self._root,
+                self._item.id,
+                reason=reason,
+                by="you",
+            )
+        except ValueError as exc:
+            self.query_one("#raaid-form-message", Static).update(str(exc))
+            return
+        self.dismiss(updated)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "raaid-form-cancel":
+            self.dismiss(None)
+        elif event.button.id == "raaid-form-save":
+            self._save()
+
+
+def _copy_text(item: raaid_store.Item) -> str:
+    head = f"{item.id} · {item.title}"
+    return f"{head}\n{item.detail}" if item.detail else head
+
+
 class RaaidPanel(Vertical):
     """The RAAID tab panel: header, kind sub-tabs, filters, item table, and detail."""
 
@@ -375,8 +707,10 @@ class RaaidPanel(Vertical):
     RaaidPanel #raaid-scope { width: 22; }
     RaaidPanel #raaid-empty { padding: 1 2; display: none; }
     RaaidPanel #raaid-table { height: 1fr; min-height: 5; }
+    RaaidPanel #raaid-status { height: auto; padding: 0 1; }
     RaaidPanel #raaid-detail-box { height: 12; border-top: solid $accent; padding: 0 1; }
     RaaidPanel #raaid-detail-actions { height: 3; }
+    RaaidPanel #raaid-detail-actions Button { margin-right: 1; }
     """
 
     def __init__(
@@ -421,11 +755,19 @@ class RaaidPanel(Vertical):
                 allow_blank=False,
                 id="raaid-scope",
             )
+            yield Button("Add", id="raaid-add", variant="primary")
         yield Static(EMPTY_LOG_TEXT, id="raaid-empty", markup=False)
         yield DataTable(id="raaid-table", cursor_type="row")
+        yield Static("", id="raaid-status", markup=False)
         with VerticalScroll(id="raaid-detail-box"):
             with Horizontal(id="raaid-detail-actions"):
                 yield Button("Open source", id="raaid-open-source", disabled=True)
+                yield Button("Edit", id="raaid-edit")
+                yield Button("Close…", id="raaid-close")
+                yield Button("Reopen", id="raaid-reopen")
+                yield Button("Copy", id="raaid-copy")
+                yield Button("Fix it", id="raaid-fix-it")
+                yield Button("Don't fix", id="raaid-dont-fix")
             yield Static("", id="raaid-detail", markup=False)
 
     def on_mount(self) -> None:
@@ -601,17 +943,46 @@ class RaaidPanel(Vertical):
             return None
         return next((i for i in self._visible_items if i.id == self._selected_id), None)
 
+    def _set_status(self, text: str) -> None:
+        self.query_one("#raaid-status", Static).update(text)
+
+    def _current_task(self) -> str | None:
+        try:
+            return relay_ops.current_task(self._root)
+        except Exception:
+            return None
+
     def _render_detail(self, item: raaid_store.Item | None) -> None:
         detail_widget = self.query_one("#raaid-detail", Static)
         open_btn = self.query_one("#raaid-open-source", Button)
+        edit_btn = self.query_one("#raaid-edit", Button)
+        close_btn = self.query_one("#raaid-close", Button)
+        reopen_btn = self.query_one("#raaid-reopen", Button)
+        copy_btn = self.query_one("#raaid-copy", Button)
+        fix_btn = self.query_one("#raaid-fix-it", Button)
+        dont_fix_btn = self.query_one("#raaid-dont-fix", Button)
+
         if item is None:
             detail_widget.update("")
             open_btn.disabled = True
+            for btn in (edit_btn, close_btn, reopen_btn, copy_btn, fix_btn, dont_fix_btn):
+                btn.display = False
             return
 
         source = item.source or {}
         has_source = bool(source.get("url") or source.get("path"))
         open_btn.disabled = not has_source
+
+        edit_btn.display = True
+        copy_btn.display = True
+        close_btn.display = item.status == "open"
+        reopen_btn.display = item.status == "closed"
+        fix_btn.display = (
+            item.status == "open"
+            and item.kind in (Kind.ISSUE, Kind.ACTION)
+            and item.fix_status in ("none", "fix_failed")
+        )
+        dont_fix_btn.display = item.status == "open" and item.fix_status == "to_fix"
 
         lines = [
             f"Title: {item.title}",
@@ -701,13 +1072,126 @@ class RaaidPanel(Vertical):
         elif bid == "raaid-open-source":
             self.open_selected_source()
             event.stop()
+        elif bid == "raaid-add":
+            self._open_add()
+            event.stop()
+        elif bid == "raaid-edit":
+            self._open_edit()
+            event.stop()
+        elif bid == "raaid-close":
+            self._open_close()
+            event.stop()
+        elif bid == "raaid-reopen":
+            self._open_reopen()
+            event.stop()
+        elif bid == "raaid-copy":
+            self._copy_selected()
+            event.stop()
+        elif bid == "raaid-fix-it":
+            self._tick_selected()
+            event.stop()
+        elif bid == "raaid-dont-fix":
+            self._untick_selected()
+            event.stop()
+
+    def _open_add(
+        self,
+        *,
+        kind: Kind | None = None,
+        title: str = "",
+        detail: str = "",
+    ) -> None:
+        screen = AddItemScreen(
+            self._root,
+            kind=kind or self._kind,
+            title=title,
+            detail=detail,
+            task=self._current_task(),
+        )
+        self.app.push_screen(screen, lambda res: self.reload() if res is not None else None)
+
+    def _open_edit(self) -> None:
+        item = self._selected_item()
+        if item is None:
+            return
+        self.app.push_screen(
+            EditItemScreen(self._root, item),
+            lambda res: self.reload() if res is not None else None,
+        )
+
+    def _open_close(self) -> None:
+        item = self._selected_item()
+        if item is None:
+            return
+
+        def _after_close(result) -> None:
+            if result is None:
+                return
+            self.reload()
+            follow_up = getattr(result, "follow_up_kind", None)
+            if follow_up is not None:
+                def _after_followup(accepted: bool) -> None:
+                    if accepted:
+                        self._open_add(
+                            kind=follow_up,
+                            title=f"Follow-up to {item.id}: {item.title}",
+                        )
+
+                self.app.push_screen(FollowUpScreen(item, follow_up), _after_followup)
+
+        self.app.push_screen(CloseItemScreen(self._root, item), _after_close)
+
+    def _open_reopen(self) -> None:
+        item = self._selected_item()
+        if item is None:
+            return
+        self.app.push_screen(
+            ReopenItemScreen(self._root, item),
+            lambda res: self.reload() if res is not None else None,
+        )
+
+    def _copy_selected(self) -> None:
+        item = self._selected_item()
+        if item is None:
+            return
+        self.app.copy_to_clipboard(_copy_text(item))
+        self._set_status(f"Copied {item.id}")
+
+    def _tick_selected(self) -> None:
+        item = self._selected_item()
+        if item is None:
+            return
+        try:
+            raaid_store.tick(self._root, item.id, by="you")
+        except ValueError as exc:
+            self._set_status(str(exc))
+            return
+        self._set_status("")
+        self.reload()
+
+    def _untick_selected(self) -> None:
+        item = self._selected_item()
+        if item is None:
+            return
+        try:
+            raaid_store.untick(self._root, item.id, by="you")
+        except ValueError as exc:
+            self._set_status(str(exc))
+            return
+        self._set_status("")
+        self.reload()
 
 
 __all__ = [
+    "AddItemScreen",
+    "CloseItemScreen",
     "EMPTY_LOG_TEXT",
+    "EditItemScreen",
     "FixingScreen",
+    "FollowUpScreen",
     "RaaidHeader",
     "RaaidPanel",
+    "ReopenItemScreen",
     "SourcesScreen",
     "fix_line",
 ]

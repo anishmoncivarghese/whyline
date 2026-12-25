@@ -55690,3 +55690,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 78dcf02da4684693bef0a4e2799beae9 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T14:57:10.879Z"} -->
+
+## 2026-12-25 — RAAID-11 passes testing: Add/Edit/Close/Reopen/Copy/Fix it/Don't fix behave per spec
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-11
+
+**Because:** test_raaid_tab.py (26), tests/raaid and file pane/follow suites pass with --reruns 0; code review of the diff confirms by="you" on every store call, required reasons, follow-up prompt prefilled with 'Follow-up to <id>: <title>', refusal text in #raaid-status, and button visibility per status/kind/fix_status. Full console run was stopped at the 10 min background limit at ~45% with no failures
+
+**Files:** src/whyline/console/raaid_tab.py
+
+<!-- whyline-event: d819c99b92724b6fbdb64aec570034c4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T15:32:02.974Z"} -->
+
+## 2026-12-25 — Approve RAAID-11: Add/Edit/Close/Reopen/Copy/Fix it/Don't fix in RAAID tab
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-11
+
+**Because:** Diff matches spec: by=you on all store calls, required reasons, follow-up prompt prefilled, tick refusal in status line, button visibility per status/kind/fix_status; test_raaid_tab.py and tests/raaid pass
+
+**Files:** src/whyline/console/raaid_tab.py
+
+<!-- whyline-event: 21acfa910b714a3c9649e562cf0383eb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T15:32:49.065Z"} -->

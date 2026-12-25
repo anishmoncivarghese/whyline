@@ -492,3 +492,299 @@ async def test_raaid_panel_reloads_on_log_change(tmp_path):
         await pilot.pause()
         assert panel.query_one("#raaid-empty", Static).display is False
         assert panel.query_one("#raaid-table", DataTable).row_count == 1
+
+
+# ---- RAAID-11: Add, Edit, Close, Reopen, Copy, Fix it, Don't fix ---------------------
+
+
+async def test_add_action_prefills_kind_and_task_and_calls_store_with_by_you(tmp_path, monkeypatch):
+    from textual.widgets import Select
+    from whyline.console import relay_ops
+    from whyline.console.raaid_tab import AddItemScreen, RaaidPanel
+    from whyline.raaid import store as raaid_store
+    from whyline.raaid.store import Kind
+
+    calls = []
+    real_add = raaid_store.add
+
+    def stub_add(root, kind, title, **kw):
+        calls.append((kind, title, kw))
+        return real_add(root, kind, title, **kw)
+
+    monkeypatch.setattr(relay_ops, "current_task", lambda _root: "RAAID-11")
+    monkeypatch.setattr(raaid_tab.raaid_store, "add", stub_add)
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-kind-issue")
+        await pilot.pause()
+        await pilot.click("#raaid-add")
+        await pilot.pause()
+
+        screen = host.screen
+        assert isinstance(screen, AddItemScreen)
+        assert screen.query_one("#raaid-add-kind", Select).value == "issue"
+        assert screen.query_one("#raaid-add-task", Input).value == "RAAID-11"
+        assert screen.query_one("#raaid-add-severity-row").display is True
+
+        # Switching to action hides severity; switching to risk shows risk severities
+        screen.query_one("#raaid-add-kind", Select).value = "action"
+        await pilot.pause()
+        assert screen.query_one("#raaid-add-severity-row").display is False
+
+        screen.query_one("#raaid-add-kind", Select).value = "risk"
+        await pilot.pause()
+        assert screen.query_one("#raaid-add-severity-row").display is True
+        screen.query_one("#raaid-add-severity", Select).value = "high"
+
+        screen.query_one("#raaid-add-title", Input).value = "Cache stampede"
+        screen.query_one("#raaid-add-detail", Input).value = "Cold start thundering herd"
+        await pilot.click("#raaid-form-save")
+        await pilot.pause()
+
+    assert len(calls) == 1
+    kind, title, kw = calls[0]
+    assert kind == Kind.RISK
+    assert title == "Cache stampede"
+    assert kw["detail"] == "Cold start thundering herd"
+    assert kw["severity"] == "high"
+    assert kw["task"] == "RAAID-11"
+    assert kw["by"] == "you"
+
+
+async def test_edit_action_calls_store_with_by_you(tmp_path, monkeypatch):
+    from textual.widgets import Select
+    from whyline.console.raaid_tab import EditItemScreen, RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    item = raaid_store.add(tmp_path, "risk", "Old title", detail="Old detail", severity="low", by="agent")
+    calls = []
+    real_edit = raaid_store.edit
+
+    def stub_edit(root, item_id, **kw):
+        calls.append((item_id, kw))
+        return real_edit(root, item_id, **kw)
+
+    monkeypatch.setattr(raaid_tab.raaid_store, "edit", stub_edit)
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-edit")
+        await pilot.pause()
+
+        screen = host.screen
+        assert isinstance(screen, EditItemScreen)
+        screen.query_one("#raaid-edit-title", Input).value = "New title"
+        screen.query_one("#raaid-edit-detail", Input).value = "New detail"
+        screen.query_one("#raaid-edit-severity", Select).value = "high"
+        await pilot.click("#raaid-form-save")
+        await pilot.pause()
+
+    assert len(calls) == 1
+    assert calls[0] == (
+        item.id,
+        {"title": "New title", "detail": "New detail", "severity": "high", "by": "you"},
+    )
+
+
+async def test_close_requires_reason_and_offers_followup_prefilled(tmp_path, monkeypatch):
+    from textual.widgets import Select
+    from whyline.console.raaid_tab import AddItemScreen, CloseItemScreen, FollowUpScreen, RaaidPanel
+    from whyline.raaid import store as raaid_store
+    from whyline.raaid.store import CloseResult, Kind
+
+    item = raaid_store.add(tmp_path, "risk", "Disk full", severity="high", by="agent")
+    calls = []
+
+    def stub_close(root, item_id, *, outcome, reason, by):
+        calls.append((item_id, outcome, reason, by))
+        return CloseResult(item=item, follow_up_kind=Kind.ISSUE)
+
+    monkeypatch.setattr(raaid_tab.raaid_store, "close", stub_close)
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-close")
+        await pilot.pause()
+        assert isinstance(host.screen, CloseItemScreen)
+
+        # Empty reason is refused before calling store
+        await pilot.click("#raaid-form-save")
+        await pilot.pause()
+        assert calls == []
+        assert "required" in str(host.screen.query_one("#raaid-form-message", Static).render()).lower()
+
+        host.screen.query_one("#raaid-close-outcome", Select).value = "Happened"
+        host.screen.query_one("#raaid-close-reason", Input).value = "Prod disk hit 100%"
+        host.screen.query_one("#raaid-form-save", Button).press()
+        await pilot.pause()
+
+        assert calls == [(item.id, "Happened", "Prod disk hit 100%", "you")]
+        assert isinstance(host.screen, FollowUpScreen)
+        assert str(host.screen.query_one("#raaid-followup-prompt").render()) == "Raise a follow-up issue?"
+
+        await pilot.click("#raaid-followup-yes")
+        await pilot.pause()
+        assert isinstance(host.screen, AddItemScreen)
+        assert host.screen.query_one("#raaid-add-kind", Select).value == "issue"
+        assert host.screen.query_one("#raaid-add-title", Input).value == f"Follow-up to {item.id}: Disk full"
+
+
+async def test_reopen_requires_reason_and_calls_store_with_by_you(tmp_path, monkeypatch):
+    from whyline.console.raaid_tab import RaaidPanel, ReopenItemScreen
+    from whyline.raaid import store as raaid_store
+
+    item = raaid_store.add(tmp_path, "risk", "Closed risk", by="agent")
+    raaid_store.close(tmp_path, item.id, outcome="Mitigated", reason="done", by="you")
+
+    calls = []
+    real_reopen = raaid_store.reopen
+
+    def stub_reopen(root, item_id, *, reason, by):
+        calls.append((item_id, reason, by))
+        return real_reopen(root, item_id, reason=reason, by=by)
+
+    monkeypatch.setattr(raaid_tab.raaid_store, "reopen", stub_reopen)
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-status-closed")
+        await pilot.pause()
+        await pilot.click("#raaid-reopen")
+        await pilot.pause()
+        assert isinstance(host.screen, ReopenItemScreen)
+
+        # Empty reason is refused
+        await pilot.click("#raaid-form-save")
+        await pilot.pause()
+        assert calls == []
+        assert "required" in str(host.screen.query_one("#raaid-form-message", Static).render()).lower()
+
+        host.screen.query_one("#raaid-reopen-reason", Input).value = "Reappeared in staging"
+        host.screen.query_one("#raaid-form-save", Button).press()
+        await pilot.pause()
+
+    assert calls == [(item.id, "Reappeared in staging", "you")]
+
+
+async def test_copy_action_copies_id_title_and_detail(tmp_path):
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    item = raaid_store.add(tmp_path, "risk", "API timeout", detail="Retry logic missing", by="agent")
+
+    copied = []
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    host.copy_to_clipboard = lambda text: copied.append(text)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-copy")
+        await pilot.pause()
+
+    assert copied == [f"{item.id} · API timeout\nRetry logic missing"]
+
+
+async def test_fix_it_and_dont_fix_call_store_and_show_tick_refusal(tmp_path, monkeypatch):
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    item = raaid_store.add(tmp_path, "issue", "Broken link", by="agent")
+    tick_calls = []
+    untick_calls = []
+    real_tick = raaid_store.tick
+    real_untick = raaid_store.untick
+
+    def stub_tick(root, item_id, *, by):
+        tick_calls.append((item_id, by))
+        return real_tick(root, item_id, by=by)
+
+    def stub_untick(root, item_id, *, by):
+        untick_calls.append((item_id, by))
+        return real_untick(root, item_id, by=by)
+
+    monkeypatch.setattr(raaid_tab.raaid_store, "tick", stub_tick)
+    monkeypatch.setattr(raaid_tab.raaid_store, "untick", stub_untick)
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-kind-issue")
+        await pilot.pause()
+
+        # Fix it
+        await pilot.click("#raaid-fix-it")
+        await pilot.pause()
+        assert tick_calls == [(item.id, "you")]
+
+        # Don't fix
+        await pilot.click("#raaid-dont-fix")
+        await pilot.pause()
+        assert untick_calls == [(item.id, "you")]
+
+        # Tick refusal shown in panel status line
+        def refuse_tick(_root, _item_id, *, by):
+            raise ValueError("Cannot tick ISS-1: already fixing")
+
+        monkeypatch.setattr(raaid_tab.raaid_store, "tick", refuse_tick)
+        await pilot.click("#raaid-fix-it")
+        await pilot.pause()
+        assert str(panel.query_one("#raaid-status", Static).render()) == "Cannot tick ISS-1: already fixing"
+
+
+async def test_button_visibility_for_each_kind_and_fix_status(tmp_path):
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+    from whyline.raaid.store import Item, Kind
+
+    raaid_store.add(tmp_path, "risk", "Placeholder", by="agent")
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+
+        def vis(item: Item) -> tuple[bool, bool, bool, bool]:
+            panel._render_detail(item)
+            return (
+                panel.query_one("#raaid-close", Button).display,
+                panel.query_one("#raaid-reopen", Button).display,
+                panel.query_one("#raaid-fix-it", Button).display,
+                panel.query_one("#raaid-dont-fix", Button).display,
+            )
+
+        # Open non-fixable kinds: risk, assumption, dependency
+        for kind in (Kind.RISK, Kind.ASSUMPTION, Kind.DEPENDENCY):
+            assert vis(Item(id="X-1", kind=kind, title="t", status="open", fix_status="none")) == (
+                True, False, False, False
+            )
+
+        # Open fixable kinds: issue and action across all fix_statuses
+        for kind in (Kind.ISSUE, Kind.ACTION):
+            assert vis(Item(id="X-1", kind=kind, title="t", status="open", fix_status="none")) == (
+                True, False, True, False
+            )
+            assert vis(Item(id="X-1", kind=kind, title="t", status="open", fix_status="fix_failed")) == (
+                True, False, True, False
+            )
+            assert vis(Item(id="X-1", kind=kind, title="t", status="open", fix_status="to_fix")) == (
+                True, False, False, True
+            )
+            for fs in ("planned", "fixing", "fix_ready"):
+                assert vis(Item(id="X-1", kind=kind, title="t", status="open", fix_status=fs)) == (
+                    True, False, False, False
+                )
+
+        # Closed items
+        for kind in Kind:
+            assert vis(Item(id="X-1", kind=kind, title="t", status="closed", fix_status="none")) == (
+                False, True, False, False
+            )
