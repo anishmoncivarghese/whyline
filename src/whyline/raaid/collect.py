@@ -20,6 +20,10 @@ _BACKTICK_PLAN_RE = re.compile(r"`(plans/[^/`\s]+\.plan\.md)`")
 _BEFORE_WORD_RE = re.compile(r"\bbefore\b")
 _NEEDS_RE = re.compile(r"^\s*needs:\s*([A-Za-z0-9._-]+)\s*>=\s*(\S+)\s*$")
 _LEADING_INT_RE = re.compile(r"^(\d+)")
+_REQ_ID_RE = re.compile(r"\b(R-?\d+)\b")
+_PASSED_SCENARIO_RE = re.compile(r"^-\s+([^:\s]+):.*(?:\u2014|--|-)\s*passed\s*$", re.IGNORECASE)
+_REVIEW_REPORT_RE = re.compile(r"^(.+)-v(\d+)\.md$")
+_DOC_RISK_ASSUMPTION_KINDS = frozenset({"prd", "spec", "design"})
 
 
 @dataclass(frozen=True)
@@ -425,6 +429,373 @@ def _collect_prd_waits(
             result.closed[Kind.DEPENDENCY] += 1
 
 
+def _resolve_docs_root(root: Path) -> Path:
+    from whyline.sdlc import workspace
+
+    try:
+        return workspace.docs_root(root)
+    except Exception:
+        return root
+
+
+def _section_bullets(text: str, target_sections: frozenset[str]) -> list[tuple[str, int, str]]:
+    """Return (section_lower, lineno, bullet_text) for `- ` bullets in target `##` sections."""
+    from whyline.sdlc import templates
+
+    valid_sections = {name.strip().lower() for name in templates.sections(text)}
+    wanted = valid_sections & target_sections
+    if not wanted:
+        return []
+
+    found: list[tuple[str, int, str]] = []
+    fence = ""
+    current_section = ""
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        fence_match = templates._FENCE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if not fence:
+                fence = marker
+            elif marker == fence:
+                fence = ""
+            continue
+        if fence:
+            continue
+        heading_match = templates._HEADING.match(line)
+        if heading_match:
+            name = heading_match.group(1).strip().lower()
+            current_section = name if name in wanted else ""
+            continue
+        if not current_section:
+            continue
+        if line.startswith("- "):
+            bullet = line[2:].strip()
+            if bullet:
+                found.append((current_section, lineno, bullet))
+    return found
+
+
+def _latest_review_in_docs(docs: Path, ds, kind: str):
+    """Read the latest fresh-eyes review for `kind` from `docs` without requiring git."""
+    from whyline.sdlc import goldfish, lenses
+
+    folder = goldfish._reviews_dir(docs, ds.slug)
+    best: tuple[int, Path] | None = None
+    if folder.is_dir():
+        for path in folder.iterdir():
+            match = _REVIEW_REPORT_RE.match(path.name)
+            if match and match.group(1) == kind and path.is_file():
+                number = int(match.group(2))
+                if best is None or number > best[0]:
+                    best = (number, path)
+    if best is None:
+        return None
+    version, report_path = best
+    try:
+        lines = report_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    head = goldfish._FIRST.match(lines[0]) if lines else None
+    if head is None:
+        return None
+    not_run = [] if head.group(4) == "none" else [n.strip() for n in head.group(4).split(",")]
+    titles = {title: name for name, title in goldfish._SEVERITIES}
+    findings: list[lenses.Finding] = []
+    severity = ""
+    for line in lines[1:]:
+        if line.startswith("## "):
+            severity = titles.get(line[3:].strip(), "")
+            continue
+        if not severity:
+            continue
+        suffix = goldfish._LENSES_SUFFIX.search(line)
+        item = goldfish._ITEM.match(goldfish._LENSES_SUFFIX.sub("", line))
+        if suffix and item:
+            findings.append(
+                lenses.Finding(
+                    suffix.group(1), severity, item.group(1), item.group(2), item.group(3)
+                )
+            )
+    return version, goldfish.Review(report_path, findings, not_run, head.group(5))
+
+
+def _passed_manual_cases(docs: Path, slug: str) -> set[str]:
+    from whyline.sdlc import docset, record
+
+    inputs_path = docs / docset.SDLC_DIR / slug / record.INPUTS
+    if not inputs_path.is_file():
+        return set()
+    try:
+        text = inputs_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    passed: set[str] = set()
+    for _, _, bullet in _section_bullets(text, frozenset({"test scenarios"})):
+        match = _PASSED_SCENARIO_RE.match(f"- {bullet}")
+        if match:
+            passed.add(match.group(1))
+    return passed
+
+
+def _collect_docsets(
+    root: Path,
+    result: CollectResult,
+    *,
+    now: datetime | None = None,
+) -> None:
+    del now
+    from whyline.sdlc import docset, library
+    from whyline_relay import testplan
+
+    docs = _resolve_docs_root(root)
+    summaries = library.sets(docs)
+    sets_by_slug: dict[str, docset.DocSet] = {}
+    for summary in summaries:
+        try:
+            sets_by_slug[summary.slug] = docset.load(docs, summary.slug)
+        except docset.DocSetError:
+            continue
+
+    existing_keys = {item.key for item in store.load(root) if item.key is not None}
+
+    for slug, ds in sets_by_slug.items():
+        default_writer = str(ds.roles.get("writer") or "whyline").strip() or "whyline"
+
+        for doc in ds.documents:
+            doc_kind = str(doc.get("kind") or "")
+            doc_status = str(doc.get("status") or "")
+            doc_path_rel = str(doc.get("path") or "")
+            doc_writer = str(doc.get("written_by") or default_writer).strip() or "whyline"
+
+            # 1. Approved PRD, spec or design: ## Risks and ## Assumptions
+            if doc_kind in _DOC_RISK_ASSUMPTION_KINDS and doc_status == docset.Status.APPROVED.value:
+                doc_path = docs / doc_path_rel
+                if doc_path.is_file():
+                    try:
+                        text = doc_path.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        text = ""
+                    for section, lineno, bullet in _section_bullets(
+                        text, frozenset({"risks", "assumptions"})
+                    ):
+                        if bullet.lower().startswith("not applicable"):
+                            continue
+                        digest = hashlib.sha1(bullet.encode("utf-8")).hexdigest()
+                        key = f"doc:{slug}:{doc_kind}:{section}:{digest}"
+                        if key in existing_keys:
+                            continue
+                        item_kind = Kind.RISK if section == "risks" else Kind.ASSUMPTION
+                        title = _truncate_first_line(bullet)
+                        detail = bullet if len(bullet) > _MAX_TITLE_LEN else ""
+                        store.add(
+                            root,
+                            item_kind,
+                            title,
+                            detail=detail,
+                            source={"type": "docs", "path": doc_path_rel, "line": lineno},
+                            set=slug,
+                            key=key,
+                            by=doc_writer,
+                        )
+                        existing_keys.add(key)
+                        result.added[item_kind] += 1
+
+            # 2. At approval, latest fresh-eyes review Major/Blocker findings -> risks
+            if doc_status == docset.Status.APPROVED.value:
+                latest = _latest_review_in_docs(docs, ds, doc_kind)
+                if latest is not None:
+                    version, review = latest
+                    relevant = [
+                        f for f in review.findings if f.severity in ("blocker", "major")
+                    ]
+                    review_rel = review.path.relative_to(docs).as_posix()
+                    reviewer = (review.agent or "").strip() or "whyline"
+                    for idx, finding in enumerate(relevant, start=1):
+                        key = f"finding:{slug}:{doc_kind}:{version}:{idx}"
+                        if key in existing_keys:
+                            continue
+                        severity = "high" if finding.severity == "blocker" else "medium"
+                        raw_title = (
+                            f"{finding.section}: {finding.problem}"
+                            if finding.section
+                            else finding.problem
+                        )
+                        title = _truncate_first_line(raw_title)
+                        store.add(
+                            root,
+                            Kind.RISK,
+                            title,
+                            detail=finding.fix or "",
+                            severity=severity,
+                            source={"type": "docs", "path": review_rel},
+                            set=slug,
+                            key=key,
+                            by=reviewer,
+                        )
+                        existing_keys.add(key)
+                        result.added[Kind.RISK] += 1
+
+            # 3. Build record's Known gaps -> major issues
+            if doc_kind == "build-record":
+                br_path = docs / doc_path_rel
+                if br_path.is_file():
+                    try:
+                        br_text = br_path.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        br_text = ""
+                    for _, lineno, bullet in _section_bullets(
+                        br_text, frozenset({"known gaps"})
+                    ):
+                        if bullet.lower().startswith("not applicable"):
+                            continue
+                        req_match = _REQ_ID_RE.search(bullet)
+                        if not req_match:
+                            continue
+                        req_id = req_match.group(1)
+                        key = f"gap:{slug}:{req_id}"
+                        if key in existing_keys:
+                            continue
+                        title = _truncate_first_line(bullet)
+                        detail = bullet if len(bullet) > _MAX_TITLE_LEN else ""
+                        store.add(
+                            root,
+                            Kind.ISSUE,
+                            title,
+                            detail=detail,
+                            severity="major",
+                            source={"type": "docs", "path": doc_path_rel, "line": lineno},
+                            set=slug,
+                            key=key,
+                            by=doc_writer,
+                        )
+                        existing_keys.add(key)
+                        result.added[Kind.ISSUE] += 1
+
+            # 4a. Manual test cases in approved test plan -> actions
+            if doc_kind == "plan" and doc_status == docset.Status.APPROVED.value:
+                tests_path = docset.plan_file(docs, slug, tests=True)
+                if tests_path is not None and tests_path.is_file():
+                    try:
+                        tests_text = tests_path.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        tests_text = ""
+                    tests_rel = tests_path.relative_to(docs).as_posix()
+                    for scenario in testplan.parse(tests_text):
+                        if scenario.kind != "manual":
+                            continue
+                        key = f"manual:{slug}:{scenario.id}"
+                        if key in existing_keys:
+                            continue
+                        raw_title = (
+                            f"{scenario.id}: {scenario.title}"
+                            if scenario.title
+                            else scenario.id
+                        )
+                        store.add(
+                            root,
+                            Kind.ACTION,
+                            _truncate_first_line(raw_title),
+                            source={"type": "docs", "path": tests_rel},
+                            set=slug,
+                            key=key,
+                            by="whyline",
+                        )
+                        existing_keys.add(key)
+                        result.added[Kind.ACTION] += 1
+
+            # 4b. Document in review -> action
+            if doc_status == docset.Status.IN_REVIEW.value:
+                version = doc.get("version", 1)
+                key = f"review-wait:{slug}:{doc_kind}:{version}"
+                if key not in existing_keys:
+                    store.add(
+                        root,
+                        Kind.ACTION,
+                        f"Review the {doc_kind} for {ds.name}",
+                        source={"type": "docs", "path": doc_path_rel},
+                        set=slug,
+                        key=key,
+                        by="whyline",
+                    )
+                    existing_keys.add(key)
+                    result.added[Kind.ACTION] += 1
+
+        # 4c. Pull request URL and no merge -> action (closed only by user)
+        if ds.pr_url and ds.state not in ("merged", "released"):
+            key = f"pr:{slug}"
+            if key not in existing_keys:
+                manifest_rel = f"{docset.SDLC_DIR}/{slug}/{docset.MANIFEST}"
+                store.add(
+                    root,
+                    Kind.ACTION,
+                    f"Merge or close {ds.pr_url}",
+                    source={"type": "docs", "path": manifest_rel, "url": ds.pr_url},
+                    set=slug,
+                    key=key,
+                    by="whyline",
+                )
+                existing_keys.add(key)
+                result.added[Kind.ACTION] += 1
+
+    # Close open manual test actions and review-wait actions
+    passed_cache: dict[str, set[str]] = {}
+    open_actions = [
+        item
+        for item in store.load(root)
+        if item.status == "open" and item.kind == Kind.ACTION and item.key
+    ]
+    for item in open_actions:
+        key = item.key or ""
+        if key.startswith("manual:"):
+            parts = key.split(":", 2)
+            if len(parts) != 3:
+                continue
+            slug, case_id = parts[1], parts[2]
+            if slug not in passed_cache:
+                passed_cache[slug] = _passed_manual_cases(docs, slug)
+            if case_id in passed_cache[slug]:
+                store.close(
+                    root,
+                    item.id,
+                    outcome="Done",
+                    reason="manual test passed in build inputs",
+                    by="whyline",
+                )
+                result.closed[Kind.ACTION] += 1
+        elif key.startswith("review-wait:"):
+            parts = key.split(":", 3)
+            if len(parts) != 4:
+                continue
+            slug, doc_kind, version_str = parts[1], parts[2], parts[3]
+            ds = sets_by_slug.get(slug)
+            if ds is None:
+                continue
+            if ds.state in ("stopped", "moved"):
+                store.close(
+                    root,
+                    item.id,
+                    outcome="Dropped",
+                    reason="set stopped",
+                    by="whyline",
+                )
+                result.closed[Kind.ACTION] += 1
+                continue
+            doc = ds.document(doc_kind)
+            if (
+                doc is not None
+                and doc.get("status") == docset.Status.APPROVED.value
+                and str(doc.get("version")) == version_str
+            ):
+                store.close(
+                    root,
+                    item.id,
+                    outcome="Done",
+                    reason=f"{doc_kind} v{version_str} approved",
+                    by="whyline",
+                )
+                result.closed[Kind.ACTION] += 1
+
+
 SourceFn = Callable[[Path, CollectResult], None]
 
 _SOURCES: tuple[tuple[str, Callable[..., None]], ...] = (
@@ -432,6 +803,7 @@ _SOURCES: tuple[tuple[str, Callable[..., None]], ...] = (
     ("review", _collect_review_issues),
     ("plan-header", _collect_plan_dependencies),
     ("prd-waits", _collect_prd_waits),
+    ("docs", _collect_docsets),
 )
 
 

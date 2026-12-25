@@ -532,3 +532,292 @@ def test_prd_wait_added_and_closed_when_claim_released(
     assert closed_item.status == "closed"
     assert closed_item.outcome == "Met"
     assert closed_item.closed_by == "whyline"
+
+
+def _write_file(root: Path, rel: str, content: str) -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def test_docset_risks_and_assumptions_added_once_and_not_applicable_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from whyline.sdlc import docset
+
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+
+    ds = docset.create(
+        tmp_path,
+        "Widget",
+        size=docset.Size.FEATURE,
+        mode=docset.Mode.HUMAN,
+        prd_mode=docset.PrdMode.NEW,
+        roles={"writer": "claude"},
+    )
+    spec_doc = ds.document("spec")
+    assert spec_doc is not None
+    spec_doc["status"] = docset.Status.APPROVED.value
+    spec_doc["written_by"] = "alice"
+    docset.save(tmp_path, ds)
+
+    _write_file(
+        tmp_path,
+        spec_doc["path"],
+        "# Widget spec\n\n"
+        "## Risks\n"
+        "- Latency spike under burst load\n"
+        "- Not applicable — no external database\n"
+        "\n"
+        "## Assumptions\n"
+        "- Users have Python 3.11+\n",
+    )
+    # Unapproved PRD should add nothing
+    prd_doc = ds.document("prd")
+    assert prd_doc is not None
+    _write_file(
+        tmp_path,
+        prd_doc["path"],
+        "# Widget PRD\n\n## Risks\n- Draft risk should be ignored\n",
+    )
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.problems == []
+    assert res1.added[Kind.RISK] == 1
+    assert res1.added[Kind.ASSUMPTION] == 1
+
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.problems == []
+    assert res2.added[Kind.RISK] == 0
+    assert res2.added[Kind.ASSUMPTION] == 0
+
+    items = store.load(tmp_path)
+    assert len(items) == 2
+    by_kind = {i.kind: i for i in items}
+
+    risk = by_kind[Kind.RISK]
+    risk_text = "Latency spike under burst load"
+    assert risk.title == risk_text
+    assert risk.key == f"doc:widget:spec:risks:{hashlib.sha1(risk_text.encode('utf-8')).hexdigest()}"
+    assert risk.source == {"type": "docs", "path": spec_doc["path"], "line": 4}
+    assert risk.set == "widget"
+    assert risk.raised_by == "alice"
+
+    asm = by_kind[Kind.ASSUMPTION]
+    asm_text = "Users have Python 3.11+"
+    assert asm.title == asm_text
+    assert asm.key == f"doc:widget:spec:assumptions:{hashlib.sha1(asm_text.encode('utf-8')).hexdigest()}"
+    assert asm.source == {"type": "docs", "path": spec_doc["path"], "line": 8}
+    assert asm.set == "widget"
+    assert asm.raised_by == "alice"
+
+
+def test_docset_fresh_eyes_findings_severities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from whyline.sdlc import docset
+
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+
+    ds = docset.create(
+        tmp_path,
+        "Finder",
+        size=docset.Size.SMALL,
+        mode=docset.Mode.HUMAN,
+        roles={"writer": "claude"},
+    )
+    spec_doc = ds.document("spec")
+    assert spec_doc is not None
+    spec_doc["status"] = docset.Status.APPROVED.value
+    spec_doc["version"] = 2
+    docset.save(tmp_path, ds)
+
+    _write_file(
+        tmp_path,
+        f"docs/sdlc/{ds.slug}/reviews/spec-v2.md",
+        "Blockers: 1 · Major: 1 · Nits: 1 · Not run: none · Reviewer: codex\n\n"
+        "## Blockers\n\n"
+        "- Auth — Missing token check — Add token validation (lenses: security)\n\n"
+        "## Major\n\n"
+        "- Retry — No backoff on 503 — Add exponential backoff (lenses: reliability)\n\n"
+        "## Nits\n\n"
+        "- Intro — Minor typo — Fix spelling (lenses: clarity)\n",
+    )
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.problems == []
+    assert res1.added[Kind.RISK] == 2
+
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.added[Kind.RISK] == 0
+
+    items = store.load(tmp_path)
+    assert len(items) == 2
+    by_key = {i.key: i for i in items}
+
+    blocker = by_key["finding:finder:spec:2:1"]
+    assert blocker.kind == Kind.RISK
+    assert blocker.severity == "high"
+    assert blocker.source["type"] == "docs"
+    assert blocker.set == "finder"
+    assert blocker.raised_by == "codex"
+
+    major = by_key["finding:finder:spec:2:2"]
+    assert major.kind == Kind.RISK
+    assert major.severity == "medium"
+    assert major.source["type"] == "docs"
+    assert major.set == "finder"
+
+
+def test_docset_build_record_known_gaps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from whyline.sdlc import docset
+
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+
+    ds = docset.create(
+        tmp_path,
+        "Builder",
+        size=docset.Size.SMALL,
+        mode=docset.Mode.HUMAN,
+        roles={"writer": "claude"},
+    )
+    br_doc = ds.document("build-record")
+    assert br_doc is not None
+    _write_file(
+        tmp_path,
+        br_doc["path"],
+        "# Build record\n\n"
+        "## Known gaps\n"
+        "- R-1: Export CSV — not run\n"
+        "- R-2: Retry queue — failed\n"
+        "- Not applicable — R-3 out of scope\n",
+    )
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.problems == []
+    assert res1.added[Kind.ISSUE] == 2
+
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.added[Kind.ISSUE] == 0
+
+    items = store.load(tmp_path)
+    by_key = {i.key: i for i in items}
+    assert set(by_key) == {"gap:builder:R-1", "gap:builder:R-2"}
+    for item in items:
+        assert item.kind == Kind.ISSUE
+        assert item.severity == "major"
+        assert item.source["type"] == "docs"
+        assert item.set == "builder"
+
+
+def test_docset_actions_and_their_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from whyline.sdlc import docset
+
+    monkeypatch.setattr("whyline_relay.state.load", lambda root: None)
+
+    # Set 1: approved test plan with manual + auto tests, doc in review, and open PR
+    ds1 = docset.create(
+        tmp_path,
+        "Launch",
+        size=docset.Size.SMALL,
+        mode=docset.Mode.HUMAN,
+        roles={"writer": "claude"},
+    )
+    plan_doc = ds1.document("plan")
+    spec_doc = ds1.document("spec")
+    assert plan_doc is not None and spec_doc is not None
+    plan_doc["status"] = docset.Status.APPROVED.value
+    spec_doc["status"] = docset.Status.IN_REVIEW.value
+    spec_doc["version"] = 1
+    ds1.pr_url = "https://github.com/org/repo/pull/99"
+    docset.save(tmp_path, ds1)
+
+    _write_file(
+        tmp_path,
+        f"plans/{ds1.slug}.tests.md",
+        "# Tests\n\n"
+        "- [ ] TP-1: Automated smoke\n"
+        "  covers: T-1\n"
+        "  kind: auto\n"
+        "- [ ] TP-2: Manual keyboard check\n"
+        "  covers: T-1\n"
+        "  kind: manual\n"
+        "- [ ] TP-3: Manual dark mode check\n"
+        "  covers: T-1\n"
+        "  kind: manual\n",
+    )
+
+    # Set 2: another set with a doc in review that will be stopped
+    ds2 = docset.create(
+        tmp_path,
+        "Paused Set",
+        size=docset.Size.SMALL,
+        mode=docset.Mode.HUMAN,
+        roles={"writer": "claude"},
+    )
+    spec2 = ds2.document("spec")
+    assert spec2 is not None
+    spec2["status"] = docset.Status.IN_REVIEW.value
+    spec2["version"] = 1
+    docset.save(tmp_path, ds2)
+
+    res1 = raaid_collect.collect(tmp_path)
+    assert res1.problems == []
+    # 2 manual tests + 2 review-wait + 1 pr = 5 actions
+    assert res1.added[Kind.ACTION] == 5
+
+    # Idempotent on second collect
+    res2 = raaid_collect.collect(tmp_path)
+    assert res2.added[Kind.ACTION] == 0
+    assert res2.closed[Kind.ACTION] == 0
+
+    items = {i.key: i for i in store.load(tmp_path)}
+    assert "manual:launch:TP-1" not in items  # auto test skipped
+    assert items["manual:launch:TP-2"].source["type"] == "docs"
+    assert items["manual:launch:TP-3"].source["type"] == "docs"
+    assert items["review-wait:launch:spec:1"].title == "Review the spec for Launch"
+    assert items["review-wait:paused-set:spec:1"].title == "Review the spec for Paused Set"
+    assert items["pr:launch"].title == "Merge or close https://github.com/org/repo/pull/99"
+    assert items["pr:launch"].source["type"] == "docs"
+
+    # Now: TP-2 passes in build-inputs.md, Launch spec v1 is approved, Paused Set is stopped
+    _write_file(
+        tmp_path,
+        f"docs/sdlc/{ds1.slug}/build-inputs.md",
+        "# Build inputs: Launch\n\n"
+        "## Test scenarios\n\n"
+        "- TP-2: Manual keyboard check — passed\n"
+        "- TP-3: Manual dark mode check — failed\n",
+    )
+    spec_doc["status"] = docset.Status.APPROVED.value
+    docset.save(tmp_path, ds1)
+
+    ds2.state = "stopped"
+    docset.save(tmp_path, ds2)
+
+    res3 = raaid_collect.collect(tmp_path)
+    assert res3.problems == []
+    assert res3.closed[Kind.ACTION] == 3
+
+    after = {i.key: i for i in store.load(tmp_path)}
+    assert after["manual:launch:TP-2"].status == "closed"
+    assert after["manual:launch:TP-2"].outcome == "Done"
+    assert after["manual:launch:TP-2"].closed_by == "whyline"
+
+    assert after["manual:launch:TP-3"].status == "open"
+
+    assert after["review-wait:launch:spec:1"].status == "closed"
+    assert after["review-wait:launch:spec:1"].outcome == "Done"
+    assert after["review-wait:launch:spec:1"].closed_by == "whyline"
+
+    assert after["review-wait:paused-set:spec:1"].status == "closed"
+    assert after["review-wait:paused-set:spec:1"].outcome == "Dropped"
+    assert after["review-wait:paused-set:spec:1"].closed_by == "whyline"
+
+    # PR action is never auto-closed (closed only by user)
+    assert after["pr:launch"].status == "open"

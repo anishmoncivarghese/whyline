@@ -55487,3 +55487,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 121c974481bc4249bd1d71d7d80faca1 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T09:03:53.561Z"} -->
+
+## 2026-12-25 — Resolve docs_root with fallback to root and read goldfish reviews directly from docs
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-5
+
+**Because:** Temporary non-git directories used in tests and standalone repos cannot resolve a git default branch via workspace.docs_root, while git repos still resolve to the default-branch docs checkout
+
+**Rejected:**
+
+- Calling goldfish.latest_review unconditionally — fails with WorktreeError when root is not a git repository
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: aea46da0461f49ad90c581025d9951be -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T09:07:15.161Z"} -->
+
+## 2026-12-25 — Pass RAAID-5 Round 2 document set collection testing
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RAAID-5
+
+**Because:** All 231 tests in tests/raaid/ pass, covering approved PRD/spec/design Risks and Assumptions (with Not applicable skipped and sha1 keys), fresh-eyes Major/Blocker finding severities, build record Known gaps, and manual test / review-wait / PR actions with their closes and idempotency across two collects. Full suite ran with only 2 unrelated environment failures in tests/release/test_github.py (/bin/sh: python: command not found).
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: 190f3f1437834e2cacd366b23afc534a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T09:44:10.160Z"} -->
+
+## 2026-12-25 — Approve RAAID-5 document set collection
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-5
+
+**Because:** Diff matches all four task parts (doc Risks/Assumptions with sha1 keys and Not applicable skipped, Major/Blocker findings, Known gaps, manual/review-wait/pr actions with closes); keys dedupe across collects; 231 tests in tests/raaid pass under uv run pytest. Set states 'stopped'/'merged' are not yet written by the manifest code, so those closes are forward-looking, which is acceptable for this task
+
+**Files:** src/whyline/raaid/collect.py
+
+<!-- whyline-event: f900095cc6a5427199d88cdf77a9992b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T09:44:59.436Z"} -->
