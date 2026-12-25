@@ -130,7 +130,7 @@ Rules every task keeps:
 
 ## Part 4: Console
 
-- [ ] RAAID-10: The RAAID tab
+- [x] RAAID-10: The RAAID tab
   `src/whyline/console/raaid_tab.py`, `tests/console/test_raaid_tab.py` and `src/whyline/raaid/planstatus.py` already exist, built by `plans/done/raaid-fix.plan.md`. Extend them and mount the widgets already there. Never replace the files, and keep every existing widget and test working. Edit `src/whyline/console/tui.py` only to add `#file-raaid` next to `#file-chat` and mount the panel the way `RelayChatPanel` is mounted.
   1. The button shows when the repository is set up for whyline, in every mode.
   2. The panel has the five sub-tabs with open counts (`Risks 2`), an **Open**/**To fix**/**Closed** switch (To fix: fix_status to_fix, planned, fixing, fix ready or fix failed), and a scope select (**This plan**, **This feature**, **All**, default All). This plan shows items whose source_plan or fix_plan is `file_pane.active_plan_file`; This feature the set whose `docset.json` plan path is that plan. With no active plan, those two are disabled.
