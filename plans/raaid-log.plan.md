@@ -83,7 +83,7 @@ Rules every task keeps:
      - a set with a pull request URL and no merge: `Merge or close <url>`, key `pr:<slug>`, closed only by the user
   Tests with a temporary set: each source added once across two collects, a Not applicable line skipped, the finding severities, Known gaps, each action and its close.
 
-- [ ] RAAID-6: An Assumptions section in the templates
+- [x] RAAID-6: An Assumptions section in the templates
   Edit `src/whyline/sdlc/templates/prd.md`, `spec.md`, `short-spec.md`, `design.md` and `tests/sdlc/test_templates.py` only.
   Add `## Assumptions` before `## Risks` (or last, when there is no Risks section), with the line `Calls this document makes that nobody confirmed. One per line, starting "- ".` Overrides in `.whyline/sdlc/templates/` are not changed.
   Tests: each built-in template has the section in that place, and an override without it still loads.
