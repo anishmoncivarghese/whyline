@@ -131,3 +131,42 @@ def test_fresh_eyes_appendix_follows_review_log(tmp_path, monkeypatch):
     assert md.index("# Review log") < md.index("# Fresh-eyes reviews") < md.index("## Spec")
     assert "Reviewer: codex" in md
     assert md.rstrip().endswith("Reviewer: codex")
+
+
+def test_raaid_appendix_follows_fresh_eyes_with_set_items_only(tmp_path, monkeypatch):
+    from whyline.raaid import store as raaid_store
+    from whyline.sdlc import goldfish, workspace
+
+    monkeypatch.setattr(workspace, "docs_root", lambda root: root)
+    made = make_set(tmp_path)
+    folder = docset._folder(tmp_path, made.slug) / goldfish.REVIEWS_DIR
+    folder.mkdir(parents=True)
+    (folder / "spec-v1.md").write_text(
+        "Blockers: 0 · Major: 0 · Nits: 0 · Not run: none · Reviewer: codex\n", encoding="utf-8"
+    )
+    open_item = raaid_store.add(tmp_path, "risk", "Login rate limit", set=made.slug, by="you")
+    closed_item = raaid_store.add(tmp_path, "issue", "Old login bug", set=made.slug, by="you")
+    raaid_store.close(tmp_path, closed_item.id, outcome="Fixed", reason="Patched handler", by="you")
+    raaid_store.add(tmp_path, "risk", "Other set risk", set="billing", by="you")
+    raaid_store.add(tmp_path, "issue", "Unscoped issue", by="you")
+
+    seen = capture_md(monkeypatch)
+    fake_pdf(monkeypatch)
+    export.export_pack(tmp_path, "login", tmp_path / "out")
+    md = seen["md"]
+    assert md.index("# Fresh-eyes reviews") < md.index("# RAAID log")
+    assert open_item.id in md and "Login rate limit" in md
+    assert closed_item.id in md and "Fixed: Patched handler" in md
+    assert "Other set risk" not in md
+    assert "Unscoped issue" not in md
+
+
+def test_raaid_appendix_omitted_when_set_has_no_items(tmp_path, monkeypatch):
+    from whyline.raaid import store as raaid_store
+
+    make_set(tmp_path)
+    raaid_store.add(tmp_path, "risk", "Other set risk", set="billing", by="you")
+    seen = capture_md(monkeypatch)
+    fake_pdf(monkeypatch)
+    export.export_pack(tmp_path, "login", tmp_path / "out")
+    assert "# RAAID log" not in seen["md"]

@@ -73,6 +73,16 @@ def _fresh_reviews(root: Path, found: docset_mod.DocSet) -> str | None:
     return "# Fresh-eyes reviews\n\n" + "\n\n".join(parts) if parts else None
 
 
+def _raaid_appendix(root: Path, found: docset_mod.DocSet) -> str | None:
+    """The set's RAAID items (open and closed), or None when the set has none."""
+    from whyline.raaid import export as raaid_export, store as raaid_store
+
+    items = [item for item in raaid_store.load(root) if item.set == found.slug]
+    if not items:
+        return None
+    return raaid_export.to_markdown(items, title="RAAID log").strip()
+
+
 def build_markdown(root: Path, found: docset_mod.DocSet, notes: list[str]) -> str:
     root = Path(root)
     sections: list[str] = []
@@ -109,6 +119,9 @@ def build_markdown(root: Path, found: docset_mod.DocSet, notes: list[str]) -> st
     fresh = _fresh_reviews(root, found)
     if fresh is not None:
         sections.append(fresh)
+    raaid = _raaid_appendix(root, found)
+    if raaid is not None:
+        sections.append(raaid)
     return _RULE.join(sections) + "\n"
 
 

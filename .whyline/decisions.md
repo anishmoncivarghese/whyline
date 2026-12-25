@@ -55625,3 +55625,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 780cf854c5d24ac38a2a6d002f06f9ec -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T13:14:03.854Z"} -->
+
+## 2026-12-25 — Pass RAAID-9: RAAID export and SDLC appendix behave as specified
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-9
+
+**Because:** tests/raaid, tests/sdlc, test_cli, test_agentsmd all pass (~800 tests); full suite was too slow for the headless timeout (24% clean when cut). Read the code: per-kind tables, open first, md+docx written, appendix last and omitted when no items
+
+**Files:** src/whyline/raaid/export.py
+
+<!-- whyline-event: 0b2d72a6d0094d70ba2ab2367fe450e1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T13:37:02.498Z"} -->
+
+## 2026-12-25 — Approve RAAID-9: export, CLI and SDLC appendix match spec
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-9
+
+**Because:** Diff reviewed; per-kind tables open-first, md+docx written, appendix after fresh-eyes and omitted when empty; tests/raaid and tests/sdlc/test_export.py pass
+
+**Files:** src/whyline/raaid/export.py
+
+<!-- whyline-event: f32f72aa9839451d8ca576a5d2575083 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T13:46:10.432Z"} -->

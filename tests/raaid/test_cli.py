@@ -556,3 +556,23 @@ def test_collect_prints_counts_and_problems(root, monkeypatch, capsys):
     monkeypatch.setattr(collect_mod, "collect", lambda r: bad_result)
     assert go("collect") == 1
     assert "docs: failed" in capsys.readouterr().err
+
+
+def test_export_writes_files_to_out_dir(root, monkeypatch, capsys, tmp_path):
+    from whyline.agents import convert
+    from whyline.raaid import store
+
+    store.add(root, "issue", "Crash on empty input", by="you")
+
+    def fake_to_docx(md, out):
+        out.write_bytes(b"docx")
+        return out
+
+    monkeypatch.setattr(convert, "to_docx", fake_to_docx)
+    out_dir = tmp_path / "exported"
+    assert go("export", "--out", str(out_dir)) == 0
+    out = capsys.readouterr().out
+    assert str(out_dir / "raaid-log.md") in out
+    assert str(out_dir / "raaid-log.docx") in out
+    assert (out_dir / "raaid-log.md").is_file()
+    assert (out_dir / "raaid-log.docx").is_file()

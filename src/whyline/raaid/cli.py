@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from whyline.agents.definitions import DAYS
-from whyline.raaid import changes, collect as raaid_collect, fixrun, github
+from whyline.raaid import changes, collect as raaid_collect, export as raaid_export, fixrun, github
 from whyline.raaid import settings as raaid_settings
 from whyline.raaid import store as raaid_store
 
@@ -80,6 +80,9 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
 
     sub.add_parser("collect", help="Collect RAAID items from configured sources")
 
+    exp = sub.add_parser("export", help="Export the RAAID log as Markdown and Word")
+    exp.add_argument("--out", default=None, metavar="DIR", help="Output directory (default: ~/Downloads)")
+
     gh = sub.add_parser("github", help="Import open GitHub issues into the RAAID log")
     gh_sub = gh.add_subparsers(dest="raaid_github_command", required=True)
     for name, text in (("on", "Import on a schedule"), ("off", "Stop importing on a schedule")):
@@ -137,7 +140,7 @@ def run(args: argparse.Namespace) -> int:
         if handler is not None:
             return handler(args)
     print(
-        "usage: whyline raaid list|show|add|edit|close|reopen|tick|untick|collect|github|fixing|fix",
+        "usage: whyline raaid list|show|add|edit|close|reopen|tick|untick|collect|export|github|fixing|fix",
         file=sys.stderr,
     )
     return EXIT_USAGE
@@ -592,6 +595,19 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return EXIT_ERROR if result.problems else EXIT_OK
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    out_dir = Path(args.out).expanduser() if args.out is not None else None
+    result = raaid_export.export(root, out_dir)
+    for path in result.files:
+        print(path)
+    for note in result.notes:
+        print(f"Note: {note}", file=sys.stderr)
+    return EXIT_OK
+
+
 _LOG_COMMANDS = {
     "list": cmd_list,
     "show": cmd_show,
@@ -602,6 +618,7 @@ _LOG_COMMANDS = {
     "tick": cmd_tick,
     "untick": cmd_untick,
     "collect": cmd_collect,
+    "export": cmd_export,
 }
 
 
