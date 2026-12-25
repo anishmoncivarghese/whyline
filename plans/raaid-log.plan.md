@@ -88,7 +88,7 @@ Rules every task keeps:
   Add `## Assumptions` before `## Risks` (or last, when there is no Risks section), with the line `Calls this document makes that nobody confirmed. One per line, starting "- ".` Overrides in `.whyline/sdlc/templates/` are not changed.
   Tests: each built-in template has the section in that place, and an override without it still loads.
 
-- [ ] RAAID-7: Agents add items, and sync shows them
+- [x] RAAID-7: Agents add items, and sync shows them
   Edit `src/whyline/agentsmd.py`, `src/whyline/sync.py` and their tests only.
   1. `agentsmd.INSTRUCTION` gets a section before `## Handing off active work`:
 
