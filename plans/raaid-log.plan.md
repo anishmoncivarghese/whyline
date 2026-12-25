@@ -139,7 +139,7 @@ Rules every task keeps:
   5. With an empty log, it says `Nothing yet. Risks, assumptions, actions, issues and dependencies appear here as agents and reviews raise them.`
   Tests: the counts, the switch (all three positions) and scope filtering, the disabled scopes with no plan, the columns for an item with and without a fix plan, `planstatus.status` for each case, Open source for a file and a URL, the reload, and the empty text.
 
-- [ ] RAAID-11: Add, Edit, Close and Reopen in the tab
+- [x] RAAID-11: Add, Edit, Close and Reopen in the tab
   Edit `src/whyline/console/raaid_tab.py` and its tests only.
   1. **Add**: a small form with kind (the current sub-tab's, changeable), title, detail, severity for risk and issue, and task (prefilled with the relay's current task when there is one). It calls `store.add(..., by="you")`.
   2. **Edit** calls `store.edit`.
