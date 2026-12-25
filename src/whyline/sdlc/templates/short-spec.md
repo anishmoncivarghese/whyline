@@ -12,5 +12,8 @@ The files that are added or changed.
 ## Testing
 How the change is checked.
 
+## Assumptions
+Calls this document makes that nobody confirmed. One per line, starting "- ".
+
 ## Risks
 What could go wrong, and how it is contained.

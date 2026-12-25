@@ -26,3 +26,6 @@ What is tested, how, and what is deliberately not tested.
 
 ## Rejected alternatives
 Options considered and why they were not chosen.
+
+## Assumptions
+Calls this document makes that nobody confirmed. One per line, starting "- ".

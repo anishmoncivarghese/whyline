@@ -50,3 +50,6 @@ Options considered and why they were not chosen.
 
 ## Open questions for the architect
 What needs a senior decision before or during the build.
+
+## Assumptions
+Calls this document makes that nobody confirmed. One per line, starting "- ".

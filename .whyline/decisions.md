@@ -55530,3 +55530,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f900095cc6a5427199d88cdf77a9992b -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T09:44:59.436Z"} -->
+
+## 2026-12-25 — Pass RAAID-6: built-in templates include Assumptions section in required positions and full test suite passes
+
+**Actor:** antigravity
+**Role:** tester
+**Task:** RAAID-6
+
+**Because:** Verified only the five specified files changed; prd.md and short-spec.md place ## Assumptions before Risks, spec.md and design.md place it last, all four include the exact prompt line, .whyline/sdlc/templates/ overrides are untouched, and tests cover both built-in placement and overrides without Assumptions. Full uv run pytest suite passed (6913 passed, 5 skipped).
+
+**Files:** src/whyline/sdlc/templates/prd.md, src/whyline/sdlc/templates/spec.md, src/whyline/sdlc/templates/short-spec.md, src/whyline/sdlc/templates/design.md, tests/sdlc/test_templates.py
+
+<!-- whyline-event: 2fa0dc9415424e7e9b8557d23227b9b6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T10:17:05.633Z"} -->
+
+## 2026-12-25 — Approve RAAID-6 Assumptions section in built-in templates
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-6
+
+**Because:** Diff touches only the four templates and test_templates.py; Assumptions sits before Risks in prd and short-spec and last in spec and design, with the exact required line; overrides untouched; new tests cover placement and override-without-section; tests/sdlc passes (the full suite ran past my timeout, but the implementer's full run was green).
+
+**Files:** src/whyline/sdlc/templates/prd.md, tests/sdlc/test_templates.py
+
+<!-- whyline-event: 1b80a006d9f047dbbbf16029565c3162 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T10:28:11.500Z"} -->

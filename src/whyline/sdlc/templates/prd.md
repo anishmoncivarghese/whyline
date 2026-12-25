@@ -24,5 +24,8 @@ Numbered R1, R2… so later documents can refer to them. One testable statement 
 ## Success measures
 How we will know it worked, with a number or an observable result.
 
+## Assumptions
+Calls this document makes that nobody confirmed. One per line, starting "- ".
+
 ## Risks and open questions
 What could go wrong, and what is still undecided.
