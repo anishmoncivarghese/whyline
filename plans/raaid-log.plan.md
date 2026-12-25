@@ -121,7 +121,7 @@ Rules every task keeps:
   Each prints plain lines and exits non-zero with the refusal text.
   Tests: each subcommand, the terminal and non-terminal close and tick paths, `--to-fix`, and a refusal's exit code.
 
-- [ ] RAAID-9: Export, and the RAAID appendix in the Export pack
+- [x] RAAID-9: Export, and the RAAID appendix in the Export pack
   Create `src/whyline/raaid/export.py` and its tests. Edit `src/whyline/sdlc/export.py`, `src/whyline/raaid/cli.py` and their tests only.
   1. `to_markdown(items, *, title) -> str`: one section per kind, open items first then closed, each as a table: Id, Severity, Title, Source, Raised, Status (outcome and reason when closed).
   2. `export(root, out_dir) -> ExportResult` writes `raaid-log.md` and `raaid-log.docx` (through `to_docx`), default out_dir `~/Downloads`. `whyline raaid export [--out DIR]` calls it.
