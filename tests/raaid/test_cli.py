@@ -322,3 +322,237 @@ def test_outside_a_repository(monkeypatch, capsys):
 
 def test_run_without_a_command_is_usage():
     assert C.run(SimpleNamespace(raaid_command=None)) == 2
+
+
+# ---- log subcommands --------------------------------------------------------------------
+
+
+def test_raaid_is_registered_in_top_level_cli(root, monkeypatch, capsys):
+    from whyline import cli as top_cli
+
+    tty(monkeypatch, None)
+    assert top_cli.main(["raaid", "add", "issue", "Top level works"]) == 0
+    assert capsys.readouterr().out.strip() == "ISS-1"
+    assert top_cli.main(["raaid", "list"]) == 0
+    assert "ISS-1" in capsys.readouterr().out
+
+
+def test_add_defaults_by_from_tty_and_sets_fields(root, monkeypatch, capsys):
+    from whyline.raaid import store
+
+    tty(monkeypatch, None)
+    assert go(
+        "add", "issue", "Broken link",
+        "--detail", "404 on docs",
+        "--severity", "blocker",
+        "--task", "T-1",
+        "--set", "auth",
+        "--plan", "plans/auth.plan.md",
+    ) == 0
+    assert capsys.readouterr().out.strip() == "ISS-1"
+    item = store.load(root)[0]
+    assert item.raised_by == "agent"
+    assert item.severity == "blocker"
+    assert item.detail == "404 on docs"
+    assert item.task == "T-1"
+    assert item.set == "auth"
+    assert item.source_plan == "plans/auth.plan.md"
+
+    tty(monkeypatch, "y")
+    assert go("add", "risk", "Latency spike") == 0
+    assert capsys.readouterr().out.strip() == "RSK-1"
+    assert store.load(root)[1].raised_by == "you"
+
+    assert go("add", "action", "Run migration", "--by", "reviewer") == 0
+    assert capsys.readouterr().out.strip() == "ACT-1"
+    assert store.load(root)[2].raised_by == "reviewer"
+
+
+def test_add_invalid_kind_exits_nonzero(root, capsys):
+    assert go("add", "bogus", "Nope") == 1
+    assert "Unknown kind" in capsys.readouterr().err
+
+
+def test_list_format_and_filters(root, monkeypatch, capsys):
+    from whyline.raaid import store
+
+    tty(monkeypatch, None)
+    iss = store.add(root, "issue", "Crash on boot", severity="major", source_plan="plans/a.plan.md", set="s1", by="agent")
+    act = store.add(root, "action", "Update docs", source_plan="plans/b.plan.md", set="s2", by="you")
+    store.tick(root, iss.id, by="you")
+    store.close(root, act.id, outcome="Done", reason="merged", by="you")
+
+    assert go("list") == 0
+    out = capsys.readouterr().out.strip()
+    assert out == (
+        f"{iss.id} \u00b7 major \u00b7 To fix \u00b7 Crash on boot"
+        f" \u00b7 Agent \u00b7 agent \u00b7 {iss.raised_at[:10]} \u00b7 -"
+    )
+
+    assert go("list", "--to-fix") == 0
+    assert iss.id in capsys.readouterr().out
+
+    assert go("list", "--closed") == 0
+    closed_out = capsys.readouterr().out.strip()
+    assert act.id in closed_out and iss.id not in closed_out
+
+    assert go("list", "--all") == 0
+    all_out = capsys.readouterr().out
+    assert iss.id in all_out and act.id in all_out
+
+    assert go("list", "--all", "--kind", "action") == 0
+    kind_out = capsys.readouterr().out
+    assert act.id in kind_out and iss.id not in kind_out
+
+    assert go("list", "--all", "--plan", "plans/a.plan.md") == 0
+    plan_out = capsys.readouterr().out
+    assert iss.id in plan_out and act.id not in plan_out
+
+    assert go("list", "--all", "--set", "s2") == 0
+    set_out = capsys.readouterr().out
+    assert act.id in set_out and iss.id not in set_out
+
+    assert go("list", "--kind", "nope") == 1
+    assert "Unknown kind" in capsys.readouterr().err
+
+
+def test_show_prints_fields_and_history(root, capsys):
+    from whyline.raaid import store
+
+    item = store.add(root, "issue", "Slow query", detail="takes 5s", severity="major", by="you")
+    store.edit(root, item.id, title="Very slow query", by="you")
+    assert go("show", item.id) == 0
+    out = capsys.readouterr().out
+    for expected in (
+        f"ID: {item.id}",
+        "Kind: Issue",
+        "Title: Very slow query",
+        "Detail: takes 5s",
+        "Severity: major",
+        "History:",
+        "add",
+        "edit",
+    ):
+        assert expected in out
+
+    assert go("show", "ISS-999") == 1
+    assert "Unknown item" in capsys.readouterr().err
+
+
+def test_edit_updates_fields_and_refuses_bad_severity(root, monkeypatch, capsys):
+    from whyline.raaid import store
+
+    tty(monkeypatch, None)
+    item = store.add(root, "issue", "Old", detail="old d", severity="nit", by="you")
+    assert go("edit", item.id, "--title", "New", "--detail", "new d", "--severity", "blocker") == 0
+    updated = store.load(root)[0]
+    assert (updated.title, updated.detail, updated.severity) == ("New", "new d", "blocker")
+
+    assert go("edit", item.id, "--severity", "invalid") == 1
+    assert "Invalid severity" in capsys.readouterr().err
+
+
+def test_close_terminal_non_terminal_and_followup_hint(root, monkeypatch, capsys):
+    from whyline.raaid import store
+
+    rsk = store.add(root, "risk", "Cache stampede", by="you")
+    # Non-terminal without --yes refuses
+    tty(monkeypatch, None)
+    assert go("close", rsk.id, "--as", "Happened", "--because", "seen in prod") == 1
+    assert "--yes" in capsys.readouterr().err
+    assert store.load(root)[0].status == "open"
+
+    # Terminal with 'n' stops
+    prompts = []
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda p="": prompts.append(p) or "n")
+    assert go("close", rsk.id, "--as", "Happened", "--because", "seen in prod") == 1
+    assert f"Close {rsk.id} as Happened?" in prompts[0]
+    assert store.load(root)[0].status == "open"
+
+    # Terminal with 'y' closes and prints follow-up hint
+    tty(monkeypatch, "y")
+    assert go("close", rsk.id, "--as", "Happened", "--because", "seen in prod") == 0
+    out = capsys.readouterr().out
+    assert f'Raise a follow-up issue: whyline raaid add issue "Cache stampede"' in out
+    assert store.load(root)[0].status == "closed"
+
+    # Non-terminal with --yes succeeds
+    iss = store.add(root, "issue", "Minor typo", by="agent")
+    tty(monkeypatch, None)
+    assert go("close", iss.id, "--as", "Fixed", "--because", "fixed in PR", "--yes") == 0
+    out = capsys.readouterr().out
+    assert "Raise a follow-up issue" not in out
+
+
+def test_reopen_works_and_refuses_open_item(root, monkeypatch, capsys):
+    from whyline.raaid import store
+
+    tty(monkeypatch, None)
+    iss = store.add(root, "issue", "Flaky test", by="you")
+    assert go("reopen", iss.id, "--because", "still flaky") == 1
+    assert "already open" in capsys.readouterr().err
+
+    store.close(root, iss.id, outcome="Fixed", reason="done", by="you")
+    assert go("reopen", iss.id, "--because", "failed again") == 0
+    assert store.load(root)[0].status == "open"
+
+
+def test_tick_and_untick_terminal_non_terminal_and_refusal(root, monkeypatch, capsys):
+    from whyline.raaid import store
+
+    iss = store.add(root, "issue", "Memory leak", by="agent")
+    rsk = store.add(root, "risk", "Vendor lock-in", by="agent")
+
+    # Non-terminal without --yes refuses
+    tty(monkeypatch, None)
+    assert go("tick", iss.id) == 1
+    assert "--yes" in capsys.readouterr().err
+    assert store.load(root)[0].fix_status == "none"
+
+    # Terminal with 'n' stops
+    tty(monkeypatch, "n")
+    assert go("tick", iss.id) == 1
+    assert store.load(root)[0].fix_status == "none"
+
+    # Terminal with 'y' ticks with by="you"
+    tty(monkeypatch, "y")
+    assert go("tick", iss.id) == 0
+    loaded = store.load(root)[0]
+    assert loaded.fix_status == "to_fix"
+    assert loaded.ticked_by == "you"
+
+    # Untick succeeds with by="you"
+    assert go("untick", iss.id) == 0
+    assert store.load(root)[0].fix_status == "none"
+
+    # Non-terminal with --yes ticks with by="you"
+    tty(monkeypatch, None)
+    assert go("tick", iss.id, "--yes") == 0
+    assert store.load(root)[0].fix_status == "to_fix"
+    assert store.load(root)[0].ticked_by == "you"
+
+    # Ticking a risk is refused with exit code 1
+    assert go("tick", rsk.id, "--yes") == 1
+    assert "Only issues and actions" in capsys.readouterr().err
+
+    # Unticking an unticked item is refused with exit code 1
+    assert go("untick", rsk.id) == 1
+    assert "Cannot untick" in capsys.readouterr().err
+
+
+def test_collect_prints_counts_and_problems(root, monkeypatch, capsys):
+    from whyline.raaid import collect as collect_mod
+    from whyline.raaid.store import Kind
+
+    ok_result = collect_mod.CollectResult()
+    ok_result.added[Kind.ISSUE] = 2
+    ok_result.closed[Kind.ACTION] = 1
+    monkeypatch.setattr(collect_mod, "collect", lambda r: ok_result)
+    assert go("collect") == 0
+    assert "Added 2, closed 1" in capsys.readouterr().out
+
+    bad_result = collect_mod.CollectResult(problems=["docs: failed"])
+    monkeypatch.setattr(collect_mod, "collect", lambda r: bad_result)
+    assert go("collect") == 1
+    assert "docs: failed" in capsys.readouterr().err

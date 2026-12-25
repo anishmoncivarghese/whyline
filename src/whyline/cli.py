@@ -676,6 +676,12 @@ def _add_connector(subparsers: "argparse._SubParsersAction") -> None:
     add_parser(subparsers)
 
 
+def _add_raaid(subparsers: "argparse._SubParsersAction") -> None:
+    from whyline.raaid.cli import add_parser
+
+    add_parser(subparsers)
+
+
 def _add_relay_safety(subparsers: "argparse._SubParsersAction") -> None:
     parser = subparsers.add_parser(
         "relay-safety", help="Show or change the relay's safeguards on this Mac"
@@ -748,6 +754,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_cred(subparsers)
     _add_tools(subparsers)
     _add_connector(subparsers)
+    _add_raaid(subparsers)
     _add_relay_safety(subparsers)
     return parser
 
@@ -2313,6 +2320,12 @@ def _relay_rounds(rest: list[str]) -> int:
     return EXIT_OK
 
 
+def cmd_raaid(args: argparse.Namespace) -> int:
+    from whyline.raaid.cli import run
+
+    return run(args)
+
+
 COMMANDS = {
     "explain": cmd_explain,
     "note": cmd_note,
@@ -2346,6 +2359,7 @@ COMMANDS = {
     "cred": cmd_cred,
     "tools": cmd_tools,
     "connector": cmd_connector,
+    "raaid": cmd_raaid,
     "relay-safety": cmd_relay_safety,
 }
 

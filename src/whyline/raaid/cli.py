@@ -7,8 +7,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from whyline.agents.definitions import DAYS
-from whyline.raaid import changes, fixrun, github
+from whyline.raaid import changes, collect as raaid_collect, fixrun, github
 from whyline.raaid import settings as raaid_settings
+from whyline.raaid import store as raaid_store
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -30,6 +31,54 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     parser = subparsers.add_parser(
         "raaid", help="RAAID sources and the weekly fix run", description=_HELP)
     sub = parser.add_subparsers(dest="raaid_command", required=True)
+
+    lst = sub.add_parser("list", help="List RAAID items")
+    lst.add_argument("--kind", default=None, metavar="K", help="Filter by kind")
+    lst_status = lst.add_mutually_exclusive_group()
+    lst_status.add_argument("--closed", action="store_true", help="Only closed items")
+    lst_status.add_argument("--all", action="store_true", dest="all_items", help="Open and closed items")
+    lst_status.add_argument("--to-fix", action="store_true", dest="to_fix", help="Only items ticked to fix")
+    lst_scope = lst.add_mutually_exclusive_group()
+    lst_scope.add_argument("--plan", default=None, metavar="PLAN", help="Filter by plan")
+    lst_scope.add_argument("--set", default=None, dest="doc_set", metavar="SLUG", help="Filter by document set")
+
+    show = sub.add_parser("show", help="Show one RAAID item and its history")
+    show.add_argument("id", help="Item id (e.g. ISS-7)")
+
+    add = sub.add_parser("add", help="Add a RAAID item")
+    add.add_argument("kind", help="Item kind (risk, assumption, action, issue, dependency)")
+    add.add_argument("title", help="Short title")
+    add.add_argument("--detail", default="", help="Longer detail")
+    add.add_argument("--severity", default=None, help="Severity (for risks and issues)")
+    add.add_argument("--task", default=None, help="Related task id")
+    add.add_argument("--set", default=None, dest="doc_set", help="Related document set slug")
+    add.add_argument("--plan", default=None, dest="source_plan", help="Source plan path")
+    add.add_argument("--by", default=None, help="Who raised the item")
+
+    edit = sub.add_parser("edit", help="Edit a RAAID item")
+    edit.add_argument("id", help="Item id")
+    edit.add_argument("--title", default=None, help="New title")
+    edit.add_argument("--detail", default=None, help="New detail")
+    edit.add_argument("--severity", default=None, help="New severity")
+
+    close = sub.add_parser("close", help="Close a RAAID item")
+    close.add_argument("id", help="Item id")
+    close.add_argument("--as", dest="outcome", required=True, metavar="OUTCOME", help="Closing outcome")
+    close.add_argument("--because", dest="reason", required=True, metavar="REASON", help="Why it is closed")
+    close.add_argument("--yes", action="store_true", help="Do not ask")
+
+    reopen = sub.add_parser("reopen", help="Reopen a closed RAAID item")
+    reopen.add_argument("id", help="Item id")
+    reopen.add_argument("--because", dest="reason", required=True, metavar="REASON", help="Why it is reopened")
+
+    tick = sub.add_parser("tick", help="Mark an issue or action to fix")
+    tick.add_argument("id", help="Item id")
+    tick.add_argument("--yes", action="store_true", help="Do not ask")
+
+    untick = sub.add_parser("untick", help="Unmark an item from fixing")
+    untick.add_argument("id", help="Item id")
+
+    sub.add_parser("collect", help="Collect RAAID items from configured sources")
 
     gh = sub.add_parser("github", help="Import open GitHub issues into the RAAID log")
     gh_sub = gh.add_subparsers(dest="raaid_github_command", required=True)
@@ -74,6 +123,8 @@ def _when_flags(parser: argparse.ArgumentParser) -> None:
 
 def run(args: argparse.Namespace) -> int:
     command = getattr(args, "raaid_command", None)
+    if command in _LOG_COMMANDS:
+        return _LOG_COMMANDS[command](args)
     if command == "github":
         sub = getattr(args, "raaid_github_command", None)
         if sub == "import":
@@ -85,7 +136,10 @@ def run(args: argparse.Namespace) -> int:
         handler = _FIX.get(getattr(args, "raaid_fix_command", None) or "")
         if handler is not None:
             return handler(args)
-    print("usage: whyline raaid github|fixing|fix", file=sys.stderr)
+    print(
+        "usage: whyline raaid list|show|add|edit|close|reopen|tick|untick|collect|github|fixing|fix",
+        file=sys.stderr,
+    )
     return EXIT_USAGE
 
 
@@ -312,6 +366,243 @@ def cmd_fix_run(args: argparse.Namespace) -> int:
     detail = f": {state.reason}" if state.reason else ""
     print(f"Fix run {state.stage}{detail}")
     return EXIT_ERROR if state.stage == "failed" else EXIT_OK
+
+
+def _default_by() -> str:
+    return "you" if sys.stdin.isatty() else "agent"
+
+
+# ---- log commands ----------------------------------------------------------------------
+
+
+def _format_list_line(item: raaid_store.Item) -> str:
+    severity = item.severity or "-"
+    status = raaid_store.display_status(item)
+    source = raaid_store.source_label(item.source)
+    raised_by = item.raised_by or "-"
+    opened = item.raised_at[:10] if item.raised_at else "-"
+    fix_plan = item.fix_plan or "-"
+    return (
+        f"{item.id} \u00b7 {severity} \u00b7 {status} \u00b7 {item.title}"
+        f" \u00b7 {source} \u00b7 {raised_by} \u00b7 {opened} \u00b7 {fix_plan}"
+    )
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    kind_filter = None
+    if args.kind is not None:
+        try:
+            kind_filter = raaid_store.Kind(args.kind.strip().lower())
+        except ValueError:
+            valid = ", ".join(k.value for k in raaid_store.Kind)
+            print(f"Unknown kind {args.kind!r}; expected one of: {valid}", file=sys.stderr)
+            return EXIT_ERROR
+    items = raaid_store.load(root)
+    for item in items:
+        if kind_filter is not None and item.kind != kind_filter:
+            continue
+        if args.closed:
+            if item.status != "closed":
+                continue
+        elif args.to_fix:
+            if item.status != "open" or item.fix_status != "to_fix":
+                continue
+        elif not args.all_items:
+            if item.status != "open":
+                continue
+        if args.plan is not None and item.source_plan != args.plan and item.fix_plan != args.plan:
+            continue
+        if args.doc_set is not None and item.set != args.doc_set:
+            continue
+        print(_format_list_line(item))
+    return EXIT_OK
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    item = next((it for it in raaid_store.load(root) if it.id == args.id), None)
+    if item is None:
+        print(f"Unknown item: {args.id}", file=sys.stderr)
+        return EXIT_ERROR
+    source_parts = [raaid_store.source_label(item.source)]
+    for key in ("path", "line", "ref", "url"):
+        val = item.source.get(key)
+        if val is not None:
+            source_parts.append(f"{key}={val}")
+    print(f"ID: {item.id}")
+    print(f"Kind: {item.kind.label}")
+    print(f"Title: {item.title}")
+    print(f"Status: {raaid_store.display_status(item)}")
+    print(f"Severity: {item.severity or '-'}")
+    print(f"Detail: {item.detail or '-'}")
+    print(f"Outcome: {item.outcome or '-'}")
+    print(f"Reason: {item.reason or '-'}")
+    print(f"Raised by: {item.raised_by or '-'}")
+    print(f"Raised at: {item.raised_at or '-'}")
+    print(f"Closed by: {item.closed_by or '-'}")
+    print(f"Closed at: {item.closed_at or '-'}")
+    print(f"Source: {' '.join(source_parts)}")
+    print(f"Source plan: {item.source_plan or '-'}")
+    print(f"Task: {item.task or '-'}")
+    print(f"Set: {item.set or '-'}")
+    print(f"Key: {item.key or '-'}")
+    print(f"Fix status: {item.fix_status}")
+    print(f"Fix plan: {item.fix_plan or '-'}")
+    print(f"Fix reason: {item.fix_reason or '-'}")
+    print(f"Ticked by: {item.ticked_by or '-'}")
+    print(f"Ticked at: {item.ticked_at or '-'}")
+    print("History:")
+    for ev in item.history:
+        parts = [str(ev.get("at") or ""), str(ev.get("event") or ""), f"by {ev.get('by') or '-'}"]
+        for field in ("outcome", "reason", "status", "plan", "title", "severity"):
+            if ev.get(field):
+                parts.append(f"{field}={ev[field]}")
+        print(f"  {' '.join(p for p in parts if p)}")
+    return EXIT_OK
+
+
+def cmd_add(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    by = args.by if args.by is not None else _default_by()
+    try:
+        item = raaid_store.add(
+            root,
+            args.kind,
+            args.title,
+            detail=args.detail,
+            severity=args.severity,
+            source_plan=args.source_plan,
+            task=args.task,
+            set=args.doc_set,
+            by=by,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERROR
+    print(item.id)
+    return EXIT_OK
+
+
+def cmd_edit(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    try:
+        item = raaid_store.edit(
+            root,
+            args.id,
+            title=args.title,
+            detail=args.detail,
+            severity=args.severity,
+            by=_default_by(),
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Updated {item.id}")
+    return EXIT_OK
+
+
+def cmd_close(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    if not _sure(f"Close {args.id} as {args.outcome}?", args.yes):
+        return EXIT_ERROR
+    try:
+        result = raaid_store.close(
+            root,
+            args.id,
+            outcome=args.outcome,
+            reason=args.reason,
+            by=_default_by(),
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Closed {result.item.id} as {result.item.outcome}")
+    if result.follow_up_kind is not None:
+        print(f'Raise a follow-up issue: whyline raaid add issue "{result.item.title}"')
+    return EXIT_OK
+
+
+def cmd_reopen(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    try:
+        item = raaid_store.reopen(
+            root,
+            args.id,
+            reason=args.reason,
+            by=_default_by(),
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Reopened {item.id}")
+    return EXIT_OK
+
+
+def cmd_tick(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    if not _sure(f"Tick {args.id} to fix?", args.yes):
+        return EXIT_ERROR
+    try:
+        item = raaid_store.tick(root, args.id, by="you")
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Ticked {item.id}")
+    return EXIT_OK
+
+
+def cmd_untick(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    try:
+        item = raaid_store.untick(root, args.id, by="you")
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Unticked {item.id}")
+    return EXIT_OK
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    root = _root(args)
+    if root is None:
+        return EXIT_ERROR
+    result = raaid_collect.collect(root)
+    added = sum(result.added.values())
+    closed = sum(result.closed.values())
+    print(f"Added {added}, closed {closed}")
+    for problem in result.problems:
+        print(f"Problem: {problem}", file=sys.stderr)
+    return EXIT_ERROR if result.problems else EXIT_OK
+
+
+_LOG_COMMANDS = {
+    "list": cmd_list,
+    "show": cmd_show,
+    "add": cmd_add,
+    "edit": cmd_edit,
+    "close": cmd_close,
+    "reopen": cmd_reopen,
+    "tick": cmd_tick,
+    "untick": cmd_untick,
+    "collect": cmd_collect,
+}
 
 
 _FIX = {

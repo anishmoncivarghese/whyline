@@ -55599,3 +55599,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 46285f8c6faf493f833202e43187e9d8 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T11:38:11.770Z"} -->
+
+## 2026-12-25 — Pass RAAID-8: whyline raaid list/show/add/edit/close/reopen/tick/untick/collect behave as specified
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-8
+
+**Because:** Full uv run pytest exited 0; tests/raaid, tests/test_cli.py, tests/test_agentsmd.py 324 passed; tests cover each subcommand, tty and non-tty close/tick, --to-fix, refusal exit codes; _sure refuses without a terminal unless --yes
+
+**Files:** src/whyline/raaid/cli.py
+
+<!-- whyline-event: c3823aee9aa34fcd879592e8302675e9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T12:40:55.570Z"} -->
+
+## 2026-12-25 — Approve RAAID-8: raaid list/show/add/edit/close/reopen/tick/untick/collect match spec
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-8
+
+**Because:** Diff reviewed; tests/raaid and tests/test_cli.py pass; close/tick gate through _sure; registered in cli.py; existing commands untouched
+
+**Files:** src/whyline/raaid/cli.py
+
+<!-- whyline-event: 780cf854c5d24ac38a2a6d002f06f9ec -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T13:14:03.854Z"} -->
