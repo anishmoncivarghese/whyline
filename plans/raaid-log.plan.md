@@ -107,7 +107,7 @@ Rules every task keeps:
 
 ## Part 3: CLI and export
 
-- [ ] RAAID-8: `whyline raaid` CLI
+- [x] RAAID-8: `whyline raaid` CLI
   `src/whyline/raaid/cli.py` and its tests already exist: `plans/done/raaid-fix.plan.md` ran first and built the `github`, `fixing` and `fix` commands there. Extend them. Never replace the file, and keep every existing command and test working. Edit `src/whyline/cli.py` to register `whyline raaid`.
   Subcommands, each calling the store and collect functions:
   - `list [--kind K] [--closed | --all | --to-fix] [--plan PLAN | --set SLUG]`: one line per item, `ISS-7 · major · <status> · <title> · <source> · <by> · <opened date> · <fix plan or ->`
