@@ -45,7 +45,7 @@ Rules every task keeps:
   Tests: add numbering per kind, key dedupe for open and closed, task-to-plan lookup, each event, close refusals, reopen refusal, the merge suffix, a bad line skipped and counted, the `.gitattributes` line, tick and untick with each refusal, ticking again from fix_failed, set_fix refusing to_fix, and display_status for each case.
   Review focus (closed): 4's dedupe, 6, and 8's refusals. Anything else goes in a follow-up RAAID action, not this task.
 
-- [ ] RAAID-2: Closing records a decision
+- [x] RAAID-2: Closing records a decision
   Create `tests/raaid/test_close_notes.py`. Edit `src/whyline/decisions.py`, `src/whyline/cli.py`, `src/whyline/raaid/store.py` and their tests only.
   1. Move the body of `cli.cmd_note` that builds the note event and writes decisions.md then the ledger into `decisions.record_note(root, *, decision, because, alternatives=(), files=(), actor, role, task, **bound) -> dict`. `cmd_note` keeps its argument handling, errors and exit codes, and calls it. Every existing `whyline note` test passes unchanged.
   2. `store.close` calls `record_note` for the judgment outcomes: risk Accepted, assumption Confirmed or Wrong, action Dropped, issue Accepted (won't fix), dependency Dropped. The decision is `<id> <outcome>: <title>`, because is the reason, actor is `by`, role `raaid`, and task the item's task or `raaid`. It never records a note for Mitigated, Happened, No longer applies, Done, Fixed, Duplicate or Met.
