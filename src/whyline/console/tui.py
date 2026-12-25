@@ -42,6 +42,7 @@ except ImportError:
     events = None
     TUI_AVAILABLE = False
 
+from whyline import paths
 from whyline.console import (
     adapters,
     attachments as att,
@@ -1170,7 +1171,7 @@ class WhylineConsoleApp(App):
     #file-choices { width: 1fr; height: auto; }
     /* One row at 80x24: default 3-row buttons would push #file-view off. */
     #file-choices Button { height: 1; min-height: 1; border: none; padding: 0 1; }
-    #file-working, #file-plan, #file-docs, #file-all, #file-chat { display: none; }
+    #file-working, #file-plan, #file-docs, #file-all, #file-chat, #file-raaid { display: none; }
     #file-docs-panel { height: 1fr; min-height: 0; display: none; }
     #relay-chat-panel { height: 1fr; min-height: 0; display: none; }
     """
@@ -1330,11 +1331,13 @@ class WhylineConsoleApp(App):
     def _effective_file_choice(self) -> str:
         if self.session.mode == "relay":
             return self._file_choice
+        if self._file_choice == "raaid":
+            return "raaid"
         return "working"
 
     def _sync_file_choice_widgets(self) -> None:
         in_relay_files = bool(self._files_on) and self.session.mode == "relay"
-        if self.session.mode != "relay" and self._file_choice != "working":
+        if self.session.mode != "relay" and self._file_choice not in ("working", "raaid"):
             self._file_choice = "working"
             self._hide_file_tree()
             self._show_newest_working_file()
@@ -1344,6 +1347,10 @@ class WhylineConsoleApp(App):
                 continue
             button.display = in_relay_files
             button.variant = "success" if self._file_choice == name else "default"
+        raaid_btn = self._main_widget("#file-raaid", Button)
+        if raaid_btn is not None:
+            raaid_btn.display = bool(self._files_on) and paths.is_initialised(self.session.root)
+            raaid_btn.variant = "success" if self._file_choice == "raaid" else "default"
         show_nav = self._effective_file_choice() == "working"
         for selector in ("#file-earlier", "#file-later"):
             button = self._main_widget(selector, Button)
@@ -1352,7 +1359,13 @@ class WhylineConsoleApp(App):
 
     def _set_chat_panel(self, shown: bool) -> None:
         self._set_docs_panel(False)
+        self._set_raaid_panel(False)
         panel = self._main_widget("#relay-chat-panel")
+        if panel is not None:
+            panel.display = shown
+
+    def _set_raaid_panel(self, shown: bool) -> None:
+        panel = self._main_widget("#raaid-panel")
         if panel is not None:
             panel.display = shown
 
@@ -1401,6 +1414,21 @@ class WhylineConsoleApp(App):
             pane.mount(RelayChatPanel(self.session.root, id="relay-chat-panel"))
         self._set_chat_panel(True)
 
+    def _show_raaid_panel(self) -> None:
+        for selector in ("#file-view", "#file-tree"):
+            widget = self._main_widget(selector)
+            if widget is not None:
+                widget.display = False
+        self._set_chat_panel(False)
+        if self._main_widget("#raaid-panel") is None:
+            from whyline.console.raaid_tab import RaaidPanel
+
+            pane = self._main_widget("#file-pane")
+            if pane is None:
+                return
+            pane.mount(RaaidPanel(self.session.root, id="raaid-panel"))
+        self._set_raaid_panel(True)
+
     def _hide_file_tree(self) -> None:
         self._set_chat_panel(False)
         tree = self._main_widget("#file-tree")
@@ -1429,6 +1457,11 @@ class WhylineConsoleApp(App):
             self._file_choice = "chat"
             self._sync_file_choice_widgets()
             self._show_chat_panel()
+            return
+        if choice == "raaid":
+            self._file_choice = "raaid"
+            self._sync_file_choice_widgets()
+            self._show_raaid_panel()
             return
         if choice == "all":
             tree = self._main_widget("#file-tree")
@@ -4293,6 +4326,7 @@ class WhylineConsoleApp(App):
                 Button("Docs", id="file-docs"),
                 Button("All files", id="file-all"),
                 Button("Chat", id="file-chat"),
+                Button("RAAID", id="file-raaid"),
                 id="file-choices",
             ),
             Horizontal(
@@ -4371,7 +4405,7 @@ class WhylineConsoleApp(App):
             self._sync_split()
             self._cb_fit()
             self.call_after_refresh(self._cb_fit)
-        elif button_id in ("file-working", "file-plan", "file-docs", "file-all", "file-chat"):
+        elif button_id in ("file-working", "file-plan", "file-docs", "file-all", "file-chat", "file-raaid"):
             self._select_file_choice(button_id.removeprefix("file-"))
         elif button_id == "file-docs-open":
             panel = self._main_widget("#file-docs-panel")

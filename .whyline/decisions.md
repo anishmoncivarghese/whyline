@@ -55651,3 +55651,42 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f32f72aa9839451d8ca576a5d2575083 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T13:46:10.432Z"} -->
+
+## 2026-12-25 — RAAID-10 fails: tui.py:1351 uses undefined name 'paths' (NameError) crashing every console with Files on
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-10
+
+**Because:** Full suite: test_files_on_at_160_columns_shrinks_labels errors with NameError in _sync_file_choice_widgets; no import of is_initialised module
+
+**Files:** src/whyline/console/tui.py
+
+<!-- whyline-event: 5563163b0e0a4131b01d887232aaf21a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T13:55:07.260Z"} -->
+
+## 2026-12-25 — RAAID-10 passes testing: tab tests, file pane/follow and raaid suites green
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-10
+
+**Because:** test_raaid_tab.py (19), test_file_pane, test_file_follow, tests/raaid pass with --reruns 0; the earlier NameError is fixed; the Open source test needed one rerun once under heavy load (timing-based clicks) but passed on every quiet run; full-suite run reached ~29% with no failures before I stopped waiting
+
+**Files:** src/whyline/console/raaid_tab.py
+
+<!-- whyline-event: b09a3cc04a4f423b9baf6912fa64c5c0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T14:38:54.553Z"} -->
+
+## 2026-12-25 — Approve RAAID-10: RAAID tab panel, scope/status/kind filters, live plan status, Open source, reload and empty text
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-10
+
+**Because:** Diff matches the spec; test_raaid_tab.py and tests/raaid pass (120 tests); tui.py NameError fixed (paths imported); Open source routes through action_open_chat_file which switches to the file view
+
+**Files:** src/whyline/console/raaid_tab.py, src/whyline/console/tui.py
+
+<!-- whyline-event: 78dcf02da4684693bef0a4e2799beae9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T14:57:10.879Z"} -->

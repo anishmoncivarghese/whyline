@@ -216,3 +216,279 @@ async def test_review_open_worktree_returns_its_path(tmp_path, review):
         await pilot.pause()
     assert host.result == ("worktree", str(tmp_path / "wt"))
     assert review == []
+
+
+# ---- RAAID tab panel & planstatus ----------------------------------------------------
+
+
+def _make_docset(root, slug: str, plan_rel: str) -> None:
+    from whyline.sdlc import docset
+
+    ds = docset.create(root, slug, "feature", "human", roles={})
+    plan_doc = ds.document("plan")
+    if plan_doc is not None:
+        plan_doc["path"] = plan_rel
+    else:
+        ds.documents.append({"kind": "plan", "path": plan_rel, "status": "approved", "version": 1})
+    docset.save(root, ds)
+
+
+async def test_raaid_panel_empty_text(tmp_path):
+    from whyline.console.raaid_tab import EMPTY_LOG_TEXT, RaaidPanel
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        empty = panel.query_one("#raaid-empty", Static)
+        assert empty.display is True
+        assert str(empty.render()) == EMPTY_LOG_TEXT
+
+
+async def test_raaid_panel_counts_and_status_switch(tmp_path):
+    from textual.widgets import DataTable
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    r1 = raaid_store.add(tmp_path, "risk", "Open risk 1", severity="high", by="agent")
+    raaid_store.add(tmp_path, "risk", "Open risk 2", severity="low", by="agent")
+    raaid_store.close(tmp_path, r1.id, outcome="Mitigated", reason="fixed", by="you")
+
+    i1 = raaid_store.add(tmp_path, "issue", "Open issue", severity="major", by="agent")
+    i2 = raaid_store.add(tmp_path, "issue", "To-fix issue", severity="blocker", by="agent")
+    raaid_store.tick(tmp_path, i2.id, by="you")
+    i3 = raaid_store.add(tmp_path, "issue", "Closed issue", severity="nit", by="agent")
+    raaid_store.close(tmp_path, i3.id, outcome="Fixed", reason="done", by="you")
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        assert str(panel.query_one("#raaid-kind-risk", Button).label) == "Risks 1"
+        assert str(panel.query_one("#raaid-kind-issue", Button).label) == "Issues 2"
+        assert str(panel.query_one("#raaid-kind-action", Button).label) == "Actions 0"
+
+        # Switch to Issues tab
+        await pilot.click("#raaid-kind-issue")
+        await pilot.pause()
+        table = panel.query_one("#raaid-table", DataTable)
+        assert table.row_count == 2  # Open: i1 and i2
+
+        # Switch to To fix
+        await pilot.click("#raaid-status-to-fix")
+        await pilot.pause()
+        assert table.row_count == 1
+        assert table.get_row(i2.id)[0] == i2.id
+
+        # Switch to Closed
+        await pilot.click("#raaid-status-closed")
+        await pilot.pause()
+        assert table.row_count == 1
+        assert table.get_row(i3.id)[0] == i3.id
+
+        # Switch back to Open
+        await pilot.click("#raaid-status-open")
+        await pilot.pause()
+        assert table.row_count == 2
+        assert i1.id in [str(k.value) for k in table.rows]
+
+
+async def test_raaid_panel_scope_disabled_without_plan_and_filters_with_plan(tmp_path, monkeypatch):
+    from textual.widgets import DataTable, Select
+    from whyline.console import file_pane
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    plan_path = tmp_path / "plans" / "feat-a.plan.md"
+    plan_path.parent.mkdir(parents=True, exist_ok=True)
+    plan_path.write_text("# Plan A\n", encoding="utf-8")
+    _make_docset(tmp_path, "feat-a", "plans/feat-a.plan.md")
+
+    raaid_store.add(
+        tmp_path, "risk", "Plan A risk", source_plan="plans/feat-a.plan.md", set="feat-a", by="agent"
+    )
+    raaid_store.add(
+        tmp_path, "risk", "Feature A risk", set="feat-a", by="agent"
+    )
+    raaid_store.add(
+        tmp_path, "risk", "Other risk", source_plan="plans/other.plan.md", set="other", by="agent"
+    )
+
+    # No active plan -> scope select disabled
+    monkeypatch.setattr(file_pane, "active_plan_file", lambda _root: None)
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        scope = panel.query_one("#raaid-scope", Select)
+        assert scope.disabled is True
+        assert scope.value == "all"
+        assert panel.query_one("#raaid-table", DataTable).row_count == 3
+
+        # Now activate plan -> scope enabled and filters work
+        monkeypatch.setattr(file_pane, "active_plan_file", lambda _root: plan_path)
+        panel.reload()
+        await pilot.pause()
+        assert scope.disabled is False
+
+        scope.value = "plan"
+        await pilot.pause()
+        assert panel.query_one("#raaid-table", DataTable).row_count == 1
+
+        scope.value = "feature"
+        await pilot.pause()
+        assert panel.query_one("#raaid-table", DataTable).row_count == 2
+
+        scope.value = "all"
+        await pilot.pause()
+        assert panel.query_one("#raaid-table", DataTable).row_count == 3
+
+
+async def test_raaid_panel_columns_with_and_without_fix_plan(tmp_path):
+    from textual.widgets import DataTable
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    i_plain = raaid_store.add(
+        tmp_path,
+        "issue",
+        "No fix plan yet",
+        severity="major",
+        source={"type": "docs", "path": "docs/a.md", "line": 4},
+        by="alice",
+    )
+    i_planned = raaid_store.add(
+        tmp_path,
+        "issue",
+        "Has fix plan",
+        severity="blocker",
+        source={"type": "github", "url": "https://github.com/org/repo/issues/9"},
+        by="bob",
+    )
+    raaid_store.tick(tmp_path, i_planned.id, by="you")
+    raaid_store.set_fix(
+        tmp_path,
+        i_planned.id,
+        status="planned",
+        plan="plans/fix-9.plan.md",
+        reason="scheduled",
+    )
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-kind-issue")
+        await pilot.pause()
+        table = panel.query_one("#raaid-table", DataTable)
+
+        row_plain = table.get_row(i_plain.id)
+        assert row_plain[0] == i_plain.id
+        assert row_plain[1] == "major"
+        assert row_plain[2] == "Open"
+        assert row_plain[3] == "No fix plan yet"
+        assert row_plain[4] == "Docs"
+        assert row_plain[5] == "alice"
+        assert len(str(row_plain[6])) == 10  # YYYY-MM-DD
+        assert row_plain[7] == ""
+        assert row_plain[8] == ""
+
+        row_planned = table.get_row(i_planned.id)
+        assert row_planned[0] == i_planned.id
+        assert row_planned[1] == "blocker"
+        assert row_planned[2] == "Planned"
+        assert row_planned[3] == "Has fix plan"
+        assert row_planned[4] == "GitHub"
+        assert row_planned[5] == "bob"
+        assert row_planned[7] == "fix-9"
+        assert row_planned[8] == "Planned"
+
+
+async def test_planstatus_all_cases(tmp_path):
+    from whyline.raaid import planstatus
+
+    assert planstatus.status(tmp_path, "") == ""
+    assert planstatus.status(tmp_path, "fix-1", relay=lambda _: (None, False)) == "Planned"
+
+    # Running
+    running_state = SimpleNamespace(plan="plans/fix-1.plan.md", paused_reason="")
+    assert planstatus.status(tmp_path, "fix-1", relay=lambda _: (running_state, True)) == "Running"
+
+    # Paused
+    paused_state = SimpleNamespace(plan="plans/fix-1.plan.md", paused_reason="waiting")
+    assert planstatus.status(tmp_path, "fix-1", relay=lambda _: (paused_state, False)) == "Paused"
+
+    # Done
+    done_plan = tmp_path / "plans" / "done" / "fix-1.plan.md"
+    done_plan.parent.mkdir(parents=True, exist_ok=True)
+    done_plan.write_text("# Done\n", encoding="utf-8")
+    assert planstatus.status(tmp_path, "fix-1", relay=lambda _: (None, False)) == "Done"
+
+    # Fix run states: Fix ready, Pull request, Failed, Merged
+    fixrun.save(tmp_path, _state(tmp_path, plan="fix-2", stage="fix_ready"))
+    assert planstatus.status(tmp_path, "fix-2", relay=lambda _: (None, False)) == "Fix ready"
+
+    fixrun.save(tmp_path, _state(tmp_path, plan="fix-2", stage="failed"))
+    assert planstatus.status(tmp_path, "fix-2", relay=lambda _: (None, False)) == "Failed"
+
+    fixrun.save(tmp_path, _state(tmp_path, plan="fix-2", stage="done", pr={"number": 1}))
+    assert planstatus.status(tmp_path, "fix-2", relay=lambda _: (None, False)) == "Merged"
+
+
+async def test_raaid_panel_open_source_file_and_url(tmp_path):
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    opened_files = []
+    opened_urls = []
+    raaid_store.add(
+        tmp_path,
+        "risk",
+        "File source risk",
+        source={"type": "docs", "path": "docs/spec.md", "line": 42},
+        by="agent",
+    )
+    raaid_store.add(
+        tmp_path,
+        "issue",
+        "GitHub source issue",
+        source={"type": "github", "url": "https://github.com/org/repo/issues/12"},
+        by="agent",
+    )
+
+    panel = RaaidPanel(
+        tmp_path,
+        collector=lambda _: None,
+        open_file=lambda path, line: opened_files.append((path, line)),
+        open_url=lambda url: opened_urls.append(url),
+    )
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        await pilot.click("#raaid-open-source")
+        await pilot.pause()
+        assert opened_files == [(tmp_path / "docs" / "spec.md", 42)]
+
+        await pilot.click("#raaid-kind-issue")
+        await pilot.pause()
+        await pilot.click("#raaid-open-source")
+        await pilot.pause()
+        assert opened_urls == ["https://github.com/org/repo/issues/12"]
+
+
+async def test_raaid_panel_reloads_on_log_change(tmp_path):
+    from textual.widgets import DataTable
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        assert panel.query_one("#raaid-empty", Static).display is True
+
+        raaid_store.add(tmp_path, "risk", "New risk added externally", by="agent")
+        panel._check_mtime()
+        await pilot.pause()
+        assert panel.query_one("#raaid-empty", Static).display is False
+        assert panel.query_one("#raaid-table", DataTable).row_count == 1
