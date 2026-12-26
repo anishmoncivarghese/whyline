@@ -90,7 +90,7 @@ Rules every task keeps:
   3. `branch_merged(root, branch, base) -> bool`: True when `origin/<base>` contains the branch's tip.
   Tests with a real repository in `tmp_path` and a bare `origin`: the branch name and path, starting from `origin/main` when the local `main` is behind, `for_plan` finding it, the suffix on a clash, and `branch_merged` before and after a merge.
 
-- [ ] GIT-6: Run a plan in its worktree
+- [x] GIT-6: Run a plan in its worktree
   Edit `src/whyline/console/tui.py` (`_launch_relay`), `src/whyline/console/relay_process.py`, `src/whyline/cli.py`, `src/whyline/sdlc/runner.py` and their tests.
   0. First repair what GIT-2 broke: `auto_run._launch` now requires `root=`, and `src/whyline/sdlc/runner.py` `_launch_build` still calls it without, so 7 tests in `tests/sdlc/test_run_loop.py` fail. Pass `root=root` and use the returned value: when it holds `pause`, return `RunOutcome("paused", "implement", message=<its reason>)` and don't save `build_base`. Add a test for that pause.
   1. When `delivery.deliver_as(root) == "pr"` and the command is `start`: after `gitflow.before_start`, get `worktrees.for_plan(root, plan)` or `worktrees.make(root, "relay", plan, base=f"origin/{default}")`, and start the relay there with `--branch relay/<name>`.
