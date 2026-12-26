@@ -103,3 +103,68 @@ def test_remove_prunes_missing_folder(repo):
     assert [w.exists for w in listed] == [False]
     worktrees.remove(repo, path)
     assert worktrees.list_all(repo) == []
+
+
+@pytest.fixture
+def repo_with_origin(repo, tmp_path):
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "--bare", "-b", "main", str(origin))
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "push", "-u", "origin", "main")
+    return repo, origin
+
+
+def test_relay_make_starts_from_origin_main_when_local_behind(repo_with_origin, tmp_path):
+    repo, origin = repo_with_origin
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", str(origin), str(other))
+    _git(other, "config", "user.email", "t@example.com")
+    _git(other, "config", "user.name", "t")
+    (other / "b.txt").write_text("from-origin")
+    _git(other, "add", "b.txt")
+    _git(other, "commit", "-m", "advance origin")
+    _git(other, "push", "origin", "main")
+
+    _git(repo, "fetch", "origin")
+    assert not (repo / "b.txt").exists()
+
+    path = worktrees.make(repo, "relay", "My Plan!!", base="origin/main")
+    assert path == tmp_path / "home" / ".whyline" / "worktrees" / "proj" / "relay-my-plan"
+    assert _git(path, "rev-parse", "--abbrev-ref", "HEAD").strip() == "relay/my-plan"
+    assert (path / "b.txt").read_text() == "from-origin"
+
+
+def test_for_plan_finds_existing_relay_worktree(repo_with_origin):
+    repo, _ = repo_with_origin
+    worktrees.make(repo, "plan", "alpha")
+    assert worktrees.for_plan(repo, "alpha") is None
+
+    path = worktrees.make(repo, "relay", "alpha", base="origin/main")
+    found = worktrees.for_plan(repo, "alpha")
+    assert found is not None
+    assert found.path.resolve() == path.resolve()
+    assert (found.branch, found.kind, found.exists) == ("relay/alpha", "relay", True)
+    assert worktrees.for_plan(repo, "beta") is None
+
+
+def test_relay_clash_gets_suffix(repo_with_origin):
+    repo, _ = repo_with_origin
+    first = worktrees.make(repo, "relay", "dup", base="origin/main")
+    second = worktrees.make(repo, "relay", "dup", base="origin/main")
+    assert [first.name, second.name] == ["relay-dup", "relay-dup-2"]
+    assert _git(second, "rev-parse", "--abbrev-ref", "HEAD").strip() == "relay/dup-2"
+
+
+def test_branch_merged_before_and_after_merge(repo_with_origin):
+    repo, _ = repo_with_origin
+    path = worktrees.make(repo, "relay", "feat", base="origin/main")
+    (path / "feat.txt").write_text("new")
+    _git(path, "add", "feat.txt")
+    _git(path, "commit", "-m", "feat work")
+
+    assert worktrees.branch_merged(repo, "relay/feat", "main") is False
+
+    _git(repo, "merge", "--no-ff", "relay/feat", "-m", "merge feat")
+    _git(repo, "push", "origin", "main")
+
+    assert worktrees.branch_merged(repo, "relay/feat", "main") is True

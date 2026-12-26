@@ -9,7 +9,7 @@ from pathlib import Path
 
 from whyline.paths import global_whyline_dir
 
-KINDS = ("brainstorm", "plan")
+KINDS = ("brainstorm", "plan", "relay")
 MAX_NAME = 40
 
 
@@ -71,21 +71,22 @@ def _branch_exists(root: Path, branch: str) -> bool:
         return False
 
 
-def make(root: Path, kind: str, name: str) -> Path:
+def make(root: Path, kind: str, name: str, base: str | None = None) -> Path:
     if kind not in KINDS:
         raise WorktreeError(f"kind must be one of {', '.join(KINDS)}, not {kind!r}")
-    base = _base(root)
+    worktrees_dir = _base(root)
     stem = _clean_name(name)
     candidate = stem
     n = 1
     while True:
-        path = base / f"{kind}-{candidate}"
+        path = worktrees_dir / f"{kind}-{candidate}"
         if not path.exists() and not _branch_exists(root, f"{kind}/{candidate}"):
             break
         n += 1
         suffix = f"-{n}"
         candidate = f"{stem[: MAX_NAME - len(suffix)].strip('-')}{suffix}"
-    base.mkdir(parents=True, exist_ok=True)
+    worktrees_dir.mkdir(parents=True, exist_ok=True)
+    start_point = base or _default_branch(root)
     _git(
         root,
         "worktree",
@@ -93,7 +94,7 @@ def make(root: Path, kind: str, name: str) -> Path:
         "-b",
         f"{kind}/{candidate}",
         str(path),
-        _default_branch(root),
+        start_point,
     )
     return path
 
@@ -156,3 +157,22 @@ def default_branch_worktree(root: Path) -> Path | None:
             if path.exists():
                 return path
     return None
+
+
+def for_plan(root: Path, plan_name: str) -> Worktree | None:
+    """The existing relay worktree for this plan, if any."""
+    wanted = f"relay/{_clean_name(plan_name)}"
+    for worktree in list_all(root):
+        if worktree.kind == "relay" and worktree.branch == wanted and worktree.exists:
+            return worktree
+    return None
+
+
+def branch_merged(root: Path, branch: str, base: str) -> bool:
+    """True when origin/<base> contains the branch's tip."""
+    target = base if base.startswith("origin/") else f"origin/{base}"
+    try:
+        _git(root, "merge-base", "--is-ancestor", branch, target)
+        return True
+    except WorktreeError:
+        return False

@@ -56105,3 +56105,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 11cb88de8c5e424594e4305546f7ea8f -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:52:10.371Z"} -->
+
+## 2026-12-26 — Match existing relay worktrees by cleaned plan name and check merge ancestry via merge-base --is-ancestor
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-5
+
+**Because:** for_plan requires worktree.exists so deleted folders are not resumed, and merge-base --is-ancestor accurately checks whether origin/<base> contains the branch tip while normalizing an optional origin/ prefix
+
+**Rejected:**
+
+- Match suffixed -2 branches in for_plan — could return an unrelated clashing worktree
+
+**Files:** src/whyline/worktrees.py
+
+<!-- whyline-event: e9746c41f3014bb194dbba3b1f543669 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:53:35.785Z"} -->
+
+## 2026-12-26 — Pass GIT-5: relay kind, for_plan and branch_merged behave per spec; 7 unrelated test_run_loop failures left alone
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-5
+
+**Because:** tests/test_worktrees.py 13 passed incl. origin-ahead start point, suffix clash, for_plan, branch_merged before/after merge; full suite fails only 7 tests in tests/sdlc/test_run_loop.py, all from auto_run._launch() needing a root kwarg that sdlc/runner.py does not pass, in files this task did not touch
+
+**Files:** src/whyline/worktrees.py
+
+<!-- whyline-event: e653bae0bdf64aa19f6a077404af2bfe -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T19:08:31.393Z"} -->
+
+## 2026-12-26 — Approve GIT-5: relay kind, for_plan, branch_merged correct and tested
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-5
+
+**Because:** Diff matches spec; tests/test_worktrees.py 13 passed incl. origin-ahead start, suffix clash, for_plan, branch_merged before/after merge; full suite exceeded 10 min timeout here, prior 7 failures are unrelated test_run_loop
+
+**Files:** src/whyline/worktrees.py
+
+<!-- whyline-event: 2df05b376b91469aad416467f5f8a534 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T19:19:11.893Z"} -->
