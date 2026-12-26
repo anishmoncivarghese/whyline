@@ -110,7 +110,7 @@ Rules every task keeps:
   Tests: push and ensure called once with the right branch and body, the confirms in ask mode, the panel's states (pending, failing, passing), the ready line and WAIT card, and the panel restored from the saved file.
   Full suite: a single `uv run pytest -q` takes over 30 minutes and is cut off by a 10-minute command limit. Run these eight parts instead, each as its own foreground command with a 600000 ms timeout, at most four at a time in one message. Together they are the full suite, so don't also run it whole: `uv run pytest -q tests/console/test_tui*.py`; `uv run pytest -q tests/console/test_[a-c]*.py`; `uv run pytest -q tests/console/test_[d-o]*.py`; `uv run pytest -q tests/console/test_[pq]*.py tests/console/test_ra*.py tests/console/test_rec*.py`; `uv run pytest -q tests/console/test_rel*.py`; `uv run pytest -q tests/console/test_re[m-z]*.py tests/console/test_r[i-z]*.py tests/console/test_s*.py tests/console/test_t[a-t]*.py tests/console/test_[u-z]*.py`; `uv run pytest -q tests/agents tests/connector tests/ideas tests/jobs tests/queue tests/raaid tests/relaychat`; `uv run pytest -q tests/release tests/research tests/sdlc tests/security tests/tools tests/workflows tests/test_*.py`.
 
-- [ ] GIT-8: Merge, and come back to the project
+- [x] GIT-8: Merge, and come back to the project
   Create `src/whyline/merge.py` and `tests/test_merge.py`. Edit `src/whyline/console/pr_panel.py`, `src/whyline/cli.py` and their tests.
   1. `merge_plan(root, worktree, number, *, run, fetch) -> MergeResult` is the one function Merge, `whyline pr merge` and the Telegram `merge` verb call. It:
      - calls `pullrequest.merge`, which refuses unless checks pass
