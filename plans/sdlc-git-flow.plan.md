@@ -54,7 +54,7 @@ Rules every task keeps:
   5. `on_github(root, *, run=…) -> str`: "" when `origin` is a github.com remote and `origin/<default>` exists, else the reason (`Not on GitHub yet; publish it first`, or `origin isn't on GitHub`).
   Tests: `test_stale_main_is_updated_or_refused`, `test_offline_start_goes_on`, each state with a fake `run`, that nothing but `fetch` and `merge --ff-only` is ever run, and `on_github` for a GitHub remote, a non-GitHub remote and no remote.
 
-- [ ] GIT-2: Use it wherever a relay starts
+- [x] GIT-2: Use it wherever a relay starts
   Edit `src/whyline/console/tui.py` (`_launch_relay` for `start`), `src/whyline/console/auto_run.py`, `src/whyline/ideas/run.py`, `src/whyline/cli.py` (the `relay` command's `start`), and their tests.
   1. One function `gitflow.before_start(root, *, run, fetch) -> Fresh` is called before `start` in all four places. It is not called for `resume`.
   2. Console: `updated`, `offline` and `off_main` print their detail and start. `behind_dirty` and `diverged` show a dialog with the detail and:
