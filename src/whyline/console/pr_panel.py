@@ -307,6 +307,7 @@ def send_ready_wait_card(
                     "pr_number": pr.number,
                     "pr_url": pr.url,
                     "verb": "merge",
+                    "stage": "pr_merge",
                 },
             )
             if opened is None:

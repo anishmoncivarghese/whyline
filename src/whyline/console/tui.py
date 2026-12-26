@@ -5485,9 +5485,22 @@ class WhylineConsoleApp(App):
         self.render_event(SessionEvent(kind="output", text=event.text))
 
     def on_pull_request_panel_merge_requested(self, event: "PullRequestPanel.MergeRequested") -> None:
-        self.render_event(SessionEvent(
-            kind="output", text=f"Merge requested for pull request #{event.pr.number}."
-        ))
+        from whyline import merge as merge_mod
+        from whyline.release.pullrequest import PullRequestError
+
+        worktree = self.session.root
+        project = getattr(self, "_worktree_project", None) or merge_mod.project_root(worktree)
+        try:
+            result = merge_mod.merge_plan(project, worktree, event.pr.number)
+        except PullRequestError as err:
+            self.render_event(SessionEvent(kind="error", text=str(err)))
+            return
+        if getattr(self, "_worktree_project", None) is not None:
+            self._back_to_project()
+        elif project.resolve() != worktree.resolve():
+            self._worktree_project = project
+            self._back_to_project()
+        self.render_event(SessionEvent(kind="output", text=result.format_summary()))
 
     def on_pull_request_panel_rcr_requested(self, event: "PullRequestPanel.RcrRequested") -> None:
         failed = ", ".join(event.failed) if event.failed else "checks"

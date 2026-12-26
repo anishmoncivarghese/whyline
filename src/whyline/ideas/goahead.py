@@ -298,6 +298,22 @@ def handle_tap(conn: sqlite3.Connection, data: str, chat_id: int):
         with _txn(conn):
             _set_args(conn, request_id, stage="second")
         return text, buttons
+    if name == "yes" and (stage == "pr_merge" or args.get("verb") == "merge"):
+        from whyline import merge as merge_mod
+        from whyline.release.pullrequest import PullRequestError
+
+        wt = Path(str(args.get("root", "")))
+        pr_number = int(args["pr_number"])
+        project = merge_mod.project_root(wt)
+        worktree = wt if wt.resolve() != project.resolve() else None
+        try:
+            result = merge_mod.merge_plan(project, worktree, pr_number)
+        except PullRequestError as err:
+            return str(err)
+        with _txn(conn):
+            current = requests._require(conn, request_id)
+            requests._move(conn, current, "queued", confirmed_at=_now())
+        return result.format_summary()
     # yes (second card) or approve (notes): the answer the release is waiting for
     with _txn(conn):
         current = requests._require(conn, request_id)

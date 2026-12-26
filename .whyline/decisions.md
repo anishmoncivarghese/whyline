@@ -56234,3 +56234,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 7b6f53fd5ce943469bc199d3d66fe41c -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T22:18:27.925Z"} -->
+
+## 2026-12-26 — Centralize PR merge, default-branch fast-forward, and safe worktree/branch cleanup in merge.merge_plan
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-8
+
+**Because:** Console Merge button, whyline pr merge, and Telegram merge verb all share one entry point that refuses unless checks pass, fast-forwards main only when checked out and clean, and keeps dirty worktrees or unmerged branches with reasons
+
+**Rejected:**
+
+- Separate merge implementations in tui.py, cli.py, and goahead.py — risks drift and accidental auto-merge
+
+**Files:** src/whyline/merge.py
+
+<!-- whyline-event: 326e4a8064a6479184415a35b25c8c94 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T22:24:44.166Z"} -->
+
+## 2026-12-26 — GIT-8 passes testing: all 8 suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-8
+
+**Because:** test_merge.py and test_pr_panel.py pass (13); all eight parts of the suite passed with no failures, only pre-existing skips and warnings
+
+**Files:** src/whyline/merge.py
+
+<!-- whyline-event: 27984f5ae4164e69a2a7ef60e976bfdd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T22:56:39.114Z"} -->
+
+## 2026-12-26 — Approve GIT-8: merge_plan is the single merge entry; console, pr merge and Telegram yes call it only on user action
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-8
+
+**Because:** Diff matches spec: pullrequest.merge gates on checks, ff only when main checked out and clean, worktree/branch kept with reasons, console moves back and shows summary; new tests and all eight suite parts pass. Accepted risk: console merge runs synchronously
+
+**Files:** src/whyline/merge.py
+
+<!-- whyline-event: 07ff72ecc63a42c3acb05453f0cabfd0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T23:29:18.021Z"} -->

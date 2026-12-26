@@ -700,6 +700,10 @@ def _add_pr(subparsers: "argparse._SubParsersAction") -> None:
     open_p.add_argument("--repo", default=None, help="Repository or worktree path")
     status_p = pr_sub.add_parser("status", help="Show the pull request number, state, and checks")
     status_p.add_argument("--repo", default=None, help="Repository or worktree path")
+    merge_p = pr_sub.add_parser(
+        "merge", help="Merge the pull request, fast-forward the default branch, and clean up"
+    )
+    merge_p.add_argument("--repo", default=None, help="Repository or worktree path")
 
 
 def cmd_pr(args: argparse.Namespace) -> int:
@@ -737,6 +741,22 @@ def cmd_pr(args: argparse.Namespace) -> int:
             print(f"Checks: {chk.state}")
         if chk.state == "passing" and delivery.run_who_merges(root) == "you":
             print(pr_panel.ready_message(saved.number))
+        return EXIT_OK
+    if args.pr_command == "merge":
+        from whyline import merge as merge_mod
+
+        saved = pr_panel.load_pr(root)
+        if saved is None:
+            print("No pull request recorded for this worktree.", file=sys.stderr)
+            return EXIT_ERROR
+        project = merge_mod.project_root(root)
+        worktree = root if root.resolve() != project.resolve() else None
+        try:
+            result = merge_mod.merge_plan(project, worktree, saved.number)
+        except pullrequest.PullRequestError as error:
+            print(str(error), file=sys.stderr)
+            return EXIT_ERROR
+        print(result.format_summary())
         return EXIT_OK
     return EXIT_USAGE
 
