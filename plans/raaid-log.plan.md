@@ -165,7 +165,7 @@ Rules every task keeps:
 
 ## Part 5: Docs and release
 
-- [ ] RAAID-14: Docs
+- [x] RAAID-14: Docs
   Edit `README.md` where it describes the Files pane and Relay's Issues, `docs/sdlc.md`, and create `docs/raaid.md`.
   Cover:
   - what each kind is for, with one example each from agentic work
