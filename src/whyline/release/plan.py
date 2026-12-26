@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from whyline import cliargs
+from whyline.raaid import store as raaid_store
 from whyline.release import github, notes, targets
 from whyline.release import source as source_mod
 from whyline.release import ready as release_ready
@@ -206,6 +207,7 @@ def build(
     chosen = targets.enabled(cfg)
 
     def check_ready(cancel: threading.Event) -> None:
+        raaid_store.commit_log(root)
         items = ready_check() if ready_check else release_ready.check(root, cfg, version)
         for target in chosen:
             items = [*items, *target.ready_items(root, cfg, version, run=run, fetch=fetch)]

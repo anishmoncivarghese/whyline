@@ -55841,3 +55841,71 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 6c3dc57c61b742b390ad939f90aef0ff -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T05:49:19.777Z"} -->
+
+## 2026-12-26 — whyline commits .whyline/raaid.jsonl by itself before a relay start, resume or release
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-13
+
+**Because:** The console collects into the log right after a plan finishes, so an uncommitted log would fail the next clean-tree check; the plan says the log never blocks a relay or release
+
+**Rejected:**
+
+- Leave it for the user's next commit — every finished plan would then block Release and the next relay
+
+**Files:** src/whyline/raaid/store.py
+
+<!-- whyline-event: c7874fc3e2844c8f9716b0889c637176 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T06:08:54.874Z"} -->
+
+## 2026-12-26 — Stopping a document set saves state=stopped; running it again clears it and reopens its review action
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-5
+
+**Because:** raaid.collect looked for state stopped but nothing ever set it, so review actions stayed open
+
+**Rejected:**
+
+- Infer stopped from an empty stage — every idle set has an empty stage
+
+**Files:** src/whyline/sdlc/review.py
+
+<!-- whyline-event: 8c4c1158ef3140cb820b2c37c1c66a45 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T06:08:55.040Z"} -->
+
+## 2026-12-26 — Merge 17 waiting plans into 8 and drop self-improvement steps raaid-fix already does
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PLAN-MERGE
+
+**Because:** Fewer relay starts and releases; duplicate fix and approval steps would conflict with raaid-fix
+
+**Rejected:**
+
+- Keep the small plans — each costs its own release
+
+**Files:** plans/RUN-ORDER.md
+
+<!-- whyline-event: d30c9d5627d1413293d1ba9b7db27f27 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T06:08:55.201Z"} -->
+
+## 2026-12-26 — Self-improvement leaves out findings already in the RAAID log before picking its three, and reports fixed ones that came back
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PLAN-MERGE
+
+**Because:** Otherwise the same three would be picked every run
+
+**Rejected:**
+
+- Reopen fixed items automatically — only the user reopens
+
+**Files:** plans/self-improvement-1-find.plan.md
+
+<!-- whyline-event: 9a5c468a2e5a484796a48db5b0bc914c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T06:08:55.360Z"} -->

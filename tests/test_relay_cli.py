@@ -90,3 +90,17 @@ def test_importing_cli_does_not_import_relay(monkeypatch):
     importlib.reload(cli)
 
     assert "whyline_relay" not in sys.modules
+
+
+@pytest.mark.parametrize("argv, commits", [
+    (["start", "--plan", "p.md"], True), (["resume"], True),
+    (["resume", "--allow-dirty"], False), (["status"], False),
+])
+def test_relay_start_and_resume_commit_the_raaid_log_first(monkeypatch, tmp_path, argv, commits):
+    from whyline.raaid import store as raaid_store
+
+    install_fake_relay(monkeypatch)
+    seen = []
+    monkeypatch.setattr(raaid_store, "commit_log", lambda root: seen.append(root))
+    cli.main(["relay", *argv, "--repo", str(tmp_path)])
+    assert seen == ([tmp_path] if commits else [])

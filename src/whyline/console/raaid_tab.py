@@ -766,6 +766,7 @@ class RaaidPanel(Vertical):
         self._kind: Kind = Kind.RISK
         self._status_filter: str = "open"  # "open", "to_fix", "closed"
         self._scope: str = "all"  # "all", "plan", "feature"
+        self._feature_slug: str | None = None  # a set picked in Docs; else the active plan's
         self._all_items: list[raaid_store.Item] = []
         self._visible_items: list[raaid_store.Item] = []
         self._selected_id: str | None = None
@@ -868,7 +869,7 @@ class RaaidPanel(Vertical):
     def _sync_scope_control(self) -> Path | None:
         active = file_pane.active_plan_file(self._root)
         scope_select = self.query_one("#raaid-scope", Select)
-        if active is None:
+        if active is None and not (self._scope == "feature" and self._feature_slug):
             if self._scope != "all":
                 self._scope = "all"
             if scope_select.value != "all":
@@ -883,6 +884,8 @@ class RaaidPanel(Vertical):
     def _items_in_scope(
         self, items: list[raaid_store.Item], active_plan: Path | None
     ) -> list[raaid_store.Item]:
+        if self._scope == "feature" and self._feature_slug:
+            return [item for item in items if item.set == self._feature_slug]
         if self._scope == "all" or active_plan is None:
             return list(items)
         active_rel = _norm_plan(self._root, active_plan)
@@ -1001,6 +1004,13 @@ class RaaidPanel(Vertical):
             return relay_ops.current_task(self._root)
         except Exception:
             return None
+
+    def show_feature(self, slug: str | None = None) -> None:
+        """Show one document set's items: `slug`, or the active plan's set."""
+        self._scope = "feature"
+        self._feature_slug = slug or None
+        if self.is_mounted:
+            self.reload()
 
     def show_issues(self, task: str | None = None) -> None:
         self._kind = Kind.ISSUE
@@ -1173,6 +1183,7 @@ class RaaidPanel(Vertical):
         value = str(event.value) if event.value is not None else "all"
         if value != self._scope:
             self._scope = value
+            self._feature_slug = None
             self.reload()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:

@@ -52,6 +52,10 @@ class RelayProcess:
         self._following = True
 
     def start(self) -> None:
+        if self.args[:1] in (["start"], ["resume"]) and "--allow-dirty" not in self.args:
+            from whyline.raaid import store as raaid_store
+
+            raaid_store.commit_log(self.root)
         path = log_path(self.root)
         path.parent.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "PYTHONUNBUFFERED": "1"}

@@ -344,6 +344,31 @@ async def test_raaid_panel_scope_disabled_without_plan_and_filters_with_plan(tmp
         assert panel.query_one("#raaid-table", DataTable).row_count == 3
 
 
+async def test_show_feature_shows_the_chosen_set_without_a_plan(tmp_path, monkeypatch):
+    from textual.widgets import DataTable, Select
+    from whyline.console import file_pane
+    from whyline.console.raaid_tab import RaaidPanel
+    from whyline.raaid import store as raaid_store
+
+    raaid_store.add(tmp_path, "risk", "Search risk", set="search", by="agent")
+    raaid_store.add(tmp_path, "risk", "Login risk", set="login", by="agent")
+    monkeypatch.setattr(file_pane, "active_plan_file", lambda _root: None)
+    panel = RaaidPanel(tmp_path, collector=lambda _: None)
+    host = Host(header=panel)
+    async with host.run_test(size=(120, 40)) as pilot:
+        await _settle(host, pilot)
+        panel.show_feature("login")
+        await pilot.pause()
+        scope = panel.query_one("#raaid-scope", Select)
+        assert scope.value == "feature" and scope.disabled is False
+        assert [i.title for i in panel._visible_items] == ["Login risk"]
+
+        scope.value = "all"
+        await pilot.pause()
+        assert panel.query_one("#raaid-table", DataTable).row_count == 2
+        assert scope.disabled is True
+
+
 async def test_raaid_panel_columns_with_and_without_fix_plan(tmp_path):
     from textual.widgets import DataTable
     from whyline.console.raaid_tab import RaaidPanel

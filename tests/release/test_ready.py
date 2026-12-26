@@ -128,6 +128,13 @@ def test_pending_paths_do_not_dirty_tree(repo):
     assert got["clean"].ok
 
 
+def test_whylines_own_raaid_log_does_not_dirty_tree(repo):
+    from whyline.raaid import store as raaid_store
+
+    raaid_store.add(repo, "risk", "Collected by whyline", by="whyline")
+    assert by_key(run_check(repo))["clean"].ok
+
+
 def test_clean_check_passes_right_after_an_allow(repo):
     from whyline.security import settings as st
     from whyline.security.findings import Finding

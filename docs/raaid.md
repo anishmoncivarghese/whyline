@@ -183,8 +183,10 @@ JSON event per line).
   so concurrent additions on different branches merge cleanly without
   conflicts. If two branches independently created the same item ID, the later
   one is displayed with a suffix (`ISS-4b`, `ISS-4c`, …).
-- **Commits:** whyline never commits `.whyline/raaid.jsonl` on its own. Like
-  `.whyline/decisions.md`, it is committed with your next commit.
+- **Commits:** `.whyline/raaid.jsonl` goes in with your next commit, like
+  `.whyline/decisions.md`. If it still has changes when you start or resume a
+  relay, or release, whyline commits that one file first, because it adds
+  items by itself and they must not block the run. It never pushes them.
 
 ## Fixing
 

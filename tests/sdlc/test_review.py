@@ -166,6 +166,7 @@ def test_stop_clears_stage_and_releases_claim(env):
     review.stop(env.root, made.slug)
     loaded = docset.load(env.root, made.slug)
     assert loaded.stage == "" and loaded.started_at == ""
+    assert loaded.state == "stopped"
     assert product.claim_holder(env.root) is None
     assert loaded.document("prd")["version"] == 1
 

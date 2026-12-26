@@ -108,6 +108,8 @@ def _has_code(docs: Path) -> bool:
 
 def _mark_running(docs: Path, docset: DocSet, kind: str) -> None:
     docset.stage = kind
+    if docset.state == "stopped":
+        docset.state = ""
     docset.started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     docset_mod.save(docs, docset)
 
@@ -532,6 +534,10 @@ def run(root: Path, slug: str, *, progress=None, cancel_event=None, launcher=Non
     from whyline.sdlc.stages import next_stage
 
     docs = workspace.docs_root(root)
+    resumed = docset_mod.load(docs, slug)
+    if resumed.state == "stopped":  # running it again is what un-stops a set
+        resumed.state = ""
+        docset_mod.save(docs, resumed)
     reviews: list[str] = []
     design_reviewed = False
     ran = False

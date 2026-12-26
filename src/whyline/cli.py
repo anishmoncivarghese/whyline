@@ -2297,7 +2297,24 @@ def cmd_relay(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     if args.args and args.args[0] == "rounds":
         return _relay_rounds(args.args[1:])
+    if args.args and args.args[0] in ("start", "resume"):
+        _commit_raaid_log(args.args)
     return relay_cli.main(args.args or [], prog="whyline relay")
+
+
+def _commit_raaid_log(argv: list[str]) -> None:
+    """The log whyline writes by itself must not fail the relay's clean-tree check."""
+    if {"--allow-dirty", "--dry-run", "--help", "-h"} & set(argv):
+        return
+    from whyline.raaid import store as raaid_store
+
+    root = Path.cwd()
+    for i, arg in enumerate(argv):
+        if arg == "--repo" and i + 1 < len(argv):
+            root = Path(argv[i + 1])
+        elif arg.startswith("--repo="):
+            root = Path(arg.removeprefix("--repo="))
+    raaid_store.commit_log(root)
 
 
 def _relay_rounds(rest: list[str]) -> int:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -821,3 +822,33 @@ def test_docset_actions_and_their_closes(
 
     # PR action is never auto-closed (closed only by user)
     assert after["pr:launch"].status == "open"
+
+
+def test_stopping_a_set_drops_its_review_action_and_resuming_reopens_it(tmp_path, monkeypatch):
+    from whyline.sdlc import docset, guard, review, runner
+
+    monkeypatch.setattr(guard, "check", lambda root: "")
+    for args in (["init", "-q", "-b", "main"], ["config", "user.email", "t@example.com"],
+                 ["config", "user.name", "T"], ["commit", "-q", "--allow-empty", "-m", "start"]):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+    ds = docset.create(tmp_path, "Paused Set", size=docset.Size.SMALL,
+                       mode=docset.Mode.HUMAN, roles={"writer": "claude"})
+    spec = ds.document("spec")
+    spec["status"] = docset.Status.IN_REVIEW.value
+    spec["version"] = 1
+    docset.save(tmp_path, ds)
+
+    def action():
+        result = raaid_collect.collect(tmp_path)
+        assert result.problems == []
+        found = [i for i in store.load(tmp_path) if i.key == f"review-wait:{ds.slug}:spec:1"]
+        assert len(found) == 1
+        return found[0]
+
+    assert action().status == "open"
+    review.stop(tmp_path, ds.slug)
+    assert (action().status, action().outcome) == ("closed", "Dropped")
+
+    runner.run(tmp_path, ds.slug)
+    assert docset.load(tmp_path, ds.slug).state == ""
+    assert action().status == "open"

@@ -2679,7 +2679,6 @@ class WhylineConsoleApp(App):
             panel.show_issues(task)
 
     def open_raaid_feature(self, slug: str | None = None) -> None:
-        del slug
         if not self._files_on:
             self._files_on = True
             self._sync_split()
@@ -2688,9 +2687,7 @@ class WhylineConsoleApp(App):
         self._select_file_choice("raaid")
         panel = self._main_widget("#raaid-panel")
         if panel is not None:
-            panel._scope = "feature"
-            if panel.is_mounted:
-                panel.reload()
+            panel.show_feature(slug)
 
     def trigger_raaid_collect(self, root: Path | None = None) -> None:
         target = Path(root or self.session.root)

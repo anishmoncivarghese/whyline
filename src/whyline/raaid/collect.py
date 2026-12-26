@@ -704,10 +704,14 @@ def _collect_docsets(
                         result.added[Kind.ACTION] += 1
 
             # 4b. Document in review -> action
-            if doc_status == docset.Status.IN_REVIEW.value:
+            if doc_status == docset.Status.IN_REVIEW.value and ds.state not in ("stopped", "moved"):
                 version = doc.get("version", 1)
                 key = f"review-wait:{slug}:{doc_kind}:{version}"
-                if key not in existing_keys:
+                dropped = next((i for i in store.load(root) if i.key == key and i.status == "closed"
+                                and i.closed_by == "whyline" and i.reason == "set stopped"), None)
+                if dropped is not None:
+                    store.reopen(root, dropped.id, reason="set resumed", by="whyline")
+                elif key not in existing_keys:
                     store.add(
                         root,
                         Kind.ACTION,

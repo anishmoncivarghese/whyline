@@ -109,3 +109,13 @@ def test_interrupt_on_windows_pauses_after_this_turn(tmp_path, monkeypatch):
     proc.interrupt()
     assert relay_process.stop_path(tmp_path).exists()
     assert done.wait(10)
+
+
+def test_starting_a_relay_commits_the_raaid_log_first(tmp_path, monkeypatch):
+    from whyline.raaid import store as raaid_store
+
+    seen = []
+    monkeypatch.setattr(raaid_store, "commit_log", seen.append)
+    _, _, _, done = _run(tmp_path)
+    assert done.wait(10)
+    assert seen == [tmp_path]

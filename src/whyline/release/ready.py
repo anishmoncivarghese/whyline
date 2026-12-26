@@ -163,7 +163,8 @@ def _clean(root, cfg, version, run, **_):
     res = _git(run, root, "status", "--porcelain", "--untracked-files=all")
     if res.returncode != 0:
         raise RuntimeError(_short(res.stderr) or "git status failed")
-    allowed = [p.as_posix() for p in release_config.pending(root)]
+    # the release commits whyline's own RAAID log when it starts
+    allowed = [*(p.as_posix() for p in release_config.pending(root)), ".whyline/raaid.jsonl"]
     dirty = [p for p in _dirty_paths(res.stdout) if not _is_pending(p, allowed)]
     if dirty:
         more = f" and {len(dirty) - 1} more" if len(dirty) > 1 else ""

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 from typing import Any
 
 
@@ -399,6 +400,33 @@ def _append_event(root: Path | str, event: dict[str, Any]) -> None:
         os.close(fd)
 
 
+def commit_log(root: Path | str) -> bool:
+    """Commit the RAAID log, and nothing else, when it has changes.
+
+    whyline collects into the log by itself, often right after a plan finishes,
+    so an uncommitted log must not stop the next relay or release. Any failure
+    returns False: the caller's own clean-tree check then reports the file.
+    """
+    path = log_path(root)
+    if not path.is_file():
+        return False
+    rel = path.relative_to(root).as_posix()
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=60)
+
+    try:
+        status = git("status", "--porcelain", "--untracked-files=all", "--", rel)
+        if status.returncode != 0 or not status.stdout.strip():
+            return False
+        if git("add", "--", rel).returncode != 0:
+            return False
+        return git("commit", "-m", "chore: record the RAAID log", "--", rel).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _next_id(items: list[Item], kind: Kind) -> str:
     prefix = kind.prefix
     highest = 0
@@ -665,6 +693,7 @@ __all__ = [
     "SOURCE_TYPES",
     "add",
     "close",
+    "commit_log",
     "display_status",
     "edit",
     "load",

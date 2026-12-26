@@ -208,6 +208,8 @@ def stop(root: Path, slug: str) -> None:
     found = docset_mod.load(docs, slug)
     found.stage = ""
     found.started_at = ""
+    if not found.state:  # a released, built or moved set keeps its own state
+        found.state = "stopped"
     docset_mod.save(docs, found)
     product.release_update(docs, slug)
 

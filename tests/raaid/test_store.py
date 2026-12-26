@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -257,3 +258,31 @@ def test_display_status_and_source_labels() -> None:
     assert source_label({"type": "github"}) == "GitHub"
     assert source_label({"type": "something-else"}) == "Other"
     assert source_label(None) == "Other"
+
+
+def _repo(root: Path) -> None:
+    for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "T"],
+                 ["commit", "-q", "--allow-empty", "-m", "start"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+
+
+def test_commit_log_commits_only_the_log(tmp_path: Path) -> None:
+    _repo(tmp_path)
+    assert store.commit_log(tmp_path) is False  # no log yet
+    add(tmp_path, Kind.RISK, "First risk", by="you")
+    (tmp_path / "work.py").write_text("x = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", "work.py")
+
+    assert store.commit_log(tmp_path) is True
+    assert _git(tmp_path, "show", "--name-only", "--format=", "HEAD").split() == [".whyline/raaid.jsonl"]
+    assert _git(tmp_path, "status", "--porcelain").split() == ["A", "work.py"]
+    assert store.commit_log(tmp_path) is False  # nothing new
+
+
+def test_commit_log_outside_a_repository_is_quiet(tmp_path: Path) -> None:
+    add(tmp_path, Kind.RISK, "First risk", by="you")
+    assert store.commit_log(tmp_path) is False
