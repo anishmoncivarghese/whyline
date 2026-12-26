@@ -2342,9 +2342,42 @@ def cmd_relay(args: argparse.Namespace) -> int:
         if fresh.state in ("behind_dirty", "diverged") and not stale_ok:
             print("Use --stale-ok to start anyway.", file=sys.stderr)
             return 2
-    if relay_args and relay_args[0] in ("start", "resume"):
+    if relay_args and relay_args[0] in ("start", "resume") and not ({"--help", "-h"} & set(relay_args)):
+        from whyline.console import relay_process
+
+        root = _relay_repo_root(relay_args)
+        launch = relay_process.prepare_worktree_launch(root, relay_args)
+        if launch.switched:
+            if relay_args[0] == "start":
+                print(f"Plan worktree: {launch.root}")
+            relay_args = _replace_repo_arg(launch.args, launch.root)
+        else:
+            relay_args = launch.args
         _commit_raaid_log(relay_args)
     return relay_cli.main(relay_args, prog="whyline relay")
+
+
+def _replace_repo_arg(argv: list[str], root: Path) -> list[str]:
+    out: list[str] = []
+    replaced = False
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--repo" and i + 1 < len(argv):
+            out.extend(["--repo", str(root)])
+            replaced = True
+            i += 2
+            continue
+        if arg.startswith("--repo="):
+            out.append(f"--repo={root}")
+            replaced = True
+            i += 1
+            continue
+        out.append(arg)
+        i += 1
+    if not replaced:
+        out.extend(["--repo", str(root)])
+    return out
 
 
 def _relay_repo_root(argv: list[str]) -> Path:

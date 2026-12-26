@@ -40,6 +40,9 @@ def fail_relay_import(monkeypatch, missing_name):
 
 
 def test_relay_passes_arguments_prog_and_exit_code(monkeypatch):
+    from whyline import delivery
+
+    monkeypatch.setattr(delivery, "deliver_as", lambda root: "direct")
     calls = install_fake_relay(monkeypatch, exit_code=23)
 
     assert cli.main(["relay", "start", "--rounds", "3"]) == 23

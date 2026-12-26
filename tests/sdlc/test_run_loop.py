@@ -52,6 +52,8 @@ def auto(tmp_path, monkeypatch):
         path.write_text(f"Blockers: 0 · Major: 0 · Nits: 0 · Not run: none · Reviewer: {agent}\n", encoding="utf-8")
         return goldfish.Review(path, items, missing, agent)
 
+    from whyline import gitflow
+
     monkeypatch.setattr(goldfish, "review_document", review_document)
     monkeypatch.setattr(runner, "run_stage", run_stage)
     monkeypatch.setattr(runner, "approve_plan", approve_plan)
@@ -60,6 +62,7 @@ def auto(tmp_path, monkeypatch):
     monkeypatch.setattr(workspace, "copy_plan_to", lambda root, docs, slug: log.copies.append((root, slug)))
     monkeypatch.setattr(auto_run, "_preflight_phase", preflight)
     monkeypatch.setattr(worktrees, "_git", lambda root, *args: "abc123\n")
+    monkeypatch.setattr(gitflow, "before_start", lambda root: gitflow.Fresh("current"))
     return log
 
 
@@ -515,3 +518,20 @@ def test_build_off_plan_stage_leaves_config_toml_alone(auto, monkeypatch):
     assert runner._run_plan(auto.root, found, None).done
     assert seen == ["codex"]  # the plan stage still saw the set's test planner
     assert cfg.read_bytes() == before
+
+
+def test_run_pauses_when_launch_returns_pause(auto, monkeypatch):
+    from whyline import gitflow
+
+    monkeypatch.setattr(
+        gitflow,
+        "before_start",
+        lambda root: gitflow.Fresh("behind_dirty", "Working tree has uncommitted changes."),
+    )
+    made = make_set(auto)
+    outcome = runner.run(auto.project, made.slug, launcher=lambda argv: auto.launches.append(argv))
+    assert outcome.state == "paused"
+    assert outcome.stage == "implement"
+    assert outcome.message == "Working tree has uncommitted changes."
+    assert auto.launches == []
+    assert docset.load(auto.root, made.slug).build_base in ("", None)

@@ -461,7 +461,11 @@ def _launch_build(root: Path, docs: Path, found: DocSet, *, progress, launcher) 
         return RunOutcome("paused", "implement", message=current["pause"]["reason"])
     # sampled before the launcher: a fast relay may commit while it starts
     base = worktrees._git(root, "rev-parse", "HEAD").strip()
-    auto_run._launch(current, launcher=launcher, saved_phase=None)
+    current = auto_run._launch(
+        current, root=root, launcher=launcher, saved_phase=None, progress=progress
+    )
+    if "pause" in current:
+        return RunOutcome("paused", "implement", message=current["pause"]["reason"])
     found = docset_mod.load(docs, found.slug)
     found.build_base = base
     docset_mod.save(docs, found)

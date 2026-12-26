@@ -1218,6 +1218,10 @@ class WhylineConsoleApp(App):
     #slash-hint { height: 1; padding: 0 1; color: $text-muted; display: none; }
     Input#prompt { width: 1fr; }
     #plan-actions { height: auto; display: none; }
+    #plan-worktree-bar { height: auto; display: none; }
+    #plan-worktree-label { width: 1fr; padding: 1 1; }
+    #plan-worktree-back { display: none; }
+    #plan-worktree-open { display: none; }
     #manual-actions { height: auto; display: none; }
     #pause-actions { height: auto; display: none; }
     #pause-continue-0, #pause-continue-1, #pause-continue-2 { display: none; }
@@ -2131,6 +2135,7 @@ class WhylineConsoleApp(App):
         active; the console opens in Chat."""
         self.run_worker(lambda: att.clean_old(self.session.root), thread=True)
         self._sync_mode_indicator()
+        self._sync_worktree_bar()
         self._sync_split()
         self._cb_fit()
         self.set_interval(0.1, self._tick)
@@ -4370,6 +4375,12 @@ class WhylineConsoleApp(App):
                 id="manual-actions",
             ),
             Horizontal(
+                Static("", id="plan-worktree-label", markup=False),
+                Button("Back", id="plan-worktree-back"),
+                Button("Open it", id="plan-worktree-open", variant="primary"),
+                id="plan-worktree-bar",
+            ),
+            Horizontal(
                 Static("", id="pause-continue-note", markup=False),
                 Button("", id="pause-continue-0", variant="success"),
                 Button("", id="pause-continue-1", variant="success"),
@@ -4514,6 +4525,10 @@ class WhylineConsoleApp(App):
         button_id = event.button.id
         if button_id == "cb-save":
             self._cb_save()
+        elif button_id == "plan-worktree-back":
+            self._back_to_project()
+        elif button_id == "plan-worktree-open":
+            self._open_plan_worktree()
         elif button_id == "send":
             self._send()
         elif button_id == "attach":
@@ -5407,11 +5422,69 @@ class WhylineConsoleApp(App):
         self._sent_attachments = []
         self._attach_session = att.session_name()
         self._warned_once = False
+        self._worktree_project = None
+        self._worktree_plan = ""
         result = switch_repo(self.session, target)
         self._main("#transcript", RichLog).clear()
         self.render_event(result)
         self._sync_mode_indicator()
+        self._sync_worktree_bar()
         self.run_worker(lambda: att.clean_old(target), thread=True)
+
+    def _sync_worktree_bar(self) -> None:
+        from whyline.console import relay_process
+
+        try:
+            bar = self._main("#plan-worktree-bar")
+            label = self._main("#plan-worktree-label", Static)
+            back_btn = self._main("#plan-worktree-back", Button)
+            open_btn = self._main("#plan-worktree-open", Button)
+        except (NoMatches, IndexError):
+            return
+        project = getattr(self, "_worktree_project", None)
+        plan = getattr(self, "_worktree_plan", "")
+        if project is not None and self.session.root != project:
+            label.update(f"Plan worktree: {plan} · {self.session.root}")
+            back_btn.label = f"Back to {project.name}"
+            back_btn.display = True
+            open_btn.display = False
+            bar.display = True
+            return
+        wt = relay_process.active_plan_worktree(self.session.root)
+        if wt is not None:
+            wt_plan = wt.branch.removeprefix("relay/")
+            self._worktree_open_target = wt.path
+            self._worktree_open_plan = wt_plan
+            label.update(f"{wt_plan} is running in its worktree")
+            back_btn.display = False
+            open_btn.display = True
+            bar.display = True
+            return
+        self._worktree_open_target = None
+        self._worktree_open_plan = ""
+        bar.display = False
+
+    def _back_to_project(self) -> None:
+        project = getattr(self, "_worktree_project", None)
+        if project is None:
+            return
+        self._worktree_project = None
+        self._worktree_plan = ""
+        result = switch_repo(self.session, project)
+        self.render_event(result)
+        self._sync_mode_indicator()
+        self._sync_worktree_bar()
+
+    def _open_plan_worktree(self) -> None:
+        target = getattr(self, "_worktree_open_target", None)
+        if target is None:
+            return
+        self._worktree_project = self.session.root
+        self._worktree_plan = getattr(self, "_worktree_open_plan", "")
+        result = switch_repo(self.session, target)
+        self.render_event(result)
+        self._sync_mode_indicator()
+        self._sync_worktree_bar()
 
     def open_fix_review(self, root: Path | None = None) -> None:
         """Open the RAAID Fix ready review: from the RAAID header or a Fix ready waiting card."""
@@ -9045,6 +9118,17 @@ class WhylineConsoleApp(App):
             elif fresh.state in ("behind_dirty", "diverged"):
                 self._prompt_fresh_start(fresh, args, auto=auto)
                 return
+        from whyline.console import relay_process
+
+        launch = relay_process.prepare_worktree_launch(self.session.root, args)
+        if launch.switched:
+            origin_root = self.session.root
+            self._worktree_project = origin_root
+            self._worktree_plan = launch.plan
+            switch_repo(self.session, launch.root)
+            self._sync_mode_indicator()
+            self._sync_worktree_bar()
+        args = launch.args
         self._pause_requested = False
         self._quit_when_paused = False
         self._relay = RelayProcess(

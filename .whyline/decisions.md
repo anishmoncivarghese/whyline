@@ -56148,3 +56148,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 2df05b376b91469aad416467f5f8a534 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T19:19:11.893Z"} -->
+
+## 2026-12-26 — Centralize PR worktree launch resolution in relay_process.prepare_worktree_launch for both CLI and TUI
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-6
+
+**Because:** Both whyline relay start/resume and ConsoleApp._launch_relay need identical PR-mode worktree creation/reuse, --branch injection, and direct-mode bypass
+
+**Rejected:**
+
+- Duplicate worktree logic separately in cli.py and tui.py — risks drift between CLI and console
+
+**Files:** src/whyline/console/relay_process.py
+
+<!-- whyline-event: 379750b9f53c45ee908edb7e912926f7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T19:54:46.084Z"} -->
+
+## 2026-12-26 — GIT-6 passes the full suite in eight parts
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-6
+
+**Because:** All eight parts exit clean with no failures; the 7 run_loop failures from GIT-2 are fixed and the new worktree tests pass
+
+**Files:** src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 339a117e64664f2e80a9aa95bdc6c3f6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T20:27:09.178Z"} -->
+
+## 2026-12-26 — Approve GIT-6: plan worktree launch for CLI and console, runner pause repair
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-6
+
+**Because:** Diff matches spec (worktree from origin/default, --branch, reuse, Back/Open it bar, resume stays, direct untouched, runner passes root and pauses); all eight suite parts pass
+
+**Files:** src/whyline/console/relay_process.py
+
+<!-- whyline-event: 2016a5ec5ab540d2bfb41f81abf333de -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T20:59:12.099Z"} -->

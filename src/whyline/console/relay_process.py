@@ -11,12 +11,147 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 _RELAY_MAIN = (
     "import sys; from whyline_relay.cli import main; "
     "sys.exit(main(sys.argv[1:], prog='whyline relay'))"
 )
+
+
+@dataclass(frozen=True)
+class WorktreeLaunch:
+    root: Path
+    args: list[str]
+    plan: str = ""
+    branch: str = ""
+    switched: bool = False
+
+
+def _flag_value(args: list[str], flag: str) -> str | None:
+    prefix = f"{flag}="
+    for i, arg in enumerate(args):
+        if arg == flag and i + 1 < len(args):
+            return args[i + 1]
+        if arg.startswith(prefix):
+            return arg.removeprefix(prefix)
+    return None
+
+
+def _has_flag(args: list[str], flag: str) -> bool:
+    prefix = f"{flag}="
+    return any(arg == flag or arg.startswith(prefix) for arg in args)
+
+
+def _plan_name(plan_path: str | Path) -> str:
+    name = Path(plan_path).name
+    for suffix in (".plan.md", ".plan"):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return Path(name).stem
+
+
+def _resolve_plan_name(root: Path, args: list[str]) -> str | None:
+    explicit = _flag_value(args, "--plan")
+    if explicit:
+        return _plan_name(explicit)
+    try:
+        from whyline.console import relay_ops
+
+        configured = relay_ops.configured_plan(root)
+        if configured:
+            return _plan_name(configured)
+        plans = relay_ops.list_plans(root)
+        if plans:
+            return _plan_name(plans[0].path)
+    except Exception:
+        pass
+    return None
+
+
+def _is_relay_worktree(root: Path) -> bool:
+    return (root / ".git").is_file() and root.name.startswith("relay-")
+
+
+def _branch_for_worktree(root: Path, wt_path: Path) -> str:
+    from whyline import worktrees
+
+    target = wt_path.resolve()
+    try:
+        for wt in worktrees.list_all(root):
+            if wt.path.resolve() == target:
+                return wt.branch
+    except Exception:
+        pass
+    return ""
+
+
+def active_plan_worktree(root: Path):
+    """Return an existing relay worktree for `root`, if any."""
+    if _is_relay_worktree(root):
+        return None
+    from whyline import worktrees
+
+    try:
+        all_wt = [wt for wt in worktrees.list_all(root) if wt.kind == "relay" and wt.exists]
+    except Exception:
+        return None
+    if not all_wt:
+        return None
+    plan = _resolve_plan_name(root, [])
+    if plan:
+        wanted = f"relay/{worktrees._clean_name(plan)}"
+        for wt in all_wt:
+            if wt.branch == wanted:
+                return wt
+    return all_wt[0]
+
+
+def prepare_worktree_launch(root: Path, args: list[str]) -> WorktreeLaunch:
+    """Resolve the worktree and relay args for `start` / `resume` under PR delivery."""
+    cmd = args[0] if args else ""
+    if cmd not in ("start", "resume"):
+        return WorktreeLaunch(root=root, args=list(args))
+    from whyline import delivery, gitflow, worktrees
+
+    if delivery.deliver_as(root) != "pr":
+        return WorktreeLaunch(root=root, args=list(args))
+    if cmd == "start":
+        plan = _resolve_plan_name(root, args)
+        if not plan:
+            return WorktreeLaunch(root=root, args=list(args))
+        if _is_relay_worktree(root):
+            branch = f"relay/{worktrees._clean_name(plan)}"
+            new_args = list(args)
+            if not _has_flag(new_args, "--branch"):
+                new_args.extend(["--branch", branch])
+            return WorktreeLaunch(root=root, args=new_args, plan=plan, branch=branch, switched=False)
+        existing = worktrees.for_plan(root, plan)
+        if existing is not None:
+            wt_path = existing.path
+            branch = existing.branch
+        else:
+            default = gitflow.default_branch(root)
+            wt_path = worktrees.make(root, "relay", plan, base=f"origin/{default}")
+            branch = _branch_for_worktree(root, wt_path) or f"relay/{worktrees._clean_name(plan)}"
+        new_args = list(args)
+        if not _has_flag(new_args, "--branch"):
+            new_args.extend(["--branch", branch])
+        return WorktreeLaunch(root=wt_path, args=new_args, plan=plan, branch=branch, switched=True)
+    # resume: stay in the worktree if already there, otherwise switch to the existing relay worktree
+    if _is_relay_worktree(root) or (root / ".whyline" / "relay" / "state.json").is_file():
+        return WorktreeLaunch(root=root, args=list(args))
+    existing = active_plan_worktree(root)
+    if existing is not None:
+        return WorktreeLaunch(
+            root=existing.path,
+            args=list(args),
+            plan=existing.branch.removeprefix("relay/"),
+            branch=existing.branch,
+            switched=True,
+        )
+    return WorktreeLaunch(root=root, args=list(args))
 
 
 def log_path(root: Path) -> Path:
