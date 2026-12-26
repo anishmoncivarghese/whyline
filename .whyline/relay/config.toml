@@ -1,5 +1,5 @@
 # whyline-relay configuration. Every key is optional.
-plan = "plans/raaid-log.plan.md"
+plan = "plans/sdlc-git-flow.plan.md"
 max_rounds = 24
 timeout_minutes = 0
 branch_prefix = "relay/"
