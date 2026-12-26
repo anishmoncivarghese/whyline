@@ -74,7 +74,7 @@ Rules every task keeps:
   4. Relay → Set up: a **Deliver as** choice (**Pull request** / **Straight to main**), with one line under each saying what it does. When the project isn't on GitHub, Pull request is disabled with the reason. Under it, **Who merges** (**You** / **Automatic**) for this run, defaulting to the global value. Settings gets the global **Who merges**. Both save through the functions above.
   Tests: `test_straight_to_main_is_unchanged` (with `direct`, the relay start argv and the release's step ids equal the lists the test fixes from today's code), the default for on-GitHub and not-on-GitHub projects, `pr` refused off GitHub, the per-run override, unknown values refused, and CLI and console saving through one function.
 
-- [ ] GIT-4: Pull request helpers
+- [x] GIT-4: Pull request helpers
   Create `src/whyline/release/pullrequest.py` and `tests/release/test_pullrequest.py`. Edit `src/whyline/sdlc/close.py` and its tests.
   1. `body(root, *, plan_path, docset=None) -> str`: the plan's title, its ticked and unticked task lines, and, when a document set owns the plan, the links `sdlc.close.pr_body` builds. `close.pr_body` is split so both use one function.
   2. `ensure(root, branch, base, title, body, *, run) -> PullRequest` (`number`, `url`). It finds an open pull request for the branch (`gh pr list --head <branch> --base <base> --state open --json number,url`) and edits it (`gh pr edit`), or creates one (`gh pr create --base --head --title --body-file`).
