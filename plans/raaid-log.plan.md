@@ -157,7 +157,7 @@ Rules every task keeps:
   3. Remove `IssuesScreen` and its tests. Keep `issues_text` and its tests.
   Tests: the section only on Issues with This plan, the task select changing the text, both copy buttons, and the Issues button opening the tab on the right task.
 
-- [ ] RAAID-13: When the log collects, and RAAID in Docs
+- [x] RAAID-13: When the log collects, and RAAID in Docs
   Edit `src/whyline/console/tui.py`, `src/whyline/console/docs_screen.py`, `src/whyline/sdlc/library.py` and their tests only.
   1. The console runs `collect` in a thread worker when a relay task finishes or pauses, when a relay plan finishes, and after an SDLC document is approved. A collect that adds items shows one line in the relay log: `RAAID: 2 added (1 risk, 1 action)`. A collect's problems are shown once each, not on every run.
   2. In Docs, each set's summary adds `RAAID <n> open` when it has any, and the selected set has **Show in RAAID**, which opens the tab on This feature.
