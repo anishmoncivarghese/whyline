@@ -47,8 +47,10 @@ The plan and test plan stay at `plans/<slug>.plan.md` and
 shows them as part of the set.
 
 Each document type has a fixed list of sections (PRD, spec, short spec, design
-doc, build record). The writer fills every section and writes
-`Not applicable — <reason>` rather than dropping one.
+doc, build record). The PRD, spec, short spec and design templates include an
+`## Assumptions` section before `## Risks`; bullets from both feed the
+[RAAID log](raaid.md) when the document is approved. The writer fills every
+section and writes `Not applicable — <reason>` rather than dropping one.
 
 **Template overrides:** put your own at `.whyline/sdlc/templates/<name>.md`,
 where `<name>` is `prd`, `spec`, `short-spec`, `design` or `build-record`. An
@@ -97,18 +99,22 @@ built on and is never marked by later PRD changes.
 
 ### The Docs screen
 
-**Relay → Docs** lists every set, newest first, with a one-line summary, and
+**Relay → Docs** lists every set, newest first, with a one-line summary (including
+`RAAID <n> open` when the set has open RAAID items), and
 older plans without a set under **Earlier plans**. It shows the set's documents
-with status, version and approval, and the selected document as Markdown.
+with status, version and approval, the selected document as Markdown, and a
+**Show in RAAID** button that opens the RAAID tab scoped to **This feature**.
 **History** shows versions, the review log and a diff between any two versions.
 A read-only **Docs** tab in the Files pane shows the active plan's set.
 
 ### Export pack and the `whyline docs` commands
 
 **Export pack** writes a Word file and a PDF of the whole set (cover page,
-documents in order, the plan and test plan, the review log as an appendix) to
+documents in order, the plan and test plan, the review log, and a **RAAID log**
+appendix after the fresh-eyes reviews when the set has RAAID items) to
 `~/Downloads`, or `--out DIR`. It is how a reviewer outside whyline gets the
-documents; their comments come back through **Ask for changes**.
+documents; their comments come back through **Ask for changes**. See
+[docs/raaid.md](raaid.md) for the RAAID log and `whyline raaid export`.
 
 ```text
 whyline docs list | show <slug> [doc] | start | resume <slug>

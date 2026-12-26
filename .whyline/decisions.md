@@ -55815,3 +55815,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 45c32d2ba70545259fce9083a4a4f032 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T03:55:59.708Z"} -->
+
+## 2026-12-26 — Pass RAAID-14 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-14
+
+**Because:** Only README.md, docs/raaid.md, docs/sdlc.md changed; docs/raaid.md covers kinds, auto-collection, closing/outcomes/decisions, tab and scopes, CLI, needs: header, Export pack, storage; raaid commands match live --help; uv run pytest -q exited 0 (warnings only).
+
+**Files:** docs/raaid.md
+
+<!-- whyline-event: 6ef6f259e51e4884840634b3265a073c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T04:59:11.886Z"} -->
+
+## 2026-12-26 — Approve RAAID-14 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-14
+
+**Because:** Only README.md, docs/raaid.md, docs/sdlc.md changed; raaid.md covers kinds with examples, auto-collection and agent adds, closing/outcomes/decisions, tab/scopes/Issues popup move, CLI, needs: header, Export pack, storage/union merge/commit; README and sdlc links consistent; independent uv run pytest -q exited 0.
+
+**Files:** docs/raaid.md
+
+<!-- whyline-event: 6c3dc57c61b742b390ad939f90aef0ff -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T05:49:19.777Z"} -->

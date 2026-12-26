@@ -134,8 +134,10 @@ idea → brainstorm → spec and plan → implement → test → review → veri
   test can be allowed with one reason. Optional pre-commit hook, GitHub
   protection and a deep audit. See
   [docs/security.md](docs/security.md).
-- **Files** shows the agent's current output, the live plan, and the whole
-  repository in a side pane.
+- **Files** shows the agent's current output, the live plan, the whole
+  repository, a read-only **Chat** tab, and the **RAAID** tab (risks,
+  assumptions, actions, issues and dependencies, including Relay's **Issues**
+  review rounds under **Issues → This plan**). See [docs/raaid.md](docs/raaid.md).
 
 While a run is going, the console and the Telegram status line show what it is
 doing, for example `JOB-24 (2 of 10, 10%) · implementing · claude · round 1 of 24 · 7m 02s`,
@@ -436,8 +438,8 @@ See [how recording works](docs/recording.md).
   chats and senders you allow. Anything with consequences needs a confirmed
   tap or a reply code. Telegram bot chats are not end-to-end encrypted.
 - **Local state.** Ideas, run history and settings stay in `~/.whyline/`.
-  Only `.whyline/decisions.md` and any repository Agent definitions are meant
-  to be committed.
+  Only `.whyline/decisions.md`, `.whyline/raaid.jsonl` and any repository Agent
+  definitions are meant to be committed.
 
 ## FAQ
 
@@ -475,6 +477,7 @@ start it, and it commits only work that passed review. Releases stay with you.
   [Job search](docs/job-search.md) ·
   [Attachments](docs/attachments-capabilities.md) ·
   [Security](docs/security.md) ·
+  [RAAID log](docs/raaid.md) ·
   [Recording](docs/recording.md) ·
   [Measurements](docs/measurement.md)
 - [Release notes](https://github.com/anishmoncivarghese/whyline/releases) ·
