@@ -130,6 +130,8 @@ class ProviderSettingsScreen(ModalScreen):
         save_agents: Callable[[str], object] | None = None,
         start_from_latest: bool | None = None,
         save_start_from_latest: Callable[[bool], object] | None = None,
+        who_merges: str | None = None,
+        save_who_merges: Callable[[str], object] | None = None,
     ) -> None:
         """``chat`` shows the Relay chat section: ``choices`` (agent names),
         ``agent`` (str | None), ``timeout_seconds`` and ``snapshot_chars``.
@@ -153,6 +155,12 @@ class ProviderSettingsScreen(ModalScreen):
             else None
         )
         self._save_start_from_latest = save_start_from_latest
+        self._who_merges = (
+            str(who_merges)
+            if who_merges is not None and save_who_merges is not None
+            else None
+        )
+        self._save_who_merges = save_who_merges
         raw = records or {}
         self._records = {
             agent: dict(raw[agent]) if isinstance(raw.get(agent), dict) else {}
@@ -188,6 +196,7 @@ class ProviderSettingsScreen(ModalScreen):
                 *self._chat_widgets(),
                 *self._safety_widgets(),
                 *self._gitflow_widgets(),
+                *self._delivery_widgets(),
                 *self._agents_widgets(),
                 id="ss-body",
             ),
@@ -341,6 +350,23 @@ class ProviderSettingsScreen(ModalScreen):
             ),
         ]
 
+    def _delivery_widgets(self) -> list:
+        if self._who_merges is None:
+            return []
+        return [
+            Label("Delivery", id="ss-delivery-section", classes="ss-section-title"),
+            Horizontal(
+                Label("Who merges", classes="ss-chat-label"),
+                Select(
+                    [("You", "you"), ("Automatic", "auto")],
+                    value=self._who_merges if self._who_merges in ("you", "auto") else "you",
+                    allow_blank=False,
+                    id="ss-who-merges",
+                ),
+                classes="ss-row",
+            ),
+        ]
+
     def _safety_changes(self) -> dict:
         """Values that differ from what the section opened with; raises ValueError."""
         if self._safety is None:
@@ -463,8 +489,9 @@ class ProviderSettingsScreen(ModalScreen):
         completed = {agent: dict(result) for agent, result in self._completed.items()}
         button = self.query_one("#ss-save", Button)
         button.disabled = True
-        saved_chat = saved_safety = saved_agents = saved_gitflow = False
+        saved_chat = saved_safety = saved_agents = saved_gitflow = saved_delivery = False
         new_start_from_latest = self._start_from_latest
+        new_who_merges = self._who_merges
         try:
             changes = self._chat_changes()
             safety_changes = self._safety_changes()
@@ -472,6 +499,8 @@ class ProviderSettingsScreen(ModalScreen):
                 new_start_from_latest = bool(
                     self.query_one("#ss-start-from-latest", Checkbox).value
                 )
+            if self._who_merges is not None:
+                new_who_merges = str(self.query_one("#ss-who-merges", Select).value)
             if changes:
                 self._save_chat(changes)
                 saved_chat = True
@@ -484,6 +513,12 @@ class ProviderSettingsScreen(ModalScreen):
             ):
                 self._save_start_from_latest(bool(new_start_from_latest))
                 saved_gitflow = True
+            if (
+                self._who_merges is not None
+                and new_who_merges != self._who_merges
+            ):
+                self._save_who_merges(str(new_who_merges))
+                saved_delivery = True
             if self._agents is not None and self._agents_folder != self._agents.get("folder"):
                 self._save_agents(self._agents_folder)
                 saved_agents = True
@@ -504,6 +539,11 @@ class ProviderSettingsScreen(ModalScreen):
             if saved_gitflow:
                 try:
                     self._save_start_from_latest(bool(self._start_from_latest))
+                except Exception:
+                    pass
+            if saved_delivery:
+                try:
+                    self._save_who_merges(str(self._who_merges))
                 except Exception:
                     pass
             if saved_agents:

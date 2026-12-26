@@ -5583,7 +5583,7 @@ class WhylineConsoleApp(App):
     def _open_settings(self) -> None:
         from pathlib import Path
 
-        from whyline import account, gitflow, relaysafety
+        from whyline import account, delivery, gitflow, relaysafety
         from whyline.agents import defaults
         from whyline.console.settings_screen import ProviderSettingsScreen
         from whyline.relaychat import agent_choice
@@ -5614,6 +5614,8 @@ class WhylineConsoleApp(App):
                 save_agents=defaults.set_folder,
                 start_from_latest=gitflow.start_from_latest(),
                 save_start_from_latest=gitflow.save_start_from_latest,
+                who_merges=delivery.who_merges(),
+                save_who_merges=delivery.save_who_merges,
             ),
             self._settings_closed,
         )

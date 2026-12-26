@@ -14,8 +14,11 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Input, Label, RichLog, Select, Static, TextArea
+from textual.widgets import (
+    Button, Checkbox, Input, Label, RadioButton, RadioSet, RichLog, Select, Static, TextArea,
+)
 
+from whyline import delivery, gitflow
 from whyline.console import fixmode, relay_ops
 from whyline.console.attachments_ui import AttachmentsField
 from whyline.console.chain_editor import OrderedChain, _ChainCheck
@@ -1951,6 +1954,8 @@ class RelaySetupScreen(ModalScreen):
     RelaySetupScreen #rs-summary { width: 1fr; padding: 1 1 0 0; }
     RelaySetupScreen #rs-summary-row Button { margin-left: 1; }
     RelaySetupScreen #rs-meaning { color: $text-muted; padding: 1 0; }
+    RelaySetupScreen .deliver-hint { color: $text-muted; padding: 0 0 0 21; height: auto; }
+    RelaySetupScreen #rs-deliver-as { height: auto; }
     RelaySetupScreen #rs-fields { height: auto; max-height: 45vh; }
     RelaySetupScreen #rs-results { height: auto; max-height: 25vh; }
     RelaySetupScreen #rs-error { color: $error; height: auto; }
@@ -2077,6 +2082,9 @@ class RelaySetupScreen(ModalScreen):
         except Exception:
             self._running_now = None
         self._resolve_mode = relay_ops.resolve_mode(root)
+        self._github_reason = gitflow.on_github(root)
+        self._deliver_as = delivery.deliver_as(root)
+        self._run_who_merges = delivery.run_who_merges(root)
         self._test_command, self._test_detected = relay_ops.relay_test_command(root)
         self._token: object | None = None
         self._model_token: object | None = None
@@ -2304,6 +2312,46 @@ class RelaySetupScreen(ModalScreen):
                         value=fixmode.fix_level(self._root),
                         allow_blank=False,
                         id="rs-fix-level",
+                    ),
+                ),
+                Horizontal(
+                    Label("Deliver as:", classes="field-label"),
+                    RadioSet(
+                        RadioButton(
+                            "Pull request",
+                            value=(self._deliver_as == "pr"),
+                            disabled=bool(self._github_reason),
+                            id="rs-deliver-pr",
+                        ),
+                        RadioButton(
+                            "Straight to main",
+                            value=(self._deliver_as == "direct"),
+                            id="rs-deliver-direct",
+                        ),
+                        id="rs-deliver-as",
+                    ),
+                ),
+                Static(
+                    f"Pull request: {self._github_reason}"
+                    if self._github_reason
+                    else "Pull request: opens a pull request on GitHub for review and merge.",
+                    id="rs-deliver-pr-hint",
+                    markup=False,
+                    classes="deliver-hint",
+                ),
+                Static(
+                    "Straight to main: commits and releases directly on the default branch.",
+                    id="rs-deliver-direct-hint",
+                    markup=False,
+                    classes="deliver-hint",
+                ),
+                Horizontal(
+                    Label("Who merges:", classes="field-label"),
+                    Select(
+                        [("You", "you"), ("Automatic", "auto")],
+                        value=self._run_who_merges,
+                        allow_blank=False,
+                        id="rs-who-merges",
                     ),
                 ),
                 Label("Backup, used when an agent fails:"),
@@ -2922,6 +2970,10 @@ class RelaySetupScreen(ModalScreen):
                 return
         resolve_mode = self.query_one("#rs-resolve-mode", Select).value
         fix_level = self.query_one("#rs-fix-level", Select).value
+        deliver_choice = (
+            "pr" if self.query_one("#rs-deliver-pr", RadioButton).value else "direct"
+        )
+        who_merges_choice = str(self.query_one("#rs-who-merges", Select).value)
         test_command = self.query_one("#rs-test-command", Input).value.strip()
         shown_test_command = self._test_command
         plan = Path(self.query_one("#rs-plan", Select).value) if self._plans else None
@@ -2947,6 +2999,10 @@ class RelaySetupScreen(ModalScreen):
                     relay_ops.save_resolve_mode(root, resolve_mode)
                 if fix_level != fixmode.fix_level(root):
                     fixmode.save_fix_level(root, fix_level)
+                if deliver_choice != delivery.deliver_as(root):
+                    delivery.save_deliver_as(root, deliver_choice)
+                if who_merges_choice != delivery.run_who_merges(root):
+                    delivery.save_run_who_merges(root, who_merges_choice)
                 for a, picked_model in models_to_save.items():
                     current_model = relay_ops.read_agent_model(root, a)
                     if picked_model != current_model:

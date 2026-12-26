@@ -691,6 +691,34 @@ def _add_relay_safety(subparsers: "argparse._SubParsersAction") -> None:
     parser.add_argument("--on-quit", dest="on_quit", metavar="ask|pause|leave")
 
 
+def _add_settings(subparsers: "argparse._SubParsersAction") -> None:
+    parser = subparsers.add_parser(
+        "settings", help="Show or change global Whyline settings on this Mac"
+    )
+    settings_sub = parser.add_subparsers(dest="settings_command", required=True)
+    who = settings_sub.add_parser(
+        "who-merges", help="Show or set who merges pull requests (you or auto)"
+    )
+    who.add_argument("value", nargs="?", default=None, metavar="you|auto")
+
+
+def cmd_settings(args: argparse.Namespace) -> int:
+    from whyline import delivery
+
+    if args.settings_command == "who-merges":
+        if args.value is None:
+            print(f"who_merges: {delivery.who_merges()}")
+            return EXIT_OK
+        try:
+            saved = delivery.save_who_merges(args.value)
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+            return EXIT_ERROR
+        print(f"who_merges: {saved}")
+        return EXIT_OK
+    return EXIT_USAGE
+
+
 def cmd_relay_safety(args: argparse.Namespace) -> int:
     from whyline import relaysafety
 
@@ -756,6 +784,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_connector(subparsers)
     _add_raaid(subparsers)
     _add_relay_safety(subparsers)
+    _add_settings(subparsers)
     return parser
 
 
@@ -2329,12 +2358,13 @@ def _relay_repo_root(argv: list[str]) -> Path:
 
 
 def _relay_settings(rest: list[str]) -> int:
-    """`whyline relay settings [start_from_latest on|off]`."""
-    from whyline import gitflow
+    """`whyline relay settings [start_from_latest on|off | deliver pr|direct]`."""
+    from whyline import delivery, gitflow
 
     if not rest:
         state = "on" if gitflow.start_from_latest() else "off"
         print(f"start_from_latest: {state}")
+        print(f"deliver: {delivery.deliver_as(Path.cwd())}")
         return EXIT_OK
     key = rest[0].replace("-", "_")
     if key == "start_from_latest" and len(rest) == 2:
@@ -2349,7 +2379,22 @@ def _relay_settings(rest: list[str]) -> int:
         gitflow.save_start_from_latest(value)
         print(f"start_from_latest: {'on' if value else 'off'}")
         return EXIT_OK
-    print("usage: whyline relay settings [start_from_latest on|off]", file=sys.stderr)
+    if key == "deliver":
+        if len(rest) == 1:
+            print(f"deliver: {delivery.deliver_as(Path.cwd())}")
+            return EXIT_OK
+        if len(rest) == 2:
+            try:
+                saved = delivery.save_deliver_as(Path.cwd(), rest[1])
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return EXIT_ERROR
+            print(f"deliver: {saved}")
+            return EXIT_OK
+    print(
+        "usage: whyline relay settings [start_from_latest on|off | deliver pr|direct]",
+        file=sys.stderr,
+    )
     return EXIT_ERROR
 
 
@@ -2423,6 +2468,7 @@ COMMANDS = {
     "connector": cmd_connector,
     "raaid": cmd_raaid,
     "relay-safety": cmd_relay_safety,
+    "settings": cmd_settings,
 }
 
 

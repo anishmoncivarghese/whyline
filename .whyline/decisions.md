@@ -56017,3 +56017,47 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 91f3feee19364784b0a6e7f2225e9c11 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T16:26:22.284Z"} -->
+
+## 2026-12-26 — Store per-run who_merges override in .whyline/relay/who-merges.json excluded via .git/info/exclude, and expose Deliver as via RadioSet in RelaySetupScreen
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-3
+
+**Because:** Matches .whyline/relay/resolve-mode.json so per-run overrides never dirty git status; RadioSet lets Pull request be disabled individually with the on_github reason shown underneath
+
+**Rejected:**
+
+- Track per-run who-merges in .whyline/delivery.toml — per-run overrides are ephemeral and must be git-ignored
+- Use a Select dropdown for Deliver as — Textual Select cannot disable a single option with an inline reason
+
+**Files:** src/whyline/delivery.py, src/whyline/console/relay_screens.py
+
+<!-- whyline-event: 1a28044985bf4707894c67a73e267188 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T16:31:32.216Z"} -->
+
+## 2026-12-26 — GIT-3 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-3
+
+**Because:** test_delivery/test_gitflow pass; CLI, relay and settings console tests, release tests and top-level CLI tests pass; full-suite single run exceeds the time limit so ran in chunks
+
+**Files:** src/whyline/delivery.py
+
+<!-- whyline-event: ab0b6738dde84efaa37821e21f5b674c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:17:07.813Z"} -->
+
+## 2026-12-26 — GIT-3 approved: delivery settings, CLI and console save through delivery functions
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-3
+
+**Because:** delivery/gitflow/settings/CLI tests pass on my run; per-run override git-ignored, pr refused off GitHub, unknown values raise
+
+**Files:** src/whyline/delivery.py
+
+<!-- whyline-event: 10821a7c8a704c2ba121e6ab74586282 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:19:55.479Z"} -->
