@@ -38,7 +38,7 @@ Rules every task keeps:
 - A worktree with uncommitted changes or a branch that isn't merged is never removed. GIT-8, `test_merge_cleanup_never_loses_work`.
 - Park refuses while anything exists only on the laptop, and never runs without the user's yes. GIT-14, `test_park_check_finds_every_blocker`; GIT-15, `test_park_asks_and_saves_local_files`.
 
-- [ ] GIT-1: Bring the checkout up to date before a relay starts
+- [x] GIT-1: Bring the checkout up to date before a relay starts
   Create `src/whyline/gitflow.py` and `tests/test_gitflow.py` only.
   1. `@dataclass(frozen=True) class Fresh`: `state` and `detail`. `state` is one of `current`, `updated`, `behind_dirty`, `diverged`, `off_main`, `offline`, `no_remote`.
   2. `freshen(root, *, run=…, fetch=…) -> Fresh`:
