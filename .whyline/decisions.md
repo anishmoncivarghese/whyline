@@ -55742,3 +55742,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 666e58d3f22848da840d240b852942b2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-25T15:59:47.615Z"} -->
+
+## 2026-12-25 — Trigger RAAID collect in thread worker from ConsoleApp with per-session problem deduplication and DocsScreen delegation
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-13
+
+**Because:** Centralizing collect execution and problem dedup on WhylineConsoleApp ensures relay task finish/pause, relay plan finish, and SDLC approval all log to the relay log and show each problem once, while DocsScreen falls back to a local worker when hosted standalone
+
+**Rejected:**
+
+- Running collect directly in DocsScreen without delegating to ConsoleApp — would bypass the relay log and problem deduplication
+
+**Files:** src/whyline/console/tui.py, src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 432c085796b2440fa0858c81b538eaab -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T16:08:19.653Z"} -->
+
+## 2026-12-25 — RAAID-13 fails: two existing console tests regress
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-13
+
+**Because:** test_docs_done.py::test_raaid_jump_starts_a_fix_run_and_opens_the_settings fails (library.py:80 AttributeError on SimpleNamespace .set; #done-jump-raaid not found); test_tui.py::test_sandbox_pause_in_tui_shows_command_and_changes_no_file fails because _relay_finished now writes .whyline/raaid.jsonl. Both pass on the base commit.
+
+**Files:** src/whyline/sdlc/library.py, src/whyline/console/tui.py
+
+<!-- whyline-event: 9737c7d10e7f436e9d1a27b3c2800ee1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T16:53:09.310Z"} -->
+
+## 2026-12-25 — Tolerate SimpleNamespace stubs in _raaid_open_counts and stub trigger_raaid_collect in sandbox-pause no-file-change test
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** RAAID-13
+
+**Because:** Existing tests stub raaid_store.load with SimpleNamespace lacking .set, and test_sandbox_pause_in_tui_shows_command_and_changes_no_file asserts that the sandbox pause UI itself makes no file edits while RAAID collect is intentionally triggered on relay pauses
+
+**Rejected:**
+
+- Skipping RAAID collect on relay pauses — would break RAAID-13 requirement to collect when a relay task pauses
+
+**Files:** src/whyline/sdlc/library.py, tests/console/test_tui.py
+
+<!-- whyline-event: 5915f93c9502437aa4b1e899c8e10436 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T16:54:52.817Z"} -->
+
+## 2026-12-25 — RAAID-13 passes testing: triggers, log line, once-only problems, Docs count and Show in RAAID verified
+
+**Actor:** claude
+**Role:** tester
+**Task:** RAAID-13
+
+**Because:** Targeted suites (collect triggers, docs_screen, docs_done, tui, sdlc library, tests/sdlc, tests/raaid, raaid tab) all pass; the two earlier regressions are fixed. Full suite is too slow for the 10 min limit and was green to 29%.
+
+**Files:** src/whyline/sdlc/library.py
+
+<!-- whyline-event: ab0cd2aa70044046a62a0706c098bec7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-25T17:19:16.226Z"} -->
+
+## 2026-12-26 — Approve RAAID-13: collect triggers, once-only problems, Docs RAAID count and Show in RAAID
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RAAID-13
+
+**Because:** Diff matches spec; triggers on tick/pause/finish/approve call collect via worker, log line formatted, problems deduped, summary count and button present; targeted tests pass (47)
+
+**Files:** src/whyline/console/tui.py
+
+<!-- whyline-event: 45c32d2ba70545259fce9083a4a4f032 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T03:55:59.708Z"} -->

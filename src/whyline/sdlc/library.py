@@ -67,7 +67,23 @@ def _moved_to(root: Path, slug: str) -> str:
     return str(data.get("moved_to") or "") if isinstance(data, dict) else ""
 
 
-def _summary(found: docset.DocSet, moved_to: str = "") -> str:
+def _raaid_open_counts(root: Path) -> dict[str, int]:
+    """Open RAAID item count per document set slug."""
+    try:
+        from whyline.raaid import store as raaid_store
+
+        items = raaid_store.load(root)
+    except Exception:
+        return {}
+    counts: dict[str, int] = {}
+    for item in items:
+        item_set = getattr(item, "set", None)
+        if getattr(item, "status", None) == "open" and item_set:
+            counts[item_set] = counts.get(item_set, 0) + 1
+    return counts
+
+
+def _summary(found: docset.DocSet, moved_to: str = "", raaid_open: int = 0) -> str:
     if found.state == "moved":
         return f"{found.name} · Moved to {moved_to}" if moved_to else f"{found.name} · Moved"
     parts = [found.name, docset.Size(found.size).label]
@@ -81,6 +97,8 @@ def _summary(found: docset.DocSet, moved_to: str = "") -> str:
         parts.append("Built")
     if found.pr_url:
         parts.append("PR open")
+    if raaid_open > 0:
+        parts.append(f"RAAID {raaid_open} open")
     return " · ".join(parts)
 
 
@@ -97,10 +115,15 @@ def location_line(docs: Path, root: Path | None = None) -> str:
 def sets(root: Path) -> list[SetSummary]:
     """Every document set, newest first."""
     found = sorted(docset.all_sets(root), key=lambda s: (s.created, s.slug), reverse=True)
+    open_counts = _raaid_open_counts(root)
     out = []
     for s in found:
         moved = _moved_to(root, s.slug) if s.state == "moved" else ""
-        out.append(SetSummary(s.slug, s.name, s.size, s.created, _summary(s, moved), moved))
+        out.append(
+            SetSummary(
+                s.slug, s.name, s.size, s.created, _summary(s, moved, open_counts.get(s.slug, 0)), moved
+            )
+        )
     return out
 
 

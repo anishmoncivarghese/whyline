@@ -543,3 +543,44 @@ async def test_history_on_product_lists_dotted_versions_and_diffs_them(tmp_path,
     assert "v1.0" in listing and "v1.1" in listing
     diff = history_text(tmp_path, PRODUCT, "", ("1.1", "1.0"))
     assert "-Old." in diff and "+New." in diff
+
+
+async def test_show_in_raaid_opens_feature_and_dismisses(tmp_path, library):
+    opened: list[str] = []
+
+    class FeatureHost(Host):
+        def open_raaid_feature(self, slug: str | None = None) -> None:
+            opened.append(slug or "")
+
+    async with FeatureHost(_screen(tmp_path, set_slug="job-search")).run_test() as pilot:
+        screen = pilot.app.screen
+        btn = screen.query_one("#docs-raaid", Button)
+        assert btn.display
+        assert str(btn.label) == "Show in RAAID"
+        btn.press()
+        await pilot.pause()
+        assert opened == ["job-search"]
+
+
+async def test_approve_triggers_raaid_collect_once(tmp_path, library):
+    collected: list[str] = []
+
+    class CollectHost(Host):
+        def trigger_raaid_collect(self, root=None) -> None:
+            collected.append(str(root))
+
+    review_stub = SimpleNamespace(approve=lambda root, slug, kind, approver="": None)
+    runner_stub = SimpleNamespace(run=lambda root, slug, progress=None: None)
+    screen = _screen(
+        tmp_path,
+        set_slug="job-search",
+        kind="spec",
+        review=review_stub,
+        runner=runner_stub,
+    )
+    async with CollectHost(screen).run_test() as pilot:
+        btn = pilot.app.screen.query_one("#docs-approve", Button)
+        assert btn.display and not btn.disabled
+        btn.press()
+        await pilot.pause(0.3)
+        assert len(collected) == 1

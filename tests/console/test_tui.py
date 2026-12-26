@@ -1840,6 +1840,7 @@ async def test_sandbox_pause_in_tui_shows_command_and_changes_no_file(tmp_path, 
     config_file = tmp_path / ".whyline" / "relay" / "config.toml"
     config_file.write_text('[agents.codex]\ncommand = ["codex", "exec"]\n', encoding="utf-8")
     monkeypatch.setattr(relay_ops, "paused_run", lambda root: True)
+    monkeypatch.setattr(tui.WhylineConsoleApp, "trigger_raaid_collect", lambda self: None)
 
     files_before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 

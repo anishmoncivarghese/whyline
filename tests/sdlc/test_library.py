@@ -123,3 +123,19 @@ def test_a_moved_set_shows_where_it_went(tmp_path):
     (row,) = library.sets(tmp_path)
     assert row.summary == "Login · Moved to /projects/login"
     assert row.moved_to == "/projects/login"
+
+
+def test_summary_adds_raaid_open_count_when_set_has_open_items(tmp_path):
+    from whyline.raaid import store as raaid_store
+
+    _make(tmp_path, "Alpha", "2026-06-01T00:00:00+00:00", size="small")
+    _make(tmp_path, "Beta", "2026-05-01T00:00:00+00:00", size="small")
+
+    raaid_store.add(tmp_path, raaid_store.Kind.RISK, "Risk 1", by="you", set="alpha")
+    raaid_store.add(tmp_path, raaid_store.Kind.ACTION, "Action 1", by="you", set="alpha")
+    closed = raaid_store.add(tmp_path, raaid_store.Kind.ISSUE, "Closed 1", by="you", set="alpha")
+    raaid_store.close(tmp_path, closed.id, outcome="Fixed", reason="done", by="you")
+
+    rows = {s.slug: s for s in library.sets(tmp_path)}
+    assert rows["alpha"].summary.endswith("RAAID 2 open")
+    assert "RAAID" not in rows["beta"].summary

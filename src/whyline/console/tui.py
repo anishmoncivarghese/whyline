@@ -16,6 +16,34 @@ import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
+
+_RAAID_KIND_ORDER = (
+    ("risk", "risk", "risks"),
+    ("assumption", "assumption", "assumptions"),
+    ("action", "action", "actions"),
+    ("issue", "issue", "issues"),
+    ("dependency", "dependency", "dependencies"),
+)
+
+
+def _format_raaid_added(added: dict) -> str:
+    """Format `RAAID: 2 added (1 risk, 1 action)`; empty when nothing was added."""
+    counts: dict[str, int] = {}
+    for key, value in (added or {}).items():
+        name = key.value if hasattr(key, "value") else str(key)
+        n = int(value or 0)
+        if n > 0:
+            counts[name] = counts.get(name, 0) + n
+    total = sum(counts.values())
+    if total <= 0:
+        return ""
+    parts = []
+    for key, singular, plural in _RAAID_KIND_ORDER:
+        n = counts.get(key, 0)
+        if n > 0:
+            parts.append(f"{n} {singular if n == 1 else plural}")
+    return f"RAAID: {total} added ({', '.join(parts)})"
 
 try:
     from textual import events
@@ -1243,6 +1271,8 @@ class WhylineConsoleApp(App):
         self._manual_check: Any = None
         self._manual_fail_id: str | None = None
         self._manual_passed: bool = False
+        self._raaid_seen_problems: set[str] = set()
+        self._raaid_collector: Callable[[Path], Any] | None = None
         self._passed_manual_ids: set[str] = set()
         self._failed_manual_ids: set[str] = set()
         self._manual_exited: bool = False
@@ -2647,6 +2677,53 @@ class WhylineConsoleApp(App):
         panel = self._main_widget("#raaid-panel")
         if panel is not None:
             panel.show_issues(task)
+
+    def open_raaid_feature(self, slug: str | None = None) -> None:
+        del slug
+        if not self._files_on:
+            self._files_on = True
+            self._sync_split()
+            self._cb_fit()
+            self.call_after_refresh(self._cb_fit)
+        self._select_file_choice("raaid")
+        panel = self._main_widget("#raaid-panel")
+        if panel is not None:
+            panel._scope = "feature"
+            if panel.is_mounted:
+                panel.reload()
+
+    def trigger_raaid_collect(self, root: Path | None = None) -> None:
+        target = Path(root or self.session.root)
+
+        def _run() -> None:
+            try:
+                if self._raaid_collector is not None:
+                    result = self._raaid_collector(target)
+                else:
+                    from whyline.raaid import collect as raaid_collect
+
+                    result = raaid_collect.collect(target)
+            except Exception as exc:
+                result = SimpleNamespace(added={}, closed={}, problems=[str(exc)])
+            try:
+                self.call_from_thread(self._finish_raaid_collect, result)
+            except Exception:
+                pass
+
+        self.run_worker(_run, thread=True, exclusive=False, group="raaid-collect")
+
+    def _finish_raaid_collect(self, result: Any) -> None:
+        added_line = _format_raaid_added(getattr(result, "added", None) or {})
+        if added_line:
+            self.render_event(SessionEvent(kind="output", text=added_line))
+        for problem in getattr(result, "problems", None) or []:
+            text = str(problem).strip()
+            if text and text not in self._raaid_seen_problems:
+                self._raaid_seen_problems.add(text)
+                self.render_event(SessionEvent(kind="output", text=f"RAAID: {text}"))
+        panel = self._main_widget("#raaid-panel")
+        if panel is not None and getattr(panel, "is_mounted", False):
+            panel.reload()
 
     def _sync_relay_buttons(self) -> None:
         """Plan and Set up only make sense in Relay mode; Resume only when a
@@ -8928,6 +9005,8 @@ class WhylineConsoleApp(App):
         self._relay_progress = relay_ops.feed_progress(
             self._relay_progress, self._relay_status, line
         )
+        if re.search(r"ticked \S+ in the plan", line):
+            self.trigger_raaid_collect()
 
     def _relay_finished(self, code: int, text: str) -> None:
         self._relay = None
@@ -8997,6 +9076,7 @@ class WhylineConsoleApp(App):
             else:
                 task_id, checks = "release", []
             self._show_manual_checks(task_id, checks)
+            self.trigger_raaid_collect()
             return
 
         self._clear_manual_checks()
@@ -9019,6 +9099,7 @@ class WhylineConsoleApp(App):
             self.render_event(SessionEvent(kind="pause", text="\n".join(checklist_lines)))
             self._sync_mode_indicator()
             self._sync_relay_buttons()
+            self.trigger_raaid_collect()
             return
 
         mode = relay_ops.resolve_mode(self.session.root)
@@ -9033,10 +9114,14 @@ class WhylineConsoleApp(App):
         is_preflight_fail = bool(fail_lines) or is_dirty_fail
 
         if mode == "auto" and (is_pause or is_preflight_fail):
+            if is_pause:
+                self.trigger_raaid_collect()
             self._auto_resolve(pause_reason=pause_text or text, fail_lines=fail_lines)
             return
 
         if is_auto and (is_pause or is_dirty_fail):
+            if is_pause:
+                self.trigger_raaid_collect()
             self._recover_auto_relay(pause_reason=pause_text or text)
             return
 
@@ -9045,6 +9130,7 @@ class WhylineConsoleApp(App):
             if event.kind == "output":
                 self.render_event(SessionEvent(kind="output", text="Relay finished."))
                 self._end_run_flow("Auto run finished.")
+                self.trigger_raaid_collect()
                 if code == 0 and not (last_args and last_args[0] in ("done", "skip")):
                     self._release_after_plan()
             else:
@@ -9059,8 +9145,10 @@ class WhylineConsoleApp(App):
 
         if event.kind == "pause":
             self.render_event(event)
+            self.trigger_raaid_collect()
         elif event.kind == "output":
             self.render_event(SessionEvent(kind="output", text="Relay finished."))
+            self.trigger_raaid_collect()
             if code == 0 and not (last_args and last_args[0] in ("done", "skip")):
                 self._release_after_plan()
         else:

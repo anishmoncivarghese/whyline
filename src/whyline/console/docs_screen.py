@@ -41,7 +41,7 @@ CHANGELOG_DOC = "changelog"
 NOTHING = "Nothing to show yet."
 _ACTIONS = ("docs-check", "docs-open")
 _ALWAYS_ON = ("docs-history", "docs-export", "docs-close", "docs-rules")
-_SET_ACTIONS = ("docs-close-set", "docs-pr", "docs-switch", "docs-github", "docs-done-open", "docs-retro")
+_SET_ACTIONS = ("docs-close-set", "docs-pr", "docs-switch", "docs-github", "docs-done-open", "docs-retro", "docs-raaid")
 _REVIEW = (
     ("docs-approve", "Approve"),
     ("docs-changes", "Ask for changes"),
@@ -258,6 +258,7 @@ def set_actions(docs: Path, slug: str) -> set[str]:
     if found.state == "moved":
         return {"docs-switch"} if library._moved_to(docs, slug) else shown
     shown.add("docs-done-open")
+    shown.add("docs-raaid")
     if getattr(found, "accepted", None) or found.state in ("released", "built"):
         shown.add("docs-retro")  # accepted, or closed before Accept existed
     if not _github_recorded(docs, slug):
@@ -1008,6 +1009,7 @@ class DocsScreen(ModalScreen):
                 Button("Close set", id="docs-close-set"),
                 Button("Open pull request", id="docs-pr"),
                 Button("Done checklist", id="docs-done-open"),
+                Button("Show in RAAID", id="docs-raaid"),
                 Button("Retrospective", id="docs-retro"),
                 Button("Plan rules", id="docs-rules"),
                 Button("Switch to it", id="docs-switch"),
@@ -1204,6 +1206,8 @@ class DocsScreen(ModalScreen):
                 self._revealer(self._exported[0])
         elif button_id == "docs-done-open":
             self._open_done()
+        elif button_id == "docs-raaid":
+            self._show_in_raaid()
         elif button_id == "docs-retro":
             if self.entry.startswith(SET_PREFIX):
                 self.app.push_screen(RetroScreen(self.root, self.docs, self._slug(),
@@ -1420,8 +1424,30 @@ class DocsScreen(ModalScreen):
         url = self._pr_opener(root, docs, slug)
         return SimpleNamespace(state="pr", message=f"Pull request: {url}")
 
+    def _show_in_raaid(self) -> None:
+        if not self.entry.startswith(SET_PREFIX):
+            return
+        slug = self._slug()
+        opener = getattr(self.app, "open_raaid_feature", None)
+        self.dismiss(None)
+        if opener is not None:
+            opener(slug)
+
+    def _trigger_raaid_collect(self, root: Path) -> None:
+        trigger = getattr(self.app, "trigger_raaid_collect", None)
+        if trigger is not None:
+            trigger(root)
+            return
+        from whyline.raaid import collect as raaid_collect
+
+        self.run_worker(lambda: raaid_collect.collect(root), thread=True, group="raaid-collect")
+
     def _approve(self, root: Path, slug: str, kind: str, progress) -> object:
         self._review.approve(root, slug, kind, approver=self._approver)
+        try:
+            self.app.call_from_thread(self._trigger_raaid_collect, root)
+        except Exception:
+            pass
         if docset.load(self.docs, slug).mode == docset.Mode.HUMAN.value:
             return self._runner.run(root, slug, progress=progress)
         return None
@@ -1431,6 +1457,10 @@ class DocsScreen(ModalScreen):
         doc = found.document(kind)
         if doc is not None and doc["status"] == docset.Status.IN_REVIEW.value:
             self._review.approve(root, slug, kind, approver=self._approver)
+            try:
+                self.app.call_from_thread(self._trigger_raaid_collect, root)
+            except Exception:
+                pass
         self._review.set_mode(root, slug, docset.Mode.AUTO.value)
         return self._runner.run(root, slug, progress=progress)
 
