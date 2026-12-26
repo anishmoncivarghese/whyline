@@ -66,7 +66,7 @@ Rules every task keeps:
   5. A setting `start_from_latest` (default on) in the relay Settings screen and `whyline relay settings` turns the check off.
   Tests: each entry point calls `before_start` once and not on resume, the dialog's three choices, the CLI exit code and `--stale-ok`, the unattended pause, and the setting off skips the fetch.
 
-- [ ] GIT-3: Deliver as and Who merges settings
+- [x] GIT-3: Deliver as and Who merges settings
   Create `src/whyline/delivery.py` and `tests/test_delivery.py`. Edit `src/whyline/cli.py`, `src/whyline/console/relay_screens.py` (`RelaySetupScreen`), `src/whyline/console/settings_screen.py` and their tests.
   1. `deliver_as(root) -> str` (`pr` or `direct`): the saved value in `.whyline/delivery.toml` (`deliver = "pr" | "direct"`), else `pr` when `gitflow.on_github(root)` is "" and `direct` otherwise. A saved `pr` on a project that isn't on GitHub reads as `direct`. `save_deliver_as(root, value)` refuses `pr` with the `on_github` reason. Any other value raises `ValueError` naming it.
   2. `who_merges() -> str` (`you` or `auto`, default `you`) and `save_who_merges(value)`, in `~/.whyline/delivery.json` (global, not per project). `run_who_merges` overrides it for one relay run, stored with the run's other settings in `.whyline/relay/` (ignored by git).
