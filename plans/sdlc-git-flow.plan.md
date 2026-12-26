@@ -83,7 +83,7 @@ Rules every task keeps:
   5. `state(root, number, *, run) -> str`: `open`, `merged` or `closed`.
   Tests: `ensure` creating and editing, `checks` for each state, `merge` refusing on `failing`, `pending` and `none`, the exact argv of each call, and the body with and without a document set.
 
-- [ ] GIT-5: A worktree for each plan
+- [x] GIT-5: A worktree for each plan
   Edit `src/whyline/worktrees.py` and `tests/test_worktrees.py` only.
   1. Add the kind `relay` to `KINDS`. `make(root, "relay", plan_name, base="origin/main")` makes the branch `relay/<name>` (with the existing `-2`, `-3` suffix on a clash) from `base`, at `~/.whyline/worktrees/<project>/relay-<name>`. `base` defaults to today's behaviour for the other kinds.
   2. `for_plan(root, plan_name) -> Worktree | None`: the existing relay worktree for that plan, so a second Run resumes it instead of making another.
