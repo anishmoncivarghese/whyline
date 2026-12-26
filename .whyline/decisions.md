@@ -56061,3 +56061,47 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 10821a7c8a704c2ba121e6ab74586282 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:19:55.479Z"} -->
+
+## 2026-12-26 — Extract document_links in sdlc.close and pass PR bodies via temporary --body-file in release.pullrequest
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-4
+
+**Because:** Sharing document_links keeps sdlc.close.pr_body and release.pullrequest.body in sync on document set links; using --body-file avoids shell/argv limits on long plan bodies and cleans up the temp file in a finally block
+
+**Rejected:**
+
+- Duplicate link generation in pullrequest.py — risks drifting from sdlc.close.pr_body
+- Pass body inline with --body — spec requires --body-file for create and avoids argv length issues
+
+**Files:** src/whyline/release/pullrequest.py, src/whyline/sdlc/close.py
+
+<!-- whyline-event: 0cf851f612384ddcb798b50f24f276ca -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:27:08.906Z"} -->
+
+## 2026-12-26 — GIT-4 passes; 7 tests/sdlc/test_run_loop.py failures are a GIT-2 regression, not GIT-4
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-4
+
+**Because:** auto_run._launch gained a required keyword-only root in a88d934 (GIT-2) but sdlc/runner.py:464 still calls it without root, so 7 test_run_loop tests raise TypeError; GIT-4 files do not touch either. pullrequest.py matches the spec argv and states, and its 30 tests plus close/cli/docs_screen callers pass
+
+**Files:** src/whyline/sdlc/runner.py
+
+<!-- whyline-event: 77b4722d3ac040bcb8cc1d15bd85c6f2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:51:39.953Z"} -->
+
+## 2026-12-26 — GIT-4 approved: pullrequest helpers match spec; 30 tests pass
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-4
+
+**Because:** argv, ensure create/edit, checks states, merge refusal and state match the task; gh pr checks nonzero exit with JSON output is still parsed; test_run_loop failures are the separate GIT-2 regression
+
+**Files:** src/whyline/release/pullrequest.py
+
+<!-- whyline-event: 11cb88de8c5e424594e4305546f7ea8f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T17:52:10.371Z"} -->

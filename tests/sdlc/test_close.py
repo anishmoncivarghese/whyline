@@ -93,12 +93,17 @@ def test_close_refuses_an_unapproved_record_and_a_guarded_checkout(repo, monkeyp
 
 def test_pr_body_has_summary_table_gaps_and_links(repo):
     close.close(repo, "login")
-    body = close.pr_body(repo, repo, docset.load(repo, "login"))
+    found = docset.load(repo, "login")
+    body = close.pr_body(repo, repo, found)
     assert "A login form." in body and "No password reset." in body
     assert "Other" not in body.split("## Known gaps")[1].split("## Documents")[0]
     assert "## Requirements traceability" in body
-    assert "(docs/sdlc/login/build-record.md)" in body
-    assert "(plans/done/login.plan.md)" in body and "(plans/done/login.tests.md)" in body
+    links = close.document_links(repo, found)
+    assert any("(docs/sdlc/login/build-record.md)" in link for link in links)
+    assert any("(plans/done/login.plan.md)" in link for link in links)
+    assert any("(plans/done/login.tests.md)" in link for link in links)
+    for link in links:
+        assert link in body
 
 
 def test_pr_body_includes_the_done_checklist(repo):

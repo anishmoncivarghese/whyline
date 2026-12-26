@@ -98,6 +98,21 @@ def _done_markdown(root: Path, docs: Path, docset: DocSet) -> str:
         return ""
 
 
+def document_links(docs: Path, docset: DocSet) -> list[str]:
+    """Markdown bullet links for the document set's files and test plan."""
+    docs = Path(docs)
+    links: list[str] = []
+    for doc in docset.documents:
+        if (docs / doc["path"]).is_file() or doc["kind"] == "plan":
+            links.append(_link(docs, doc["path"]))
+    tests = f"{DONE_DIR}/{docset.slug}.tests.md"
+    if not (docs / tests).is_file():
+        tests = f"{PLANS_DIR}/{docset.slug}.tests.md"
+    if (docs / tests).is_file():
+        links.append(_link(docs, tests))
+    return links
+
+
 def pr_body(root: Path, docs: Path, docset: DocSet) -> str:
     """What was built, the traceability table, Known gaps, the Done checklist and links to the set's documents."""
     folder = docs / docset_mod.SDLC_DIR / docset.slug
@@ -120,15 +135,8 @@ def pr_body(root: Path, docs: Path, docset: DocSet) -> str:
         *([checked, ""] if checked else []),
         "## Documents",
         "",
+        *document_links(docs, docset),
     ]
-    for doc in docset.documents:
-        if (docs / doc["path"]).is_file() or doc["kind"] == "plan":
-            parts.append(_link(docs, doc["path"]))
-    tests = f"{DONE_DIR}/{docset.slug}.tests.md"
-    if not (docs / tests).is_file():
-        tests = f"{PLANS_DIR}/{docset.slug}.tests.md"
-    if (docs / tests).is_file():
-        parts.append(_link(docs, tests))
     return "\n".join(parts).rstrip() + "\n"
 
 
