@@ -55926,3 +55926,50 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 17d06be74c2f4c4e8c7d31d4d0b4586c -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T08:24:14.192Z"} -->
+
+## 2026-12-26 — freshen delegates git fetch through run when fetch is None, and only ever runs fetch and merge --ff-only as mutating git commands
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-1
+
+**Because:** Callers passing a fake run without a separate fetch override still intercept fetch, and the module guarantees no pull/reset/checkout/rebase is ever executed
+
+**Rejected:**
+
+- Always call default_fetch when fetch is None — bypasses injected run in tests
+
+**Files:** src/whyline/gitflow.py
+
+<!-- whyline-event: 44f8087878bd4bdf9c19a856d542f96b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T08:26:20.444Z"} -->
+
+## 2026-12-26 — GIT-1 freshen, may_start, on_github and default_branch match the spec
+
+**Actor:** grok
+**Role:** tester
+**Task:** GIT-1
+
+**Because:** Task tests passed, an independent real-git probe covered every state plus GitHub/non-GitHub/no-remote, and the full suite exited 0. Stale main fast-forwards when clean and refuses when dirty; only fetch and merge --ff-only mutate.
+
+**Rejected:**
+
+- fail for off_main and diverged only covered by fakes — verified on real git in tmp repos
+
+**Files:** src/whyline/gitflow.py, tests/test_gitflow.py
+
+<!-- whyline-event: aa0a5082b2d7468caf3d5c50cf4f8286 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T15:36:09.907Z"} -->
+
+## 2026-12-26 — GIT-1 gitflow.py approved: states, default-branch order, ff-only-only mutation and on_github match the spec
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-1
+
+**Because:** Read the diff against every spec point; tests/test_gitflow.py (6 tests, real git in tmp repos plus fake run asserting only fetch and merge --ff-only mutate) pass on my run. Only new files touched.
+
+**Files:** src/whyline/gitflow.py, tests/test_gitflow.py
+
+<!-- whyline-event: e5e48029400f45f79c1815fc5f698e71 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T15:46:44.119Z"} -->
