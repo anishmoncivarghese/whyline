@@ -204,7 +204,10 @@ def diagnose(root: Path | str, run_id: object, *, run: Callable[..., object],
         str(n.get("message", "")) for n in notes if isinstance(n, dict)
     ) if isinstance(notes, list) else ""
 
-    if (not any(s.get("conclusion") for s in steps)
+    # GitHub also puts a "capacity constraints" note on jobs that did run, so a
+    # failed step always means the job got a machine.
+    if failed_step is None and (
+            not any(s.get("conclusion") for s in steps)
             or "not acquired by Runner" in messages or "capacity" in messages):
         failure.cause = NO_RUNNER
         return failure

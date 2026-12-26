@@ -58,6 +58,17 @@ def test_no_conclusion_on_any_step_is_no_runner_without_annotations(tmp_path):
     assert diagnose(tmp_path, 7, run=fake_gh(steps=[])).cause == "no-runner"
 
 
+def test_a_capacity_note_on_a_job_that_ran_is_still_a_test_failure(tmp_path):
+    run = fake_gh(steps=steps(("Set up job", "success"), ("Run pytest", "failure")),
+                  annotations=["Process completed with exit code 1.",
+                               "Due to capacity constraints, jobs targeting macOS arm64 runners "
+                               "may experience longer queue times."],
+                  failed_log="FAILED tests/a.py::test_one - assert 1\n")
+    failure = diagnose(tmp_path, 7, run=run)
+    assert failure.cause == "tests"
+    assert failure.tests == ["tests/a.py::test_one"]
+
+
 def test_job_over_its_limit_is_timeout(tmp_path):
     run = fake_gh(steps=steps(("Run pytest", "cancelled")),
                   annotations=["The job running on runner X exceeded the maximum execution "

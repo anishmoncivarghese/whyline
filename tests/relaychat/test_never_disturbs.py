@@ -57,6 +57,9 @@ def repo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     root.mkdir()
     _git(root, "init", "-q")
+    # Git's background tidy-up after a commit would change .git during the checks.
+    _git(root, "config", "maintenance.auto", "false")
+    _git(root, "config", "gc.auto", "0")
     (root / "a.txt").write_text("one\n")
     _git(root, "add", "a.txt")
     _git(root, "commit", "-q", "-m", "first")
