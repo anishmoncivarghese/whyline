@@ -55909,3 +55909,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 9a5c468a2e5a484796a48db5b0bc914c -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T06:08:55.360Z"} -->
+
+## 2026-12-26 — A CI job with a failed step always got a machine, so capacity notes never mark it as no-runner
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** RELEASE-0.3.91
+
+**Because:** v0.3.91 stopped on one failed macOS test but whyline said GitHub had no Mac; GitHub adds a capacity note to jobs that ran
+
+**Rejected:**
+
+- Match only the 'not acquired by Runner' text — jobs that never start can carry other wording
+
+**Files:** src/whyline/release/ci_failure.py
+
+<!-- whyline-event: 17d06be74c2f4c4e8c7d31d4d0b4586c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T08:24:14.192Z"} -->
