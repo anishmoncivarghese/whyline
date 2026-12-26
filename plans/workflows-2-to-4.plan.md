@@ -3,7 +3,7 @@
 
 Merged on 2026-11-01 from three plans, in run order: workflows-2-connections (WF-14..20), workflows-4-tools (WF-27..34) and workflows-3-telegram (WF-21..26). Spec: `docs/superpowers/specs/2026-10-29-workflows-design.md`. Part 1 must come before Part 2; Part 3 could run either side of Part 2. Press Release when it finishes.
 
-Runs after `plans/architecture.plan.md`, and before `plans/job-search-5a-companies-cv.plan.md`. It needs agent-tools released. Changed 2026-11-10: the credential store (WF-14), the MCP registry and import (most of WF-27) and the MCP client (WF-28) moved there as TLS-1, TLS-3 and TLS-4, in `whyline.credentials` and `whyline.tools`, shared with Agents. This plan keeps the Workflows side: workflows as users of credentials and servers, the `mcp` step, the picker and the docs.
+Runs after `plans/architecture.plan.md`, and before `plans/job-search-5-setup.plan.md`. It needs agent-tools released. Changed 2026-11-10: the credential store (WF-14), the MCP registry and import (most of WF-27) and the MCP client (WF-28) moved there as TLS-1, TLS-3 and TLS-4, in `whyline.credentials` and `whyline.tools`, shared with Agents. This plan keeps the Workflows side: workflows as users of credentials and servers, the `mcp` step, the picker and the docs.
 
 This file is the plan Relay runs. Each task is one `- [ ] ID: title` item. Detail lines stay indented. Do not add another checkbox line anywhere in this file. Do not implement from this plan until Relay starts the task. Each part keeps its own intro and rules; read the intro of the part a task is in before starting it.
 
