@@ -128,6 +128,8 @@ class ProviderSettingsScreen(ModalScreen):
         save_safety: Callable[..., object] | None = None,
         agents: dict | None = None,
         save_agents: Callable[[str], object] | None = None,
+        start_from_latest: bool | None = None,
+        save_start_from_latest: Callable[[bool], object] | None = None,
     ) -> None:
         """``chat`` shows the Relay chat section: ``choices`` (agent names),
         ``agent`` (str | None), ``timeout_seconds`` and ``snapshot_chars``.
@@ -145,6 +147,12 @@ class ProviderSettingsScreen(ModalScreen):
         self._save_chat = save_chat
         self._safety = dict(safety) if safety is not None and save_safety is not None else None
         self._save_safety = save_safety
+        self._start_from_latest = (
+            bool(start_from_latest)
+            if start_from_latest is not None and save_start_from_latest is not None
+            else None
+        )
+        self._save_start_from_latest = save_start_from_latest
         raw = records or {}
         self._records = {
             agent: dict(raw[agent]) if isinstance(raw.get(agent), dict) else {}
@@ -179,6 +187,7 @@ class ProviderSettingsScreen(ModalScreen):
                 *rows,
                 *self._chat_widgets(),
                 *self._safety_widgets(),
+                *self._gitflow_widgets(),
                 *self._agents_widgets(),
                 id="ss-body",
             ),
@@ -312,6 +321,26 @@ class ProviderSettingsScreen(ModalScreen):
             ),
         ]
 
+    def _gitflow_widgets(self) -> list:
+        if self._start_from_latest is None:
+            return []
+        return [
+            Label("Relay start", id="ss-gitflow-section", classes="ss-section-title"),
+            Horizontal(
+                Checkbox(
+                    "Start from latest",
+                    value=self._start_from_latest,
+                    id="ss-start-from-latest",
+                ),
+                Static(
+                    "Fetch and fast-forward before starting a relay.",
+                    classes="ss-status",
+                    markup=False,
+                ),
+                classes="ss-row",
+            ),
+        ]
+
     def _safety_changes(self) -> dict:
         """Values that differ from what the section opened with; raises ValueError."""
         if self._safety is None:
@@ -434,16 +463,27 @@ class ProviderSettingsScreen(ModalScreen):
         completed = {agent: dict(result) for agent, result in self._completed.items()}
         button = self.query_one("#ss-save", Button)
         button.disabled = True
-        saved_chat = saved_safety = saved_agents = False
+        saved_chat = saved_safety = saved_agents = saved_gitflow = False
+        new_start_from_latest = self._start_from_latest
         try:
             changes = self._chat_changes()
             safety_changes = self._safety_changes()
+            if self._start_from_latest is not None:
+                new_start_from_latest = bool(
+                    self.query_one("#ss-start-from-latest", Checkbox).value
+                )
             if changes:
                 self._save_chat(changes)
                 saved_chat = True
             if safety_changes:
                 self._save_safety(**safety_changes)
                 saved_safety = True
+            if (
+                self._start_from_latest is not None
+                and new_start_from_latest != self._start_from_latest
+            ):
+                self._save_start_from_latest(bool(new_start_from_latest))
+                saved_gitflow = True
             if self._agents is not None and self._agents_folder != self._agents.get("folder"):
                 self._save_agents(self._agents_folder)
                 saved_agents = True
@@ -459,6 +499,11 @@ class ProviderSettingsScreen(ModalScreen):
                 before = {name: self._safety.get(name) for name in safety_changes}
                 try:
                     self._save_safety(**before)
+                except Exception:
+                    pass
+            if saved_gitflow:
+                try:
+                    self._save_start_from_latest(bool(self._start_from_latest))
                 except Exception:
                     pass
             if saved_agents:

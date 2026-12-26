@@ -1420,7 +1420,14 @@ def _repository_failures(root: Path) -> list:
     return [check for check in checks if check.status == "FAIL"]
 
 
-def _launch(current: dict, *, launcher, saved_phase: str | None) -> dict:
+def _launch(
+    current: dict,
+    *,
+    root: Path,
+    launcher,
+    saved_phase: str | None,
+    progress=None,
+) -> dict:
     """Call the injected launcher once when preflight has just passed.
 
     A checkpoint that is already `relay` has launched. Resume re-runs
@@ -1430,6 +1437,15 @@ def _launch(current: dict, *, launcher, saved_phase: str | None) -> dict:
     if saved_phase != "relay":
         if launcher is None:
             raise ValueError("launcher is required")
+        from whyline import gitflow
+
+        fresh = gitflow.before_start(root)
+        if fresh.state in ("behind_dirty", "diverged"):
+            reason = fresh.detail or f"Cannot start relay ({fresh.state})."
+            _emit(progress, reason)
+            return _mark_pause(current, "preflight", reason)
+        if fresh.state in ("updated", "offline", "off_main") and fresh.detail:
+            _emit(progress, fresh.detail)
         launcher(["start"])
     _clear_pause(current)
     current["phase"] = "relay"
@@ -1517,7 +1533,9 @@ def run(
             return current
         if _cancelled(cancel_event):
             return _as_stopped(root, current)
-        current = _launch(current, launcher=launcher, saved_phase=saved_phase)
+        current = _launch(
+            current, root=root, launcher=launcher, saved_phase=saved_phase, progress=progress
+        )
         return _save(root, current)
     except relay_agents.AgentCancelled:
         if not isinstance(current, dict):

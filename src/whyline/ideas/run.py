@@ -348,6 +348,15 @@ def start_task(
             bot._enqueue(conn, chat_id, "message", fail_text)
         return StartResult(False, fail_text)
 
+    from whyline import gitflow
+
+    fresh = gitflow.before_start(root)
+    if fresh.state in ("behind_dirty", "diverged"):
+        reason = fresh.detail or f"Cannot start relay ({fresh.state})."
+        if chat_id is not None:
+            bot._enqueue(conn, chat_id, "message", reason)
+        return StartResult(False, reason)
+
     launch_args = ["start"]
     if plan:
         launch_args.extend(["--plan", plan])

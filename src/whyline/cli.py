@@ -2288,6 +2288,8 @@ def cmd_agents(args: argparse.Namespace) -> int:
 
 
 def cmd_relay(args: argparse.Namespace) -> int:
+    if args.args and args.args[0] == "settings":
+        return _relay_settings(args.args[1:])
     try:
         from whyline_relay import cli as relay_cli
     except ModuleNotFoundError as error:
@@ -2297,9 +2299,58 @@ def cmd_relay(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     if args.args and args.args[0] == "rounds":
         return _relay_rounds(args.args[1:])
-    if args.args and args.args[0] in ("start", "resume"):
-        _commit_raaid_log(args.args)
-    return relay_cli.main(args.args or [], prog="whyline relay")
+    relay_args = list(args.args or [])
+    if relay_args and relay_args[0] == "start" and not ({"--help", "-h"} & set(relay_args)):
+        stale_ok = "--stale-ok" in relay_args
+        if stale_ok:
+            relay_args = [arg for arg in relay_args if arg != "--stale-ok"]
+        from whyline import gitflow
+
+        root = _relay_repo_root(relay_args)
+        fresh = gitflow.before_start(root)
+        if fresh.detail:
+            print(fresh.detail)
+        if fresh.state in ("behind_dirty", "diverged") and not stale_ok:
+            print("Use --stale-ok to start anyway.", file=sys.stderr)
+            return 2
+    if relay_args and relay_args[0] in ("start", "resume"):
+        _commit_raaid_log(relay_args)
+    return relay_cli.main(relay_args, prog="whyline relay")
+
+
+def _relay_repo_root(argv: list[str]) -> Path:
+    root = Path.cwd()
+    for i, arg in enumerate(argv):
+        if arg == "--repo" and i + 1 < len(argv):
+            root = Path(argv[i + 1])
+        elif arg.startswith("--repo="):
+            root = Path(arg.removeprefix("--repo="))
+    return root
+
+
+def _relay_settings(rest: list[str]) -> int:
+    """`whyline relay settings [start_from_latest on|off]`."""
+    from whyline import gitflow
+
+    if not rest:
+        state = "on" if gitflow.start_from_latest() else "off"
+        print(f"start_from_latest: {state}")
+        return EXIT_OK
+    key = rest[0].replace("-", "_")
+    if key == "start_from_latest" and len(rest) == 2:
+        raw = rest[1].strip().lower()
+        if raw in ("on", "true", "1", "yes"):
+            value = True
+        elif raw in ("off", "false", "0", "no"):
+            value = False
+        else:
+            print(f"start_from_latest must be on or off, not {rest[1]!r}", file=sys.stderr)
+            return EXIT_ERROR
+        gitflow.save_start_from_latest(value)
+        print(f"start_from_latest: {'on' if value else 'off'}")
+        return EXIT_OK
+    print("usage: whyline relay settings [start_from_latest on|off]", file=sys.stderr)
+    return EXIT_ERROR
 
 
 def _commit_raaid_log(argv: list[str]) -> None:
@@ -2308,13 +2359,7 @@ def _commit_raaid_log(argv: list[str]) -> None:
         return
     from whyline.raaid import store as raaid_store
 
-    root = Path.cwd()
-    for i, arg in enumerate(argv):
-        if arg == "--repo" and i + 1 < len(argv):
-            root = Path(argv[i + 1])
-        elif arg.startswith("--repo="):
-            root = Path(arg.removeprefix("--repo="))
-    raaid_store.commit_log(root)
+    raaid_store.commit_log(_relay_repo_root(argv))
 
 
 def _relay_rounds(rest: list[str]) -> int:

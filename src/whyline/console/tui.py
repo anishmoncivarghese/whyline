@@ -355,6 +355,50 @@ class ConfirmScreen(ModalScreen):
         self.dismiss(event.button.id == "confirm")
 
 
+class FreshStartScreen(ModalScreen):
+    """Shown when `gitflow.before_start` returns `behind_dirty` or `diverged`."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    DEFAULT_CSS = """
+    FreshStartScreen { align: center middle; }
+    FreshStartScreen > Vertical {
+        width: 76; height: auto; padding: 1 2;
+        border: thick $warning; background: $surface;
+    }
+    FreshStartScreen Label { width: 100%; }
+    FreshStartScreen Horizontal { height: auto; margin-top: 1; }
+    FreshStartScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, fresh) -> None:
+        super().__init__()
+        self._fresh = fresh
+
+    def compose(self) -> ComposeResult:
+        buttons = []
+        if self._fresh.state == "diverged":
+            buttons.append(Button("Push them first", id="fresh-push", variant="primary"))
+        buttons.append(Button("Start anyway", id="fresh-anyway", variant="warning"))
+        buttons.append(Button("Cancel", id="fresh-cancel"))
+        yield Vertical(
+            Label(self._fresh.detail or f"Checkout is {self._fresh.state}."),
+            Horizontal(*buttons),
+        )
+
+    def action_cancel(self) -> None:
+        self.dismiss("cancel")
+
+    def on_button_pressed(self, event: "Button.Pressed") -> None:
+        event.stop()
+        mapping = {
+            "fresh-push": "push",
+            "fresh-anyway": "anyway",
+            "fresh-cancel": "cancel",
+        }
+        self.dismiss(mapping.get(event.button.id, "cancel"))
+
+
 class ReleaseTaskScreen(ConfirmScreen):
     """The "Release done…" popup: "run" starts the release here, "done" and
     "skip" answer the paused release task, None cancels."""
@@ -5539,7 +5583,7 @@ class WhylineConsoleApp(App):
     def _open_settings(self) -> None:
         from pathlib import Path
 
-        from whyline import account, relaysafety
+        from whyline import account, gitflow, relaysafety
         from whyline.agents import defaults
         from whyline.console.settings_screen import ProviderSettingsScreen
         from whyline.relaychat import agent_choice
@@ -5568,6 +5612,8 @@ class WhylineConsoleApp(App):
                 save_safety=relaysafety.save,
                 agents={"folder": str(defaults.folder()), "home": str(Path.home())},
                 save_agents=defaults.set_folder,
+                start_from_latest=gitflow.start_from_latest(),
+                save_start_from_latest=gitflow.save_start_from_latest,
             ),
             self._settings_closed,
         )
@@ -8906,7 +8952,37 @@ class WhylineConsoleApp(App):
                     return f"Did you mean {combined}?"
         return None
 
-    def _launch_relay(self, args: list[str], *, auto: bool = False) -> None:
+    def _prompt_fresh_start(self, fresh, args: list[str], *, auto: bool = False) -> None:
+        def on_choice(choice: str | None) -> None:
+            if choice == "anyway":
+                self._launch_relay(args, auto=auto, _skip_fresh=True)
+            elif choice == "push":
+                def on_confirm(ok: bool | None) -> None:
+                    if not ok:
+                        return
+                    from whyline import gitflow
+
+                    pushed, err = gitflow.push(self.session.root)
+                    if not pushed:
+                        self.render_event(SessionEvent(
+                            kind="error", text=f"Push failed: {err}"
+                        ))
+                        return
+                    self._launch_relay(args, auto=auto, _skip_fresh=False)
+
+                self.push_screen(
+                    ConfirmScreen(
+                        f"{fresh.detail}. Push them to GitHub now?",
+                        "Push",
+                    ),
+                    on_confirm,
+                )
+
+        self.push_screen(FreshStartScreen(fresh), on_choice)
+
+    def _launch_relay(
+        self, args: list[str], *, auto: bool = False, _skip_fresh: bool = False
+    ) -> None:
         """Start/Resume, from a button or typed. One relay at a time: ours,
         or one started elsewhere (a terminal) that running.live still sees."""
         hint = self._relay_flag_hint(args)
@@ -8957,6 +9033,16 @@ class WhylineConsoleApp(App):
             self.render_event(SessionEvent(
                 kind="error", text=f"A relay is already running here ({other})."))
             return
+        if args and args[0] == "start" and not _skip_fresh and not auto:
+            from whyline import gitflow
+
+            fresh = gitflow.before_start(self.session.root)
+            if fresh.state in ("updated", "offline", "off_main"):
+                if fresh.detail:
+                    self.render_event(SessionEvent(kind="output", text=fresh.detail))
+            elif fresh.state in ("behind_dirty", "diverged"):
+                self._prompt_fresh_start(fresh, args, auto=auto)
+                return
         self._pause_requested = False
         self._quit_when_paused = False
         self._relay = RelayProcess(

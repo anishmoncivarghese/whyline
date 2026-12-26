@@ -55973,3 +55973,47 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: e5e48029400f45f79c1815fc5f698e71 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T15:46:44.119Z"} -->
+
+## 2026-12-26 — Store start_from_latest in ~/.whyline/gitflow.toml and skip Console before_start when auto=True
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-2
+
+**Because:** A dedicated global gitflow.toml keeps start_from_latest independent of relaysafety and respects Path.home() in tests; skipping before_start in _launch_relay when auto=True prevents double-fetching because auto_run._launch already called before_start
+
+**Rejected:**
+
+- Store start_from_latest in relaysafety.toml — mixes git flow with battery/wake safeguards
+- Call before_start in _launch_relay even when auto=True — would fetch twice during Auto runs
+
+**Files:** src/whyline/gitflow.py, src/whyline/console/tui.py
+
+<!-- whyline-event: 18b77bee2f814b37879f4c02a4e4d526 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T16:02:03.655Z"} -->
+
+## 2026-12-26 — GIT-2 passes: before_start wired into CLI, Console, auto_run, ideas; resume skips it
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-2
+
+**Because:** 18 task tests pass; the CLI, ideas, relay, console, auto_run and settings suites pass; diff matches spec (exit 2 + stale-ok line, dialog 3 choices, auto pause, setting off skips fetch). Full single-run suite exceeded the 10 min limit, so I ran the affected suites instead.
+
+**Files:** src/whyline/gitflow.py
+
+<!-- whyline-event: 70b59ab554a94ba5842685487486ec20 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T16:24:25.885Z"} -->
+
+## 2026-12-26 — GIT-2 approved: before_start wired into CLI, Console, auto_run, ideas; resume skips it
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-2
+
+**Because:** Diff matches spec (exit 2 + stale-ok line, 3-choice dialog, auto pause, idea reply, start_from_latest setting in CLI and Settings screen); task and affected suites pass on my run
+
+**Files:** src/whyline/gitflow.py
+
+<!-- whyline-event: 91f3feee19364784b0a6e7f2225e9c11 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T16:26:22.284Z"} -->

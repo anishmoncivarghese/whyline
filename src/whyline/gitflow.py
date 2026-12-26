@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -210,4 +212,67 @@ def on_github(root: Path | str, *, run: Run = default_run) -> str:
     return ""
 
 
-__all__ = ["Fresh", "Result", "default_branch", "freshen", "may_start", "on_github"]
+def _settings_path(base: Path | None = None) -> Path:
+    root = Path(base) if base is not None else Path.home() / ".whyline"
+    return root / "gitflow.toml"
+
+
+def start_from_latest(base: Path | None = None) -> bool:
+    """Whether a relay start fetches and checks `origin/<default>` first (default True)."""
+    path = _settings_path(base)
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    value = data.get("start_from_latest", True)
+    return value if isinstance(value, bool) else True
+
+
+def save_start_from_latest(value: bool, base: Path | None = None) -> bool:
+    """Persist `start_from_latest` in `~/.whyline/gitflow.toml`."""
+    if not isinstance(value, bool):
+        raise ValueError(f"start_from_latest must be a boolean, not {value!r}")
+    target = _settings_path(base)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    rendered = f"start_from_latest = {'true' if value else 'false'}\n"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(rendered)
+    temporary.replace(target)
+    return value
+
+
+def before_start(
+    root: Path | str,
+    *,
+    run: Run = default_run,
+    fetch: Fetch | None = None,
+) -> Fresh:
+    """Bring the checkout up to date before a relay starts, unless `start_from_latest` is off."""
+    if not start_from_latest():
+        return Fresh("current", "")
+    return freshen(root, run=run, fetch=fetch)
+
+
+def push(root: Path | str, *, run: Run = default_run) -> tuple[bool, str]:
+    """Push the current branch to `origin`. Returns `(ok, error_detail)`."""
+    res = _git(run, Path(root), "push")
+    if _ok(res):
+        return True, ""
+    detail = _out(res, "stderr") or _out(res) or "git push failed"
+    return False, detail
+
+
+__all__ = [
+    "Fresh",
+    "Result",
+    "before_start",
+    "default_branch",
+    "freshen",
+    "may_start",
+    "on_github",
+    "push",
+    "save_start_from_latest",
+    "start_from_latest",
+]
