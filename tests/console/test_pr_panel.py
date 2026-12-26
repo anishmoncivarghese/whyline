@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from textual.app import App, ComposeResult
+from textual.widgets import Button, Static
+
+from whyline import cli, delivery, gitflow
+from whyline.console import pr_panel
+from whyline.console.pr_panel import PullRequestPanel
+from whyline.release import pullrequest
+from whyline.release.pullrequest import Checks, PullRequest
+
+
+def _ok(stdout: str = "", stderr: str = "") -> SimpleNamespace:
+    return SimpleNamespace(returncode=0, stdout=stdout, stderr=stderr)
+
+
+def _fail(stderr: str = "boom") -> SimpleNamespace:
+    return SimpleNamespace(returncode=1, stdout="", stderr=stderr)
+
+
+def _make_worktree(tmp_path: Path, *, plan_done: bool = True) -> Path:
+    wt = tmp_path / "relay-login"
+    wt.mkdir(parents=True)
+    (wt / ".git").write_text("gitdir: /tmp/fake\n", encoding="utf-8")
+    plans = wt / "plans"
+    plans.mkdir()
+    tick = "x" if plan_done else " "
+    (plans / "login.plan.md").write_text(
+        f"# Login flow\n\n- [{tick}] LOG-1: Add login\n- [{tick}] LOG-2: Add logout\n",
+        encoding="utf-8",
+    )
+    return wt
+
+
+def test_open_plan_pr_pushes_and_ensures_once_and_saves_record(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    calls: list[list[str]] = []
+
+    def fake_run(argv, cwd=None):
+        calls.append(list(argv))
+        if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+            return _ok("relay/login\n")
+        if argv[:3] == ["git", "symbolic-ref", "--short"]:
+            return _ok("origin/main\n")
+        if argv[:2] == ["git", "push"]:
+            return _ok()
+        return _ok()
+
+    ensured: list[tuple] = []
+
+    def fake_ensure(root, branch, base, title, body, *, run=None):
+        ensured.append((Path(root), branch, base, title, body))
+        return PullRequest(number=42, url="https://github.com/o/r/pull/42")
+
+    monkeypatch.setattr(pullrequest, "ensure", fake_ensure)
+
+    pr = pr_panel.open_plan_pr(wt, run=fake_run, mode="auto")
+    assert pr == PullRequest(number=42, url="https://github.com/o/r/pull/42")
+
+    push_calls = [c for c in calls if c[:2] == ["git", "push"]]
+    assert push_calls == [["git", "push", "-u", "origin", "relay/login"]]
+
+    assert len(ensured) == 1
+    _, branch, base, title, body = ensured[0]
+    assert branch == "relay/login"
+    assert base == "main"
+    assert title == "Login flow"
+    assert "# Login flow" in body
+    assert "- [x] LOG-1: Add login" in body
+
+    saved = pr_panel.load_pr(wt)
+    assert saved is not None
+    assert saved.number == 42
+    assert saved.url == "https://github.com/o/r/pull/42"
+    assert pr_panel.pr_record_path(wt).is_file()
+
+
+def test_open_plan_pr_confirms_in_ask_mode(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    calls: list[list[str]] = []
+
+    def fake_run(argv, cwd=None):
+        calls.append(list(argv))
+        if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+            return _ok("relay/login\n")
+        if argv[:3] == ["git", "symbolic-ref", "--short"]:
+            return _ok("origin/main\n")
+        return _ok()
+
+    ensured: list[str] = []
+    monkeypatch.setattr(
+        pullrequest,
+        "ensure",
+        lambda root, branch, base, title, body, *, run=None: (
+            ensured.append(branch),
+            PullRequest(number=7, url="https://github.com/o/r/pull/7"),
+        )[1],
+    )
+
+    # Decline first confirm (push) -> neither push nor ensure runs
+    questions: list[str] = []
+    pr = pr_panel.open_plan_pr(
+        wt, run=fake_run, mode="ask", confirm=lambda q: (questions.append(q), False)[1]
+    )
+    assert pr is None
+    assert len(questions) == 1
+    assert "relay/login" in questions[0]
+    assert not any(c[:2] == ["git", "push"] for c in calls)
+    assert ensured == []
+
+    # Accept push, decline PR open -> push runs, ensure does not
+    answers = iter([True, False])
+    questions.clear()
+    pr = pr_panel.open_plan_pr(
+        wt, run=fake_run, mode="ask", confirm=lambda q: (questions.append(q), next(answers))[1]
+    )
+    assert pr is None
+    assert len(questions) == 2
+    assert any(c[:2] == ["git", "push"] for c in calls)
+    assert ensured == []
+
+    # Accept both -> both run
+    answers = iter([True, True])
+    questions.clear()
+    pr = pr_panel.open_plan_pr(
+        wt, run=fake_run, mode="step", confirm=lambda q: (questions.append(q), next(answers))[1]
+    )
+    assert pr == PullRequest(number=7, url="https://github.com/o/r/pull/7")
+    assert len(questions) == 2
+    assert ensured == ["relay/login"]
+
+
+class _PanelHostApp(App):
+    def __init__(self, panel: PullRequestPanel) -> None:
+        super().__init__()
+        self.panel = panel
+        self.ready_events: list[str] = []
+        self.rcr_events: list[tuple[str, list[str]]] = []
+        self.back_clicked = False
+        self.merge_clicked = False
+
+    def compose(self) -> ComposeResult:
+        yield self.panel
+
+    def on_pull_request_panel_ready_to_merge(self, event: PullRequestPanel.ReadyToMerge) -> None:
+        self.ready_events.append(event.text)
+
+    def on_pull_request_panel_rcr_requested(self, event: PullRequestPanel.RcrRequested) -> None:
+        self.rcr_events.append((event.action, event.failed))
+
+    def on_pull_request_panel_back_requested(self, _event: PullRequestPanel.BackRequested) -> None:
+        self.back_clicked = True
+
+    def on_pull_request_panel_merge_requested(self, _event: PullRequestPanel.MergeRequested) -> None:
+        self.merge_clicked = True
+
+
+@pytest.mark.asyncio
+async def test_panel_states_pending_failing_passing_and_wait_card(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    delivery.save_who_merges("you", base=tmp_path / "home" / ".whyline")
+
+    wait_cards: list[tuple[Path, PullRequest]] = []
+    opened_urls: list[str] = []
+
+    panel = PullRequestPanel(
+        poll_interval=30.0,
+        open_url=lambda url: opened_urls.append(url),
+        notify_wait_card=lambda root, pr: (wait_cards.append((root, pr)), True)[1],
+    )
+    app = _PanelHostApp(panel)
+    pr = PullRequest(number=19, url="https://github.com/o/r/pull/19")
+
+    async with app.run_test() as pilot:
+        # 1. Pending state
+        panel.show_pr(wt, pr, project_name="myproj", initial_checks=Checks(state="pending"))
+        await pilot.pause()
+
+        assert panel.display is True
+        assert panel.query_one("#pr-merge", Button).disabled is True
+        assert panel.query_one("#pr-panel-rcr").display is False
+        assert panel.query_one("#pr-panel-ready").display is False
+        assert panel._poll_timer is not None
+        assert str(panel.query_one("#pr-back", Button).label) == "Back to myproj"
+
+        # 2. Failing state shows RCR Why / Rerun / Ask an agent
+        panel.apply_checks(Checks(state="failing", failed=["pytest", "lint"]))
+        await pilot.pause()
+
+        assert panel.query_one("#pr-merge", Button).disabled is True
+        assert panel.query_one("#pr-panel-rcr").display is True
+        assert panel.query_one("#pr-why", Button).label.plain == "Why"
+        assert panel.query_one("#pr-rerun", Button).label.plain == "Rerun"
+        assert panel.query_one("#pr-ask", Button).label.plain == "Ask an agent"
+        assert panel._poll_timer is None
+
+        # 3. Passing state with Who merges = you enables Merge, shows ready line, sends WAIT card once
+        panel.apply_checks(Checks(state="passing"))
+        await pilot.pause()
+
+        assert panel.query_one("#pr-merge", Button).disabled is False
+        assert panel.query_one("#pr-panel-rcr").display is False
+        assert panel.query_one("#pr-panel-ready").display is True
+        assert app.ready_events == ["Pull request #19 is ready to merge"]
+        assert wait_cards == [(wt, pr)]
+
+        # Re-applying passing does not duplicate the WAIT card
+        panel.apply_checks(Checks(state="passing"))
+        await pilot.pause()
+        assert len(wait_cards) == 1
+
+        # Clicking Open opens the PR URL
+        await pilot.click("#pr-open")
+        assert opened_urls == ["https://github.com/o/r/pull/19"]
+
+        # Clicking Back emits BackRequested
+        await pilot.click("#pr-back")
+        assert app.back_clicked is True
+
+
+@pytest.mark.asyncio
+async def test_panel_restored_from_saved_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    pr = PullRequest(number=55, url="https://github.com/o/r/pull/55")
+    pr_panel.save_pr(wt, pr, branch="relay/login", base="main", title="Login flow")
+
+    panel = PullRequestPanel(notify_wait_card=lambda root, pr: True)
+    app = _PanelHostApp(panel)
+
+    async with app.run_test() as pilot:
+        restored = panel.restore_from_worktree(
+            wt, project_name="myproj", initial_checks=Checks(state="pending")
+        )
+        await pilot.pause()
+        assert restored is True
+        assert panel.display is True
+        assert panel.pr == pr
+
+
+def test_send_ready_wait_card_enqueues_merge_verb(tmp_path, monkeypatch):
+    from whyline.ideas import goahead, store, telegram_in
+
+    monkeypatch.setenv("WHYLINE_HOME", str(tmp_path / "whyline-home"))
+    monkeypatch.setattr(telegram_in, "allowed_chats", lambda conn: [12345])
+    db = store.connect()
+    try:
+
+        queued: list[dict] = []
+
+        def fake_queue(conn, request_id, chats, text, stage, names, labels, **kwargs):
+            queued.append(
+                {
+                    "request_id": request_id,
+                    "chats": chats,
+                    "text": text,
+                    "stage": stage,
+                    "names": names,
+                    "labels": labels,
+                }
+            )
+
+        monkeypatch.setattr(goahead, "_queue", fake_queue)
+
+        pr = PullRequest(number=88, url="https://github.com/o/r/pull/88")
+        ok = pr_panel.send_ready_wait_card(tmp_path, pr, conn=db)
+        assert ok is True
+        assert len(queued) == 1
+        assert queued[0]["text"] == "Pull request #88 is ready to merge"
+        assert queued[0]["labels"]["yes"] == "merge"
+    finally:
+        db.close()
+
+
+def test_cli_pr_open_and_status(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    pr = PullRequest(number=12, url="https://github.com/o/r/pull/12")
+
+    monkeypatch.setattr(
+        pr_panel,
+        "open_plan_pr",
+        lambda root: (pr_panel.save_pr(root, pr, branch="relay/login", base="main"), pr)[1],
+    )
+    rc = cli.main(["pr", "open", "--repo", str(wt)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Pull request #12" in out
+    assert "https://github.com/o/r/pull/12" in out
+
+    monkeypatch.setattr(pullrequest, "state", lambda root, number: "open")
+    monkeypatch.setattr(pullrequest, "checks", lambda root, number: Checks(state="passing"))
+    rc = cli.main(["pr", "status", "--repo", str(wt)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Pull request #12" in out
+    assert "State: open" in out
+    assert "Checks: passing" in out
+    assert "Pull request #12 is ready to merge" in out

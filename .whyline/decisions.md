@@ -56191,3 +56191,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 2016a5ec5ab540d2bfb41f81abf333de -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T20:59:12.099Z"} -->
+
+## 2026-12-26 — Centralize plan PR opening, persistence, WAIT card notification, and Relay PR panel in pr_panel.py
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-7
+
+**Because:** Both the console (_relay_finished / PullRequestPanel) and CLI (whyline pr open / status) share the same push+ensure flow, .whyline/relay/pull-request.json persistence (excluded via .git/info/exclude), and Telegram merge go-ahead WAIT card helper
+
+**Rejected:**
+
+- Inline PR logic in tui.py and cli.py separately — would duplicate branch/plan resolution and risk drift
+
+**Files:** src/whyline/console/pr_panel.py
+
+<!-- whyline-event: b8eb22a90b1e418996aac8e07d92f9ac -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T21:28:24.900Z"} -->
+
+## 2026-12-26 — GIT-7 passes testing: all 8 suite parts and test_pr_panel.py green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-7
+
+**Because:** 6 new pr_panel tests plus full suite in 8 parts all passed, no failures
+
+**Files:** src/whyline/console/pr_panel.py
+
+<!-- whyline-event: b76445933df2408db9b1325c4a295efa -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T22:00:49.720Z"} -->
+
+## 2026-12-26 — Approve GIT-7: plan PR opened after relay, PR panel, ready line, WAIT card, CLI pr open/status
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-7
+
+**Because:** Diff matches spec: push then ensure once with plan title/body, confirms in ask/step, panel states and saved pull-request.json restore covered; test_pr_panel, tui, a-c, rel and release/sdlc suite parts pass. Accepted risk: Merge and Why/Rerun/Ask buttons post console messages only, not wired to a real merge or RCR flow; follow up in a later task
+
+**Files:** src/whyline/console/pr_panel.py
+
+<!-- whyline-event: 7b6f53fd5ce943469bc199d3d66fe41c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T22:18:27.925Z"} -->

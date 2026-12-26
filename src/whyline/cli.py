@@ -691,6 +691,56 @@ def _add_relay_safety(subparsers: "argparse._SubParsersAction") -> None:
     parser.add_argument("--on-quit", dest="on_quit", metavar="ask|pause|leave")
 
 
+def _add_pr(subparsers: "argparse._SubParsersAction") -> None:
+    parser = subparsers.add_parser(
+        "pr", help="Open or check the pull request for the current plan worktree"
+    )
+    pr_sub = parser.add_subparsers(dest="pr_command", required=True)
+    open_p = pr_sub.add_parser("open", help="Push the plan branch and open or update its pull request")
+    open_p.add_argument("--repo", default=None, help="Repository or worktree path")
+    status_p = pr_sub.add_parser("status", help="Show the pull request number, state, and checks")
+    status_p.add_argument("--repo", default=None, help="Repository or worktree path")
+
+
+def cmd_pr(args: argparse.Namespace) -> int:
+    from whyline import delivery
+    from whyline.console import pr_panel
+    from whyline.release import pullrequest
+
+    root = Path(args.repo).resolve() if getattr(args, "repo", None) else Path.cwd()
+    if args.pr_command == "open":
+        try:
+            pr = pr_panel.open_plan_pr(root)
+        except pullrequest.PullRequestError as error:
+            print(str(error), file=sys.stderr)
+            return EXIT_ERROR
+        if pr is None:
+            return EXIT_ERROR
+        print(f"Pull request #{pr.number}: {pr.url}")
+        return EXIT_OK
+    if args.pr_command == "status":
+        saved = pr_panel.load_pr(root)
+        if saved is None:
+            print("No pull request recorded for this worktree.", file=sys.stderr)
+            return EXIT_ERROR
+        try:
+            pr_state = pullrequest.state(root, saved.number)
+            chk = pullrequest.checks(root, saved.number)
+        except pullrequest.PullRequestError as error:
+            print(str(error), file=sys.stderr)
+            return EXIT_ERROR
+        print(f"Pull request #{saved.number}: {saved.url}")
+        print(f"State: {pr_state}")
+        if chk.state == "failing" and chk.failed:
+            print(f"Checks: failing ({', '.join(chk.failed)})")
+        else:
+            print(f"Checks: {chk.state}")
+        if chk.state == "passing" and delivery.run_who_merges(root) == "you":
+            print(pr_panel.ready_message(saved.number))
+        return EXIT_OK
+    return EXIT_USAGE
+
+
 def _add_settings(subparsers: "argparse._SubParsersAction") -> None:
     parser = subparsers.add_parser(
         "settings", help="Show or change global Whyline settings on this Mac"
@@ -785,6 +835,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_raaid(subparsers)
     _add_relay_safety(subparsers)
     _add_settings(subparsers)
+    _add_pr(subparsers)
     return parser
 
 
@@ -2502,6 +2553,7 @@ COMMANDS = {
     "raaid": cmd_raaid,
     "relay-safety": cmd_relay_safety,
     "settings": cmd_settings,
+    "pr": cmd_pr,
 }
 
 
