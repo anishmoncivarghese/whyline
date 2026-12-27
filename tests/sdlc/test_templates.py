@@ -24,6 +24,7 @@ def test_small_spec_uses_short_spec(tmp_path):
     assert templates.sections(small) == [
         "What changes",
         "Why",
+        "Acceptance criteria",
         "Files",
         "Testing",
         "Assumptions",
@@ -109,3 +110,13 @@ def test_override_without_assumptions_still_loads(tmp_path, filename, kind, size
     loaded = templates.template_for(tmp_path, kind, size)
     assert loaded == custom
     assert "Assumptions" not in templates.sections(loaded)
+
+
+@pytest.mark.parametrize("name", ["prd", "spec", "short-spec", "design"])
+def test_builtin_templates_have_acceptance_criteria(name):
+    text = resources.files("whyline.sdlc").joinpath("templates", f"{name}.md").read_text(encoding="utf-8")
+    assert "Acceptance criteria" in templates.sections(text)
+    assert "Every requirement needs at least one. Write each as: Given … when … then …" in text
+    assert "R1.A1:" in text
+    if name == "prd":
+        assert "Optional." in text

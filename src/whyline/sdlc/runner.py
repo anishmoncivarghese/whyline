@@ -30,6 +30,10 @@ EXISTING_PROJECT_REQUEST = (
     "Write the product PRD for this existing project from its README and code, "
     "then cover the feature below."
 )
+CRITERIA_REQUEST = (
+    "Under `## Acceptance criteria`, write at least one `R<n>.A<m>: Given … when … then …` "
+    "criterion for every requirement."
+)
 _ALWAYS_ATTACHED = ("research", "brainstorm")
 _NOT_CODE = ("docs/", "plans/", ".whyline/")
 _NOT_CODE_FILES = {"README.md", ".gitignore", "LICENSE"}
@@ -228,6 +232,8 @@ def _run_draft(docs: Path, docset: DocSet, kind: str, progress) -> StageResult:
         if readme.is_file():
             attachments.append(readme)
         request = f"{EXISTING_PROJECT_REQUEST}\n\n{request}"
+    if kind in ("spec", "design"):
+        request = f"{request}\n\n{CRITERIA_REQUEST}"
     if kind == "spec":
         request = _with_rules(docs, request)
     draft = relay_ops.draft_document(

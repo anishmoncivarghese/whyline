@@ -6,6 +6,10 @@ The change in a few sentences.
 ## Why
 The reason for the change.
 
+## Acceptance criteria
+Every requirement needs at least one. Write each as: Given … when … then …
+- R1.A1: Given a signed-out user, when they submit valid credentials, then they land on the dashboard.
+
 ## Files
 The files that are added or changed.
 

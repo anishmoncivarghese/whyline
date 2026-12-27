@@ -43,6 +43,26 @@ def _log_blockers(root: Path, docs: Path, found: DocSet, kind: str, doc: dict, a
         )
 
 
+def _check_criteria(docs: Path, found: DocSet, doc: dict) -> None:
+    """Refuse approval when a requirement in scope has no criterion or a criterion is orphaned."""
+    from whyline.sdlc import trace
+
+    text = docset_mod._current_text(docs, found, doc)
+    reqs = trace.requirements(text)
+    by_req = trace.criteria(text)
+    problems = [
+        f"{req} has no acceptance criterion"
+        for req in reqs
+        if not by_req.get(req)
+    ]
+    problems += [
+        f"{crit.id} names a requirement that isn't listed"
+        for crit in by_req.get("", [])
+    ]
+    if problems:
+        raise DocSetError("; ".join(problems))
+
+
 def approve(root: Path, slug: str, kind: str, *, approver: str) -> Stage | None:
     """Approve a document, commit it, and return the stage that comes next."""
     _check(root)
@@ -51,6 +71,8 @@ def approve(root: Path, slug: str, kind: str, *, approver: str) -> Stage | None:
     if kind == "prd" and update and product.moved(docs, found):
         now = product.current(docs)
         raise DocSetError(f"The PRD is now v{now.version}. Redo this update first.")
+    if kind in ("spec", "design"):
+        _check_criteria(docs, found, doc)
     _log_blockers(root, docs, found, kind, doc, approver)
     title = "PRD" if kind == "prd" else docset_mod._kind_title(kind)
     label = f"v{doc['version']}"

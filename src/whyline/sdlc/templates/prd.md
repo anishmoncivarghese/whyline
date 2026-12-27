@@ -21,6 +21,10 @@ What would make this a failure even if it works.
 ## Requirements
 Numbered R1, R2… so later documents can refer to them. One testable statement each.
 
+## Acceptance criteria
+Optional. Every requirement needs at least one. Write each as: Given … when … then …
+- R1.A1: Given a signed-out user, when they submit valid credentials, then they land on the dashboard.
+
 ## Success measures
 How we will know it worked, with a number or an observable result.
 

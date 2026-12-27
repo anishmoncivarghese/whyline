@@ -110,3 +110,65 @@ def test_line_text():
         "Covers 2 of 3 requirements · R2 has no task · T-3 covers R7, not in scope"
         " · T-4 has no covers line"
     )
+    with_crit = trace.Coverage(
+        total=3, criteria=["R1.A1", "R1.A2", "R2.A1"], no_criteria=["R3"]
+    )
+    assert with_crit.line() == (
+        "Covers 3 of 3 requirements · 3 criteria · R3 has no criterion"
+    )
+    one_crit = trace.Coverage(total=1, criteria=["R1.A1"])
+    assert one_crit.line() == "Covers 1 of 1 requirements · 1 criterion"
+
+
+def test_criteria_several_per_requirement_and_orphan():
+    doc = """# Spec
+
+## Requirements covered
+
+- R1: Log in
+- R2: Log out
+
+## Acceptance criteria
+
+- R1.A1: Given valid creds, when user submits, then signed in.
+- **R1.A2**: Given bad creds, when user submits, then error shown.
+R2.A1: Given signed in, when user clicks logout, then signed out.
+- R9.A1: Given orphan, when checked, then under empty key.
+"""
+    parsed = trace.criteria(doc)
+    assert set(parsed.keys()) == {"R1", "R2", ""}
+    assert parsed["R1"] == [
+        trace.Criterion(
+            id="R1.A1",
+            requirement="R1",
+            text="Given valid creds, when user submits, then signed in.",
+        ),
+        trace.Criterion(
+            id="R1.A2",
+            requirement="R1",
+            text="Given bad creds, when user submits, then error shown.",
+        ),
+    ]
+    assert parsed["R2"] == [
+        trace.Criterion(
+            id="R2.A1",
+            requirement="R2",
+            text="Given signed in, when user clicks logout, then signed out.",
+        )
+    ]
+    assert parsed[""] == [
+        trace.Criterion(
+            id="R9.A1",
+            requirement="R9",
+            text="Given orphan, when checked, then under empty key.",
+        )
+    ]
+
+
+def test_coverage_tracks_criteria_and_no_criteria(tmp_path):
+    spec = SPEC + "\n## Acceptance criteria\n\n- R1.A1: Given x, when y, then z.\n- R1.A2: Given a, when b, then c.\n"
+    found = trace.coverage(tmp_path, _set(tmp_path, spec))
+    assert found.criteria == ["R1.A1", "R1.A2"]
+    assert found.no_criteria == ["R2"]
+    assert "2 criteria" in found.line()
+    assert "R2 has no criterion" in found.line()

@@ -70,7 +70,9 @@ def test_spec_draft_attaches_and_discards(env):
     docset.approve(env.root, made, "brainstorm", approver="anish")
     result = runner.run_stage(env.root, made, Stage("spec", "Spec"), progress=print)
     kind, request, template, attachments = env.drafts[0]
-    assert result.done and kind == "spec" and request == "Let people log in."
+    assert result.done and kind == "spec"
+    assert request.startswith("Let people log in.")
+    assert runner.CRITERIA_REQUEST in request
     assert "##" in template
     assert [p.name for p in attachments] == ["brainstorm.md"]
     assert env.discards == ["spec"]
@@ -82,6 +84,17 @@ def test_other_draft_kinds(env, kind, size):
     made = make(env.root, size)
     result = runner.run_stage(env.root, made, Stage(kind, kind), progress=print)
     assert result.done and env.drafts[0][0] == kind and env.discards == [kind]
+    if kind == "design":
+        assert runner.CRITERIA_REQUEST in env.drafts[0][1]
+    else:
+        assert runner.CRITERIA_REQUEST not in env.drafts[0][1]
+
+
+def test_small_spec_draft_asks_for_criteria(env):
+    made = make(env.root, "small", prd_mode="none")
+    result = runner.run_stage(env.root, made, Stage("spec", "Spec"), progress=print)
+    assert result.done
+    assert runner.CRITERIA_REQUEST in env.drafts[0][1]
 
 
 def test_build_record_attaches_approved_plan(env):

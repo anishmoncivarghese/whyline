@@ -11,9 +11,19 @@ from whyline.sdlc.docset import DocSet, Status
 
 _HEADING = re.compile(r"^#{1,6}\s+(?P<title>.*?)\s*#*\s*$")
 _REQUIREMENT = re.compile(r"^\s*(?:[-*]\s+)?\W{0,4}(R\d+)\b(?P<rest>.*)$")
+_CRITERION = re.compile(
+    r"^\s*(?:[-*]\s+)?\W{0,4}(?P<id>(?P<req>R\d+)\.A\d+)\W{0,4}\s*:\s*(?P<text>.*)$"
+)
 _R_NUMBER = re.compile(r"\bR\d+\b")
 _TITLE_TAG = re.compile(r"\[(R\d+(?:\s*,\s*R\d+)*)\]")
 _REMOVED = re.compile(r"removed in v", re.IGNORECASE)
+
+
+@dataclass
+class Criterion:
+    id: str
+    requirement: str
+    text: str
 
 
 @dataclass
@@ -23,10 +33,16 @@ class Coverage:
     untested: list[str] = field(default_factory=list)
     out_of_scope: list[str] = field(default_factory=list)
     uncovered_tasks: list[str] = field(default_factory=list)
+    criteria: list[str] = field(default_factory=list)
+    no_criteria: list[str] = field(default_factory=list)
 
     def line(self) -> str:
         gaps = set(self.unbuilt) | set(self.untested)
         parts = [f"Covers {self.total - len(gaps)} of {self.total} requirements"]
+        if self.criteria:
+            label = "criterion" if len(self.criteria) == 1 else "criteria"
+            parts.append(f"{len(self.criteria)} {label}")
+        parts += [f"{number} has no criterion" for number in self.no_criteria]
         parts += [f"{number} has no task" for number in self.unbuilt]
         parts += [f"{number} has no test" for number in self.untested]
         parts += [f"{task} covers {number}, not in scope" for task, number in self._pairs()]
@@ -57,6 +73,35 @@ def requirements(text: str) -> list[str]:
         if match and not _REMOVED.search(match.group("rest")):
             if match.group(1) not in found:
                 found.append(match.group(1))
+    return found
+
+
+def criteria(text: str) -> dict[str, list[Criterion]]:
+    """Criteria `R<n>.A<m>: <text>` under an Acceptance criteria heading, keyed by requirement.
+
+    Criteria whose requirement is not in `requirements(text)` are returned under the key `""`.
+    """
+    known = set(requirements(text))
+    found: dict[str, list[Criterion]] = {}
+    inside = False
+    for line in text.splitlines():
+        heading = _HEADING.match(line)
+        if heading:
+            inside = heading.group("title").strip().lower() == "acceptance criteria"
+            continue
+        if not inside:
+            continue
+        match = _CRITERION.match(line)
+        if not match:
+            continue
+        req = match.group("req")
+        crit = Criterion(
+            id=match.group("id"),
+            requirement=req,
+            text=match.group("text").strip(),
+        )
+        key = req if req in known else ""
+        found.setdefault(key, []).append(crit)
     return found
 
 
@@ -101,16 +146,21 @@ def _approved_text(docs: Path, docset: DocSet, kind: str) -> str | None:
     return docset_mod._current_text(docs, docset, doc)
 
 
-def scope(docs: Path, docset: DocSet) -> list[str]:
-    """The requirements in scope: the approved spec's or design's, else the PRD's."""
+def _scope_text(docs: Path, docset: DocSet) -> str:
     for kind in ("spec", "design"):
         text = _approved_text(docs, docset, kind)
         if text is not None:
-            return requirements(text)
+            return text
     prd = docset.document("prd")
     if prd is not None:
-        return requirements(docset_mod._current_text(docs, docset, prd))
-    return []
+        return docset_mod._current_text(docs, docset, prd)
+    return ""
+
+
+def scope(docs: Path, docset: DocSet) -> list[str]:
+    """The requirements in scope: the approved spec's or design's, else the PRD's."""
+    text = _scope_text(docs, docset)
+    return requirements(text) if text else []
 
 
 def _tests_text(docs: Path, docset: DocSet) -> str:
@@ -127,7 +177,9 @@ def _tests_text(docs: Path, docset: DocSet) -> str:
 
 def coverage(docs: Path, docset: DocSet) -> Coverage:
     docs = Path(docs)
-    wanted = scope(docs, docset)
+    scope_text = _scope_text(docs, docset)
+    wanted = requirements(scope_text) if scope_text else []
+    by_req = criteria(scope_text) if scope_text else {}
     plan_doc = docset.document("plan")
     plan_text = docset_mod._current_text(docs, docset, plan_doc) if plan_doc else ""
     from whyline_relay import plan
@@ -147,4 +199,6 @@ def coverage(docs: Path, docset: DocSet) -> Coverage:
         if number not in wanted
     ]
     result.uncovered_tasks = [task for task in task_ids if task not in by_task]
+    result.criteria = [crit.id for req in wanted for crit in by_req.get(req, [])]
+    result.no_criteria = [number for number in wanted if not by_req.get(number)]
     return result

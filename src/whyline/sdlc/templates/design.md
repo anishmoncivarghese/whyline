@@ -9,6 +9,10 @@ What already exists, and the limits this design must live within.
 ## Requirements covered
 The PRD requirements this design delivers, by R-number.
 
+## Acceptance criteria
+Every requirement needs at least one. Write each as: Given … when … then …
+- R1.A1: Given a signed-out user, when they submit valid credentials, then they land on the dashboard.
+
 ## Approach
 How it works, in the order a reader needs to follow it.
 

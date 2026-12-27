@@ -56796,3 +56796,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 53869c09c6cf4597bacf3564dca19992 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T18:01:25.856Z"} -->
+
+## 2026-12-27 — Check acceptance criteria in review.approve for spec and design only, leaving older approved sets untouched
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PO-1
+
+**Because:** Checking at approval time enforces criteria on new specs/designs without breaking sets approved before this change
+
+**Rejected:**
+
+- Re-checking approved specs during coverage or downstream approvals — would block older sets
+
+**Files:** src/whyline/sdlc/review.py, src/whyline/sdlc/trace.py
+
+<!-- whyline-event: dca0f1599ce84a04968c35a17ed310c3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T18:33:50.412Z"} -->
+
+## 2026-12-27 — PO-1 passes testing; part 5 worktree failures are environmental, not from PO-1
+
+**Actor:** claude
+**Role:** tester
+**Task:** PO-1
+
+**Because:** Parts 1-4 and 6-9 exit 0. Part 5 fails only 8 tests in test_relay_worktree.py; prepare_worktree_launch returns early when WHYLINE_RELAY_IN_PLACE=1, which this in-place relay run sets, and no PO-1 file touches that code. I couldn't rerun with the variable unset: the sandbox refused env -u
+
+**Files:** src/whyline/sdlc/trace.py
+
+<!-- whyline-event: c7869f8af424446cb06a690362a1d9c3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T18:54:00.582Z"} -->
+
+## 2026-12-27 — Approve PO-1: criteria parsing, templates, approval checks and coverage meet the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PO-1
+
+**Because:** Diff matches all five points; new tests pass and 8 of 9 suite parts exit 0. Part 5's 8 test_relay_worktree failures come from WHYLINE_RELAY_IN_PLACE=1 set by this in-place relay (relay_process.py:237 returns early); no PO-1 file touches that code
+
+**Files:** src/whyline/sdlc/review.py
+
+<!-- whyline-event: 98ac45ee872c4a449fef5895240728cd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T19:24:06.435Z"} -->

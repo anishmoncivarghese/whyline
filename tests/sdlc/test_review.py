@@ -189,3 +189,59 @@ def test_guard_refuses_every_action(env, monkeypatch, call):
     with pytest.raises(DocSetError, match="A relay is running."):
         call(env.root, made.slug)
     assert env.revises == [] and env.commits == []
+
+
+def test_requirement_without_criterion_blocks_approval(env):
+    made = make(env)
+    spec = (
+        "# Spec\n\n## Requirements covered\n\n- R1: Log in\n- R3: Reset password\n\n"
+        "## Acceptance criteria\n\n- R1.A1: Given x, when y, then z.\n"
+    )
+    draft(env, made, "spec", spec)
+    with pytest.raises(DocSetError, match="R3 has no acceptance criterion"):
+        review.approve(env.root, made.slug, "spec", approver="anish")
+    assert docset.load(env.root, made.slug).document("spec")["status"] == "in_review"
+    assert env.commits == []
+
+
+def test_orphan_criterion_blocks_approval(env):
+    made = docset.create(env.root, "Big", "large", "human", roles=ROLES, prd_mode="none")
+    design = (
+        "# Design\n\n## Requirements covered\n\n- R1: Log in\n\n"
+        "## Acceptance criteria\n\n"
+        "- R1.A1: Given x, when y, then z.\n"
+        "- R9.A1: Given ghost, when run, then fail.\n"
+    )
+    draft(env, made, "design", design)
+    with pytest.raises(DocSetError, match="R9.A1 names a requirement that isn't listed"):
+        review.approve(env.root, made.slug, "design", approver="anish")
+    assert docset.load(env.root, made.slug).document("design")["status"] == "in_review"
+    assert env.commits == []
+
+
+def test_small_set_with_requirement_and_criterion_approved(env):
+    made = docset.create(env.root, "Tiny", "small", "human", roles=ROLES, prd_mode="none")
+    spec = (
+        "# Spec\n\n## Requirements\n\n- R1: Show banner\n\n"
+        "## Acceptance criteria\n\n- R1.A1: Given load, when rendered, then banner visible.\n"
+    )
+    draft(env, made, "spec", spec)
+    review.approve(env.root, made.slug, "spec", approver="anish")
+    assert docset.load(env.root, made.slug).document("spec")["status"] == "approved"
+
+
+def test_older_set_without_criteria_still_works(env):
+    from whyline.sdlc import trace
+
+    made = make(env)
+    old_spec = "# Spec\n\n## Requirements covered\n\n- R1: Log in\n"
+    draft(env, made, "spec", old_spec)
+    # Simulate a set whose spec was already approved before criteria were required.
+    docset.approve(env.root, made, "spec", approver="anish")
+    cov = trace.coverage(env.root, docset.load(env.root, made.slug))
+    assert cov.total == 1
+    assert cov.criteria == []
+    assert cov.no_criteria == ["R1"]
+    draft(env, made, "build-record", "# Build\n\nDone.\n")
+    review.approve(env.root, made.slug, "build-record", approver="anish")
+    assert docset.load(env.root, made.slug).document("build-record")["status"] == "approved"
