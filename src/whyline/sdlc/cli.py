@@ -122,6 +122,25 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     export.add_argument("slug")
     export.add_argument("--out", default=None, metavar="DIR", help="Folder (default: ~/Downloads)")
 
+    backlog = sub.add_parser("backlog", help="The product backlog")
+    backlog_sub = backlog.add_subparsers(dest="backlog_command")
+    backlog_sub.add_parser("list", help="List backlog items")
+    backlog_add = backlog_sub.add_parser("add", help="Add a backlog item")
+    backlog_add.add_argument("title")
+    backlog_add.add_argument("--outcome", required=True, help="One-line outcome")
+    backlog_add.add_argument("--priority", default="Later", help="Now, Next or Later")
+    backlog_add.add_argument("--size", default="Feature", help="Small, Feature or Large")
+    backlog_set = backlog_sub.add_parser("set", help="Update a field on a backlog item")
+    backlog_set.add_argument("id")
+    backlog_set.add_argument("field")
+    backlog_set.add_argument("value")
+    backlog_move = backlog_sub.add_parser("move", help="Move a backlog item")
+    backlog_move.add_argument("id")
+    backlog_move.add_argument("--before", default=None, metavar="ID", help="Place before this item")
+    backlog_drop = backlog_sub.add_parser("drop", help="Drop a backlog item")
+    backlog_drop.add_argument("id")
+    backlog_drop.add_argument("--reason", required=True, help="Why the item was dropped")
+
 
 def _root() -> Path | None:
     from whyline import paths
@@ -444,6 +463,45 @@ def _rules(root: Path, args) -> int:
     return EXIT_USAGE
 
 
+def _backlog(root: Path, args) -> int:
+    from whyline.sdlc import backlog
+
+    docs = _docs(root)
+    command = getattr(args, "backlog_command", None)
+    if command == "list":
+        found = backlog.rows(docs)
+        if not found:
+            print("No backlog items yet.")
+            return EXIT_OK
+        for row in found:
+            print(f"{row.id} [{row.priority}, {row.size}, {row.status}] {row.title} — {row.outcome} ({row.source})")
+        return EXIT_OK
+    if command == "add":
+        row = backlog.add(
+            docs,
+            title=args.title,
+            outcome=args.outcome,
+            priority=args.priority,
+            size=args.size,
+        )
+        print(f"Added {row.id}: {row.title}")
+        return EXIT_OK
+    if command == "set":
+        row = backlog.update(docs, args.id, **{args.field: args.value})
+        print(f"Updated {row.id}: {args.field}={getattr(row, args.field, args.value)}")
+        return EXIT_OK
+    if command == "move":
+        row = backlog.move(docs, args.id, args.before)
+        print(f"Moved {row.id} ({row.priority})")
+        return EXIT_OK
+    if command == "drop":
+        row = backlog.drop(docs, args.id, args.reason)
+        print(f"Dropped {row.id}")
+        return EXIT_OK
+    print("usage: whyline docs backlog list|add|set|move|drop", file=sys.stderr)
+    return EXIT_USAGE
+
+
 def _agents(found) -> list[str]:
     return sorted({str(a) for a in found.roles.values() if a}) or ["claude"]
 
@@ -513,6 +571,7 @@ _COMMANDS = {
     "list": _list, "show": _show, "start": _start, "prd": _prd, "resume": _resume,
     "approve": _approve, "change": _change, "redo": _redo, "answer": _answer,
     "close": _close, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
+    "backlog": _backlog,
     "mode": _mode, "review": _review, "findings": _findings, "export": _export,
 }
 

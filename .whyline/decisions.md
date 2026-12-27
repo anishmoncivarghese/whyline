@@ -56839,3 +56839,51 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 98ac45ee872c4a449fef5895240728cd -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T19:24:06.435Z"} -->
+
+## 2026-12-27 — Deduplicate non-typed backlog sources by returning the existing row, and keep drop reasons in outcome
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PO-2
+
+**Because:** Returning the existing row makes from_idea and from_raaid idempotent without crashing callers, and keeping Status strictly in open/planned:<slug>/done/dropped preserves the table schema while recording the drop reason in Outcome
+
+**Rejected:**
+
+- Raising on duplicate source — forces callers to catch or pre-check before syncing ideas/RAAID
+- Putting drop reason in Status — breaks the fixed Status vocabulary
+
+**Files:** src/whyline/sdlc/backlog.py
+
+<!-- whyline-event: c0e84fa24b8d463c83cf76ecfb21ebe8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T19:28:09.029Z"} -->
+
+## 2026-12-27 — Pass PO-2 testing: backlog module and CLI behave as specified
+
+**Actor:** claude
+**Role:** tester
+**Task:** PO-2
+
+**Because:** 8 backlog tests and all nine suite parts pass; only tests/console/test_relay_worktree.py (8 tests) fails, because the relay session sets WHYLINE_RELAY_IN_PLACE so prepare_worktree_launch returns early; those files are untouched by PO-2
+
+**Rejected:**
+
+- Fail the task over test_relay_worktree — unrelated to the diff and environmental
+
+**Files:** src/whyline/sdlc/backlog.py
+
+<!-- whyline-event: 4db85c265c02458689e465d61c5d5087 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T20:06:32.752Z"} -->
+
+## 2026-12-27 — Approve PO-2: backlog module, CLI and tests match the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PO-2
+
+**Because:** Reviewed the diff; tests/sdlc passes (all 8 backlog tests); ValueErrors from backlog functions become CLI failures via run(); parse/format keeps user text around the table, escapes pipes/newlines, ids never reused, source dedup works. Implementer's nine-part run showed only environmental test_relay_worktree failures
+
+**Files:** src/whyline/sdlc/backlog.py
+
+<!-- whyline-event: 4019029a67f04ec4b736b506ac2ecf22 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T20:11:51.673Z"} -->
