@@ -5484,6 +5484,20 @@ class WhylineConsoleApp(App):
     def on_pull_request_panel_ready_to_merge(self, event: "PullRequestPanel.ReadyToMerge") -> None:
         self.render_event(SessionEvent(kind="output", text=event.text))
 
+    def on_pull_request_panel_auto_merged(self, event: "PullRequestPanel.AutoMerged") -> None:
+        worktree = self.session.root
+        project = getattr(self, "_worktree_project", None)
+        if project is not None:
+            self._back_to_project()
+        elif event.result.worktree_removed:
+            from whyline import merge as merge_mod
+
+            resolved = merge_mod.project_root(worktree)
+            if resolved.resolve() != worktree.resolve():
+                self._worktree_project = resolved
+                self._back_to_project()
+        self.render_event(SessionEvent(kind="output", text=event.result.format_summary(automatic=True)))
+
     def on_pull_request_panel_merge_requested(self, event: "PullRequestPanel.MergeRequested") -> None:
         from whyline import merge as merge_mod
         from whyline.release.pullrequest import PullRequestError

@@ -25,8 +25,13 @@ class MergeResult:
     branch_deleted: bool
     branch_kept_reason: str
 
-    def format_summary(self) -> str:
-        lines = [f"Merged #{self.number} into {self.base}"]
+    def format_summary(self, *, automatic: bool = False) -> str:
+        head = (
+            f"Merged #{self.number} automatically"
+            if automatic
+            else f"Merged #{self.number} into {self.base}"
+        )
+        lines = [head]
         cleaned: list[str] = []
         kept: list[str] = []
 
@@ -109,7 +114,8 @@ def merge_plan(
     """Merge PR `number`, fast-forward `root`'s default branch if safe, and clean up `worktree`.
 
     This is the single entry point called by the console Merge button,
-    `whyline pr merge`, and the Telegram `merge` verb.
+    automatic merge when Who merges is Automatic, `whyline pr merge`,
+    and the Telegram `merge` verb.
     """
     root_path = Path(root)
     wt_path = Path(worktree) if worktree is not None else None

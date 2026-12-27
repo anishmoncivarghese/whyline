@@ -9,7 +9,7 @@ import pytest
 from textual.app import App, ComposeResult
 from textual.widgets import Button, Static
 
-from whyline import cli, delivery, gitflow
+from whyline import cli, delivery, gitflow, merge
 from whyline.console import pr_panel
 from whyline.console.pr_panel import PullRequestPanel
 from whyline.release import pullrequest
@@ -143,6 +143,7 @@ class _PanelHostApp(App):
         super().__init__()
         self.panel = panel
         self.ready_events: list[str] = []
+        self.auto_merged_events: list[str] = []
         self.rcr_events: list[tuple[str, list[str]]] = []
         self.back_clicked = False
         self.merge_clicked = False
@@ -152,6 +153,9 @@ class _PanelHostApp(App):
 
     def on_pull_request_panel_ready_to_merge(self, event: PullRequestPanel.ReadyToMerge) -> None:
         self.ready_events.append(event.text)
+
+    def on_pull_request_panel_auto_merged(self, event: PullRequestPanel.AutoMerged) -> None:
+        self.auto_merged_events.append(event.text)
 
     def on_pull_request_panel_rcr_requested(self, event: PullRequestPanel.RcrRequested) -> None:
         self.rcr_events.append((event.action, event.failed))
@@ -306,3 +310,166 @@ def test_cli_pr_open_and_status(tmp_path, monkeypatch, capsys):
     assert "State: open" in out
     assert "Checks: passing" in out
     assert "Pull request #12 is ready to merge" in out
+
+
+def _fake_merge_result(number: int) -> merge.MergeResult:
+    return merge.MergeResult(
+        number=number,
+        base="main",
+        merge_sha="abc1234",
+        branch="relay/login",
+        fast_forwarded=True,
+        default_branch_note="fast-forwarded main",
+        worktree_removed=True,
+        worktree_kept_reason="",
+        branch_deleted=True,
+        branch_kept_reason="",
+    )
+
+
+@pytest.mark.asyncio
+async def test_auto_merge_passing_checks_merges_once_and_only_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    project = tmp_path / "myproj"
+    project.mkdir()
+    delivery.save_who_merges("auto", base=tmp_path / "home" / ".whyline")
+
+    merge_calls: list[tuple[Path, Path | None, int]] = []
+    auto_notices: list[tuple[Path, PullRequest]] = []
+    wait_cards: list[tuple[Path, PullRequest]] = []
+
+    monkeypatch.setattr(merge, "project_root", lambda p, **kw: project)
+
+    def fake_merge_plan(root, worktree, number, *, run=None, fetch=None):
+        merge_calls.append((Path(root), Path(worktree) if worktree is not None else None, number))
+        return _fake_merge_result(number)
+
+    monkeypatch.setattr(merge, "merge_plan", fake_merge_plan)
+
+    panel = PullRequestPanel(
+        notify_wait_card=lambda root, pr: (wait_cards.append((root, pr)), True)[1],
+        notify_auto_merged=lambda root, pr: (auto_notices.append((root, pr)), True)[1],
+    )
+    app = _PanelHostApp(panel)
+    pr = PullRequest(number=91, url="https://github.com/o/r/pull/91")
+
+    async with app.run_test() as pilot:
+        panel.show_pr(wt, pr, project_name="myproj", initial_checks=Checks(state="passing"))
+        await pilot.pause()
+
+        assert merge_calls == [(project, wt, 91)]
+        assert auto_notices == [(wt, pr)]
+        assert wait_cards == []
+        assert app.auto_merged_events == ["Merged #91 automatically"]
+        assert panel.query_one("#pr-panel-ready", Static).display is True
+        assert panel.query_one("#pr-merge", Button).disabled is True
+
+        # Re-applying passing checks never merges a second time
+        panel.apply_checks(Checks(state="passing"))
+        await pilot.pause()
+        assert len(merge_calls) == 1
+        assert len(auto_notices) == 1
+        assert len(app.auto_merged_events) == 1
+
+
+@pytest.mark.asyncio
+async def test_auto_merge_failing_checks_never_merge_and_show_rcr(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    delivery.save_run_who_merges(wt, "auto")
+
+    merge_calls: list[tuple] = []
+    auto_notices: list[tuple] = []
+    monkeypatch.setattr(
+        merge, "merge_plan", lambda *a, **kw: (merge_calls.append((a, kw)), _fake_merge_result(92))[1]
+    )
+
+    panel = PullRequestPanel(
+        notify_auto_merged=lambda root, pr: (auto_notices.append((root, pr)), True)[1],
+    )
+    app = _PanelHostApp(panel)
+    pr = PullRequest(number=92, url="https://github.com/o/r/pull/92")
+
+    async with app.run_test() as pilot:
+        panel.show_pr(
+            wt,
+            pr,
+            project_name="myproj",
+            initial_checks=Checks(state="failing", failed=["pytest", "lint"]),
+        )
+        await pilot.pause()
+
+        assert merge_calls == []
+        assert auto_notices == []
+        assert app.auto_merged_events == []
+        assert panel.query_one("#pr-merge", Button).disabled is True
+        assert panel.query_one("#pr-panel-rcr").display is True
+        assert panel.query_one("#pr-why", Button).label.plain == "Why"
+        assert panel.query_one("#pr-rerun", Button).label.plain == "Rerun"
+        assert panel.query_one("#pr-ask", Button).label.plain == "Ask an agent"
+
+
+def test_send_auto_merged_notice_enqueues_telegram_message(tmp_path, monkeypatch):
+    from whyline.ideas import bot, store, telegram_in
+
+    monkeypatch.setenv("WHYLINE_HOME", str(tmp_path / "whyline-home"))
+    monkeypatch.setattr(telegram_in, "allowed_chats", lambda conn: [12345, 67890])
+    db = store.connect()
+    try:
+        enqueued: list[tuple[int, str, str]] = []
+
+        def fake_enqueue(conn, chat_id, kind, text, **kwargs):
+            enqueued.append((int(chat_id), kind, text))
+
+        monkeypatch.setattr(bot, "_enqueue", fake_enqueue)
+
+        pr = PullRequest(number=93, url="https://github.com/o/r/pull/93")
+        ok = pr_panel.send_auto_merged_notice(tmp_path, pr, conn=db)
+        assert ok is True
+        assert enqueued == [
+            (12345, "message", "Merged #93 automatically"),
+            (67890, "message", "Merged #93 automatically"),
+        ]
+    finally:
+        db.close()
+
+
+@pytest.mark.asyncio
+async def test_switching_who_merges_to_you_mid_wait_stops_auto_merge(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    delivery.save_who_merges("auto", base=tmp_path / "home" / ".whyline")
+
+    merge_calls: list[tuple] = []
+    auto_notices: list[tuple] = []
+    wait_cards: list[tuple[Path, PullRequest]] = []
+    monkeypatch.setattr(
+        merge, "merge_plan", lambda *a, **kw: (merge_calls.append((a, kw)), _fake_merge_result(94))[1]
+    )
+
+    panel = PullRequestPanel(
+        notify_wait_card=lambda root, pr: (wait_cards.append((root, pr)), True)[1],
+        notify_auto_merged=lambda root, pr: (auto_notices.append((root, pr)), True)[1],
+    )
+    app = _PanelHostApp(panel)
+    pr = PullRequest(number=94, url="https://github.com/o/r/pull/94")
+
+    async with app.run_test() as pilot:
+        panel.show_pr(wt, pr, project_name="myproj", initial_checks=Checks(state="pending"))
+        await pilot.pause()
+        assert merge_calls == []
+
+        # User switches Who merges back to You while the PR is waiting
+        delivery.save_run_who_merges(wt, "you")
+
+        # Next check passes: must NOT auto-merge; should behave as You
+        panel.apply_checks(Checks(state="passing"))
+        await pilot.pause()
+
+        assert merge_calls == []
+        assert auto_notices == []
+        assert app.auto_merged_events == []
+        assert panel.query_one("#pr-merge", Button).disabled is False
+        assert wait_cards == [(wt, pr)]
+        assert app.ready_events == ["Pull request #94 is ready to merge"]

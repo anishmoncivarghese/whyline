@@ -16,7 +16,7 @@ from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.widgets import Button, Static
 
-from whyline import delivery, gitflow
+from whyline import delivery, gitflow, merge
 from whyline.release import pullrequest
 from whyline.release.pullrequest import Checks, PullRequest, PullRequestError
 from whyline.release.ready import Run, default_run
@@ -285,6 +285,37 @@ def ready_message(number: int) -> str:
     return f"Pull request #{number} is ready to merge"
 
 
+def auto_merged_message(number: int) -> str:
+    return f"Merged #{number} automatically"
+
+
+def send_auto_merged_notice(
+    root: Path | str,
+    pr: PullRequest,
+    *,
+    conn=None,
+) -> bool:
+    """Queue a Telegram notification that a pull request was merged automatically."""
+    text = auto_merged_message(pr.number)
+    try:
+        from whyline.ideas import bot, store, telegram_in
+
+        owns_conn = conn is None
+        db = conn if conn is not None else store.connect()
+        try:
+            chats = telegram_in.allowed_chats(db)
+            if not chats:
+                return False
+            for chat_id in chats:
+                bot._enqueue(db, int(chat_id), "message", text)
+            return True
+        finally:
+            if owns_conn:
+                db.close()
+    except Exception:
+        return False
+
+
 def send_ready_wait_card(
     root: Path | str,
     pr: PullRequest,
@@ -379,6 +410,18 @@ class PullRequestPanel(Vertical):
             self.pr = pr
             self.text = text
 
+    class AutoMerged(Message):
+        def __init__(
+            self,
+            pr: PullRequest,
+            text: str,
+            result: merge.MergeResult,
+        ) -> None:
+            super().__init__()
+            self.pr = pr
+            self.text = text
+            self.result = result
+
     def __init__(
         self,
         *,
@@ -386,6 +429,7 @@ class PullRequestPanel(Vertical):
         poll_interval: float = POLL_INTERVAL_SECONDS,
         open_url: Callable[[str], object] | None = None,
         notify_wait_card: Callable[[Path, PullRequest], bool] | None = None,
+        notify_auto_merged: Callable[[Path, PullRequest], bool] | None = None,
         id: str | None = "pr-panel",
     ) -> None:
         super().__init__(id=id)
@@ -393,12 +437,14 @@ class PullRequestPanel(Vertical):
         self._poll_interval = poll_interval
         self._open_url = open_url or webbrowser.open
         self._notify_wait_card = notify_wait_card or send_ready_wait_card
+        self._notify_auto_merged = notify_auto_merged or send_auto_merged_notice
         self._root: Path | None = None
         self._project_name: str = ""
         self._pr: PullRequest | None = None
         self._checks: Checks = Checks(state="pending", failed=[])
         self._poll_timer = None
         self._notified_ready_pr: int | None = None
+        self._auto_merged_pr: int | None = None
 
     @property
     def pr(self) -> PullRequest | None:
@@ -433,6 +479,7 @@ class PullRequestPanel(Vertical):
         self._project_name = project_name or self._root.name
         if self._pr is None or self._pr.number != pr.number:
             self._notified_ready_pr = None
+            self._auto_merged_pr = None
         self._pr = pr
         self.display = True
         self._stop_polling()
@@ -446,6 +493,7 @@ class PullRequestPanel(Vertical):
         self._pr = None
         self._root = None
         self._notified_ready_pr = None
+        self._auto_merged_pr = None
         self.display = False
 
     def restore_from_worktree(
@@ -493,10 +541,32 @@ class PullRequestPanel(Vertical):
 
         if result.state == "passing":
             checks_lbl.update("Checks: passing")
-            merge_btn.disabled = False
             rcr_row.display = False
             self._stop_polling()
-            if delivery.run_who_merges(self._root) == "you":
+            who = delivery.run_who_merges(self._root)
+            if who == "auto":
+                merge_btn.disabled = True
+                if self._auto_merged_pr != self._pr.number:
+                    self._auto_merged_pr = self._pr.number
+                    project = merge.project_root(self._root, run=self._run)
+                    try:
+                        merge_result = merge.merge_plan(
+                            project, self._root, self._pr.number, run=self._run
+                        )
+                    except PullRequestError as err:
+                        ready_lbl.update(str(err))
+                        ready_lbl.display = True
+                        return
+                    msg = auto_merged_message(self._pr.number)
+                    ready_lbl.update(msg)
+                    ready_lbl.display = True
+                    self._notify_auto_merged(self._root, self._pr)
+                    self.post_message(self.AutoMerged(self._pr, msg, merge_result))
+                else:
+                    ready_lbl.update(auto_merged_message(self._pr.number))
+                    ready_lbl.display = True
+            else:
+                merge_btn.disabled = False
                 msg = ready_message(self._pr.number)
                 ready_lbl.update(msg)
                 ready_lbl.display = True
@@ -504,8 +574,6 @@ class PullRequestPanel(Vertical):
                     self._notified_ready_pr = self._pr.number
                     self._notify_wait_card(self._root, self._pr)
                     self.post_message(self.ReadyToMerge(self._pr, msg))
-            else:
-                ready_lbl.display = False
         elif result.state == "failing":
             names = ", ".join(result.failed) if result.failed else "failed"
             checks_lbl.update(f"Checks: failing ({names})")
@@ -557,6 +625,7 @@ __all__ = [
     "POLL_INTERVAL_SECONDS",
     "PullRequestPanel",
     "SavedPullRequest",
+    "auto_merged_message",
     "clear_pr",
     "current_branch",
     "is_plan_worktree",
@@ -569,5 +638,6 @@ __all__ = [
     "ready_message",
     "resolve_plan_path",
     "save_pr",
+    "send_auto_merged_notice",
     "send_ready_wait_card",
 ]

@@ -89,6 +89,7 @@ def test_merge_plan_fast_forwards_and_cleans_up(tmp_path, monkeypatch):
     assert "fast-forwarded main" in summary
     assert "removed worktree" in summary
     assert "deleted branch relay/login" in summary
+    assert result.format_summary(automatic=True).startswith("Merged #42 automatically")
 
 
 def test_merge_plan_reports_behind_when_project_dirty_or_off_main(tmp_path, monkeypatch):

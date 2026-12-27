@@ -56277,3 +56277,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 07ff72ecc63a42c3acb05453f0cabfd0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-26T23:29:18.021Z"} -->
+
+## 2026-12-26 — Auto-merge on passing checks inside PullRequestPanel.apply_checks with per-PR once-only guard
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-9
+
+**Because:** Reading delivery.run_who_merges(self._root) fresh on each check ensures mid-wait switches back to You take effect before the next check, while _auto_merged_pr prevents duplicate merge_plan calls and Telegram notices
+
+**Rejected:**
+
+- Caching who_merges when show_pr is called — would miss mid-wait changes back to You
+
+**Files:** src/whyline/console/pr_panel.py
+
+<!-- whyline-event: fb1577ccaed246659fb7194626058c9d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-26T23:31:29.665Z"} -->
+
+## 2026-12-27 — GIT-9 passes testing: all 8 suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-9
+
+**Because:** Auto-merge calls merge_plan once per PR on passing checks, never on failing, reads who_merges fresh each check; Telegram notice and console message covered; all eight parts passed with no failures
+
+**Files:** src/whyline/console/pr_panel.py
+
+<!-- whyline-event: 0b08d42c27e34ce2b7f9cd8d2705d5ba -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T00:04:00.778Z"} -->
+
+## 2026-12-27 — Approve GIT-9: auto-merge in PullRequestPanel.apply_checks calls merge_plan once per PR on passing checks
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-9
+
+**Because:** Diff matches spec: who_merges re-read each check so switching to You mid-wait works, failing never merges and keeps Why/Rerun/Ask, once-only guard, console and Telegram notice covered by tests; all eight suite parts pass. Accepted risk: merge runs synchronously in the check handler
+
+**Files:** src/whyline/console/pr_panel.py
+
+<!-- whyline-event: b03c1196592e401490d8d7d951509b91 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T00:36:42.323Z"} -->
