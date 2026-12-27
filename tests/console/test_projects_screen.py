@@ -10,7 +10,7 @@ from textual.app import App
 from textual.widgets import Button, Static
 
 from whyline import paths, projects
-from whyline.console.projects_screen import ProjectsScreen
+from whyline.console.projects_screen import ParkProjectScreen, ProjectsScreen
 from whyline.console.tui import WhylineConsoleApp
 
 
@@ -123,3 +123,90 @@ async def test_console_start_records_project_and_picker_opens_projects_screen(
         await pilot.pause()
 
         assert isinstance(app.screen, ProjectsScreen)
+
+
+@pytest.mark.asyncio
+async def test_projects_screen_park_shows_blockers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = projects.Project(
+        key="acme/blocked",
+        path=str(tmp_path / "blocked"),
+        remote="https://github.com/acme/blocked.git",
+    )
+    monkeypatch.setattr(
+        projects,
+        "park_check",
+        lambda _root, **_kw: [projects.Blocker("dirty", "Uncommitted changes: README.md")],
+    )
+
+    app = _Host()
+    async with app.run_test(size=(140, 40)) as pilot:
+        screen = ProjectsScreen([item])
+        app.push_screen(screen)
+        await pilot.pause()
+
+        await pilot.click("#project-park-0")
+        await pilot.pause()
+
+        assert isinstance(app.screen, ParkProjectScreen)
+        body = str(app.screen.query_one("#park-body", Static).render())
+        assert "Uncommitted changes: README.md" in body
+        assert len(app.screen.query("#park-confirm")) == 0
+
+
+@pytest.mark.asyncio
+async def test_projects_screen_park_summary_and_confirm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _init_repo(tmp_path / "clean-ui", remote="https://github.com/acme/clean-ui.git")
+    (repo / ".gitignore").write_text(".whyline/local.log\n.whyline/cache.json\n", encoding="utf-8")
+    subprocess.run(["git", "add", ".gitignore"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "ignore local whyline files"], cwd=repo, check=True)
+    (repo / ".whyline").mkdir(parents=True, exist_ok=True)
+    (repo / ".whyline" / "local.log").write_text("local log payload\n" * 20, encoding="utf-8")
+    (repo / ".whyline" / "cache.json").write_text('{"cached": true}\n', encoding="utf-8")
+
+    global_dir = tmp_path / "global-whyline"
+    trash_dir = tmp_path / "trash"
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: global_dir)
+    monkeypatch.setattr(projects, "park_check", lambda _root, **_kw: [])
+    orig_move_to_trash = projects._move_to_trash
+    monkeypatch.setattr(
+        projects,
+        "_move_to_trash",
+        lambda root, _trash: orig_move_to_trash(root, trash_dir),
+    )
+
+    item = projects.record(repo)
+
+    app = _Host()
+    async with app.run_test(size=(140, 40)) as pilot:
+        screen = ProjectsScreen([item])
+        app.push_screen(screen)
+        await pilot.pause()
+
+        await pilot.click("#project-park-0")
+        await pilot.pause()
+
+        assert isinstance(app.screen, ParkProjectScreen)
+        archive_path = projects.parked_archive_path(item.key)
+        assert archive_path.is_file()
+        archive_bytes = archive_path.stat().st_size
+        assert archive_bytes > 0
+
+        body = str(app.screen.query_one("#park-body", Static).render())
+        assert str(repo.resolve()) in body
+        assert projects.format_size(archive_bytes) in body
+        assert "2 local files" in body
+        assert "(0 B, 0 local files)" not in body
+
+        await pilot.click("#park-confirm")
+        await pilot.pause()
+
+        assert isinstance(app.screen, ProjectsScreen)
+        assert not repo.exists()
+        assert (trash_dir / "clean-ui").is_dir()
+        assert screen.query_one("#project-park-0", Button).disabled is True
+        updated = projects.get(item.key)
+        assert updated is not None and updated.parked is True

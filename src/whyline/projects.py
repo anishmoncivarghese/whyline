@@ -5,10 +5,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
+import tarfile
 import tempfile
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -37,6 +41,34 @@ class Project:
     parked: bool = False
     parked_at: str = ""
     archive: str = ""
+
+
+@dataclass(frozen=True)
+class ParkResult:
+    parked: bool
+    blockers: list[Blocker] = field(default_factory=list)
+    archive: Path | None = None
+    destination: Path | None = None
+    cancelled: bool = False
+    error: str = ""
+    project: Project | None = None
+
+
+@dataclass(frozen=True)
+class ParkPlan:
+    resolved: Path
+    key: str = ""
+    remote: str = ""
+    branch: str = ""
+    last_release: str = ""
+    platform: str = ""
+    archive: Path | None = None
+    archive_existed: bool = False
+    archive_bytes: int = 0
+    file_count: int = 0
+    summary: str = ""
+    blockers: list[Blocker] = field(default_factory=list)
+    error: str = ""
 
 
 def projects_path() -> Path:
@@ -389,3 +421,308 @@ def park_check(
         blockers.append(Blocker("offline", _OFFLINE_DETAIL))
 
     return blockers
+
+
+def safe_project_key(key: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", (key or "").strip()).strip(".-")
+    return cleaned or "project"
+
+
+def parked_archive_path(key: str) -> Path:
+    return paths.global_whyline_dir() / "parked" / f"{safe_project_key(key)}.tar.gz"
+
+
+def format_size(num_bytes: int) -> str:
+    size = float(max(0, num_bytes))
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024.0 or unit == "TB":
+            if unit == "B":
+                return f"{int(size)} B"
+            return f"{size:.1f} {unit}"
+        size /= 1024.0
+    return f"{int(num_bytes)} B"
+
+
+def folder_size(root: Path) -> int:
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            fp = Path(dirpath) / name
+            try:
+                if not fp.is_symlink():
+                    total += fp.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def _ignored_whyline_files(root: Path, run: Run) -> list[str]:
+    whyline_dir = root / ".whyline"
+    if not whyline_dir.exists():
+        return []
+    res = _run_git(
+        run,
+        root,
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        ".whyline",
+    )
+    if getattr(res, "returncode", 1) != 0:
+        return []
+    files: list[str] = []
+    for line in (getattr(res, "stdout", "") or "").splitlines():
+        rel = line.strip()
+        if not rel:
+            continue
+        candidate = root / rel
+        if candidate.is_file():
+            files.append(Path(rel).as_posix())
+    return files
+
+
+def _build_archive(root: Path, files: list[str], archive_path: Path) -> None:
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive_path, "w:gz") as tf:
+        for rel in files:
+            tf.add(root / rel, arcname=rel)
+
+
+def _verify_archive(archive_path: Path, expected_files: list[str]) -> None:
+    with tarfile.open(archive_path, "r:gz") as tf:
+        members = {m.name.lstrip("./") for m in tf.getmembers() if m.isfile()}
+    missing = [f for f in expected_files if f.lstrip("./") not in members]
+    if missing:
+        raise ValueError(f"Archive is missing files: {', '.join(missing[:5])}")
+
+
+def format_park_summary(
+    root: Path,
+    *,
+    dir_bytes: int,
+    archive_path: Path,
+    archive_bytes: int,
+    file_count: int,
+    platform: str | None = None,
+) -> str:
+    plat = platform or sys.platform
+    if plat == "darwin":
+        next_step = f"Next: move {root} to ~/.Trash and mark the project parked."
+    else:
+        next_step = (
+            f"Next: permanently delete {root} and mark the project parked. "
+            f'Type "{root.name}" to confirm.'
+        )
+    noun = "file" if file_count == 1 else "files"
+    return (
+        f"Folder: {root} ({format_size(dir_bytes)})\n"
+        f"Archive: {archive_path} ({format_size(archive_bytes)}, {file_count} local {noun})\n"
+        f"{next_step}"
+    )
+
+
+def _is_confirmed(answer: object, folder_name: str, platform: str) -> bool:
+    if platform == "darwin":
+        if isinstance(answer, bool):
+            return answer
+        if isinstance(answer, str):
+            return answer.strip().lower() in {"y", "yes"}
+        return False
+    return isinstance(answer, str) and answer.strip() == folder_name
+
+
+def _move_to_trash(root: Path, trash_dir: Path) -> Path:
+    trash_dir.mkdir(parents=True, exist_ok=True)
+    dest = trash_dir / root.name
+    if dest.exists():
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        dest = trash_dir / f"{root.name}-{stamp}"
+        counter = 1
+        while dest.exists():
+            dest = trash_dir / f"{root.name}-{stamp}-{counter}"
+            counter += 1
+    shutil.move(str(root), str(dest))
+    return dest
+
+
+def _mark_parked(
+    *,
+    key: str,
+    resolved: Path,
+    remote: str,
+    branch: str,
+    last_release: str,
+    archive_path: Path,
+    projects_file: Path | None = None,
+) -> Project:
+    target = projects_file or projects_path()
+    existing = list_projects(path=target)
+    updated = [
+        item for item in existing if item.key != key and item.path != str(resolved)
+    ]
+    entry = Project(
+        key=key,
+        path=str(resolved),
+        remote=remote,
+        branch=branch,
+        last_release=last_release,
+        parked=True,
+        parked_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        archive=str(archive_path),
+    )
+    updated.append(entry)
+    _atomic_write_json(target, [asdict(item) for item in updated])
+    return entry
+
+
+def prepare_park(
+    root: Path | str,
+    *,
+    run: Run = default_run,
+    fetch: Callable[[Path], object] | None = None,
+    platform: str | None = None,
+) -> ParkPlan:
+    """Check blockers, build and verify the .whyline archive, and format the summary."""
+    resolved = Path(root).resolve()
+    plat = platform or sys.platform
+    blockers = park_check(resolved, run=run, fetch=fetch)
+    if blockers:
+        return ParkPlan(resolved=resolved, platform=plat, blockers=blockers)
+
+    remote_res = _run_git(run, resolved, "remote", "get-url", "origin")
+    remote = (
+        (getattr(remote_res, "stdout", "") or "").strip()
+        if getattr(remote_res, "returncode", 1) == 0
+        else ""
+    )
+    branch = _current_branch(resolved)
+    last_release = _newest_release_tag(resolved)
+    key = github_owner_name(remote) or str(resolved)
+
+    ignored_files = _ignored_whyline_files(resolved, run)
+    archive_path = parked_archive_path(key)
+    archive_existed = archive_path.exists()
+
+    try:
+        _build_archive(resolved, ignored_files, archive_path)
+        _verify_archive(archive_path, ignored_files)
+    except Exception as exc:
+        if not archive_existed:
+            try:
+                archive_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return ParkPlan(
+            resolved=resolved,
+            key=key,
+            remote=remote,
+            branch=branch,
+            last_release=last_release,
+            platform=plat,
+            archive=archive_path,
+            archive_existed=archive_existed,
+            error=f"Archive check failed: {exc}",
+        )
+
+    dir_bytes = folder_size(resolved)
+    archive_bytes = archive_path.stat().st_size if archive_path.exists() else 0
+    summary = format_park_summary(
+        resolved,
+        dir_bytes=dir_bytes,
+        archive_path=archive_path,
+        archive_bytes=archive_bytes,
+        file_count=len(ignored_files),
+        platform=plat,
+    )
+    return ParkPlan(
+        resolved=resolved,
+        key=key,
+        remote=remote,
+        branch=branch,
+        last_release=last_release,
+        platform=plat,
+        archive=archive_path,
+        archive_existed=archive_existed,
+        archive_bytes=archive_bytes,
+        file_count=len(ignored_files),
+        summary=summary,
+    )
+
+
+def cancel_park(plan: ParkPlan) -> None:
+    """Remove a newly created park archive when the user declines or cancels."""
+    if plan.archive is not None and not plan.archive_existed:
+        try:
+            plan.archive.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def finish_park(
+    plan: ParkPlan,
+    answer: object,
+    *,
+    trash_dir: Path | None = None,
+    projects_file: Path | None = None,
+    cleanup_on_cancel: bool = True,
+) -> ParkResult:
+    """Complete parking for a prepared plan if `answer` confirms it."""
+    if plan.blockers:
+        return ParkResult(parked=False, blockers=plan.blockers)
+    if plan.error or plan.archive is None:
+        return ParkResult(parked=False, archive=plan.archive, error=plan.error)
+
+    if not _is_confirmed(answer, plan.resolved.name, plan.platform):
+        if cleanup_on_cancel:
+            cancel_park(plan)
+        return ParkResult(parked=False, archive=plan.archive, cancelled=True)
+
+    destination: Path | None = None
+    if plan.platform == "darwin":
+        destination = _move_to_trash(plan.resolved, trash_dir or (Path.home() / ".Trash"))
+    else:
+        shutil.rmtree(plan.resolved)
+
+    entry = _mark_parked(
+        key=plan.key,
+        resolved=plan.resolved,
+        remote=plan.remote,
+        branch=plan.branch,
+        last_release=plan.last_release,
+        archive_path=plan.archive,
+        projects_file=projects_file,
+    )
+    return ParkResult(
+        parked=True,
+        archive=plan.archive,
+        destination=destination,
+        project=entry,
+    )
+
+
+def park(
+    root: Path | str,
+    *,
+    confirm: Callable[[str], object],
+    run: Run = default_run,
+    fetch: Callable[[Path], object] | None = None,
+    platform: str | None = None,
+    trash_dir: Path | None = None,
+    projects_file: Path | None = None,
+) -> ParkResult:
+    """Archive ignored .whyline files, confirm, remove/trash `root`, and mark parked."""
+    plan = prepare_park(root, run=run, fetch=fetch, platform=platform)
+    if plan.blockers:
+        return ParkResult(parked=False, blockers=plan.blockers)
+    if plan.error:
+        return ParkResult(parked=False, archive=plan.archive, error=plan.error)
+
+    answer = confirm(plan.summary)
+    return finish_park(
+        plan,
+        answer,
+        trash_dir=trash_dir,
+        projects_file=projects_file,
+        cleanup_on_cancel=True,
+    )

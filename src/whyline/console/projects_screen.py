@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Label, Static
+from textual.widgets import Button, Input, Label, Static
 
 from whyline import projects as projects_mod
 
@@ -44,6 +45,7 @@ class ProjectsScreen(ModalScreen[projects_mod.Project | None]):
     ProjectsScreen .project-row { height: auto; margin-bottom: 1; align-vertical: middle; }
     ProjectsScreen .project-info { width: 1fr; }
     ProjectsScreen .project-open { margin-left: 2; }
+    ProjectsScreen .project-park { margin-left: 1; }
     ProjectsScreen #projects-footer { height: auto; margin-top: 1; }
     """
 
@@ -79,6 +81,12 @@ class ProjectsScreen(ModalScreen[projects_mod.Project | None]):
                                 classes="project-open",
                                 variant="primary",
                             )
+                            yield Button(
+                                "Park…",
+                                id=f"project-park-{idx}",
+                                classes="project-park",
+                                disabled=item.parked,
+                            )
             with Horizontal(id="projects-footer"):
                 yield Button("Close", id="projects-close")
 
@@ -95,6 +103,131 @@ class ProjectsScreen(ModalScreen[projects_mod.Project | None]):
                 return
             if 0 <= idx < len(self._items):
                 self.dismiss(self._items[idx])
+            return
+        if btn_id.startswith("project-park-"):
+            try:
+                idx = int(btn_id.removeprefix("project-park-"))
+            except ValueError:
+                return
+            if 0 <= idx < len(self._items):
+                project = self._items[idx]
+                self.app.push_screen(
+                    ParkProjectScreen(project),
+                    lambda parked: self._after_park(idx, parked),
+                )
+
+    def _after_park(self, idx: int, parked: bool | None) -> None:
+        if not parked or not (0 <= idx < len(self._items)):
+            return
+        refreshed = projects_mod.get(self._items[idx].key)
+        if refreshed is not None:
+            self._items[idx] = refreshed
+        row_info = self.query_one(f"#project-row-{idx} .project-info", Static)
+        item = self._items[idx]
+        row_info.update(
+            f"{item.path}\n"
+            f"  GitHub: {_github_label(item)}  |  "
+            f"Last release: {_release_label(item)}  |  "
+            f"Status: {_parked_label(item)}"
+        )
+        self.query_one(f"#project-park-{idx}", Button).disabled = True
 
     def action_close(self) -> None:
         self.dismiss(None)
+
+
+class ParkProjectScreen(ModalScreen[bool]):
+    """Show park blockers, or a summary and confirmation to park a project."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    ParkProjectScreen { align: center middle; }
+    ParkProjectScreen > Vertical {
+        width: 84;
+        max-width: 95%;
+        height: auto;
+        max-height: 85%;
+        padding: 1 2;
+        border: thick $accent;
+        background: $surface;
+    }
+    ParkProjectScreen #park-title { text-style: bold; margin-bottom: 1; }
+    ParkProjectScreen #park-body { margin-bottom: 1; }
+    ParkProjectScreen #park-error { color: $error; margin-bottom: 1; }
+    ParkProjectScreen #park-confirm-input { margin-bottom: 1; }
+    ParkProjectScreen #park-actions { height: auto; margin-top: 1; }
+    ParkProjectScreen #park-confirm { margin-right: 1; }
+    """
+
+    def __init__(self, project: projects_mod.Project, *, platform: str | None = None) -> None:
+        super().__init__()
+        self._project = project
+        self._platform = platform or sys.platform
+        self._plan = projects_mod.prepare_park(project.path, platform=self._platform)
+        self._finalized = bool(self._plan.blockers or self._plan.error)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(f"Park {Path(self._project.path).name}", id="park-title")
+            if self._plan.blockers:
+                lines = ["Cannot park this project yet:"] + [
+                    f"• {b.detail}" for b in self._plan.blockers
+                ]
+                yield Static("\n".join(lines), id="park-body", markup=False)
+                with Horizontal(id="park-actions"):
+                    yield Button("Close", id="park-cancel")
+            elif self._plan.error:
+                yield Static(self._plan.error, id="park-body", markup=False)
+                with Horizontal(id="park-actions"):
+                    yield Button("Close", id="park-cancel")
+            else:
+                yield Static(self._plan.summary, id="park-body", markup=False)
+                yield Static("", id="park-error", markup=False)
+                if self._platform != "darwin":
+                    yield Input(
+                        placeholder=f"Type {Path(self._project.path).name} to confirm",
+                        id="park-confirm-input",
+                    )
+                with Horizontal(id="park-actions"):
+                    yield Button("Park", id="park-confirm", variant="error")
+                    yield Button("Cancel", id="park-cancel")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        btn_id = event.button.id or ""
+        if btn_id == "park-cancel":
+            self.action_cancel()
+            return
+        if btn_id == "park-confirm":
+            if self._platform == "darwin":
+                answer: object = True
+            else:
+                answer = self.query_one("#park-confirm-input", Input).value
+            result = projects_mod.finish_park(
+                self._plan,
+                answer,
+                cleanup_on_cancel=False,
+            )
+            if result.parked:
+                self._finalized = True
+                self.dismiss(True)
+                return
+            err = self.query_one("#park-error", Static)
+            if result.blockers:
+                err.update("\n".join(b.detail for b in result.blockers))
+            elif result.error:
+                err.update(result.error)
+            elif result.cancelled:
+                err.update(f"Type {Path(self._project.path).name} to confirm.")
+
+    def _cleanup_if_unfinalized(self) -> None:
+        if not self._finalized:
+            self._finalized = True
+            projects_mod.cancel_park(self._plan)
+
+    def on_unmount(self) -> None:
+        self._cleanup_if_unfinalized()
+
+    def action_cancel(self) -> None:
+        self._cleanup_if_unfinalized()
+        self.dismiss(False)

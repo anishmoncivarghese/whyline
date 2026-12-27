@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -338,3 +339,182 @@ def test_park_check_finds_every_blocker(
     assert blockers == [
         projects.Blocker("offline", "Couldn't reach GitHub to check; try again online")
     ]
+
+
+def test_park_asks_and_saves_local_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_dir = tmp_path / ".whyline"
+    trash_dir = tmp_path / "Trash"
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: global_dir)
+
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "park-me")
+    (repo / ".gitignore").write_text(".whyline/local.json\n.whyline/logs/\n", encoding="utf-8")
+    (repo / ".whyline").mkdir(parents=True, exist_ok=True)
+    (repo / ".whyline" / "tracked.json").write_text('{"shared": true}\n', encoding="utf-8")
+    subprocess.run(["git", "add", ".gitignore", ".whyline/tracked.json"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "add whyline tracked"], cwd=repo, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=repo, check=True)
+
+    # Ignored local files under .whyline/
+    (repo / ".whyline" / "local.json").write_text('{"secret": 1}\n', encoding="utf-8")
+    (repo / ".whyline" / "logs").mkdir(parents=True, exist_ok=True)
+    (repo / ".whyline" / "logs" / "run.log").write_text("line 1\n", encoding="utf-8")
+
+    # Pre-create a clashing name in Trash to verify timestamp suffix handling.
+    (trash_dir / "park-me").mkdir(parents=True, exist_ok=True)
+
+    run = _gh_run()
+    prompts: list[str] = []
+
+    # 1. Saying no changes nothing.
+    no_res = projects.park(
+        repo,
+        confirm=lambda p: (prompts.append(p), False)[1],
+        run=run,
+        platform="darwin",
+        trash_dir=trash_dir,
+    )
+    assert no_res.parked is False
+    assert no_res.cancelled is True
+    assert repo.exists()
+    assert no_res.archive is not None and not no_res.archive.exists()
+    assert projects.get("acme/app") is None
+    assert len(prompts) == 1
+    assert str(repo.resolve()) in prompts[0]
+    assert "Trash" in prompts[0]
+
+    # 2. Saying yes archives ignored .whyline files, moves to Trash, marks parked.
+    yes_res = projects.park(
+        repo,
+        confirm=lambda p: True,
+        run=run,
+        platform="darwin",
+        trash_dir=trash_dir,
+    )
+    assert yes_res.parked is True
+    assert not repo.exists()
+    assert yes_res.destination is not None
+    assert yes_res.destination.parent == trash_dir
+    assert yes_res.destination.name.startswith("park-me-")
+    assert (yes_res.destination / "README.md").exists()
+
+    assert yes_res.archive is not None and yes_res.archive.exists()
+    with tarfile.open(yes_res.archive, "r:gz") as tf:
+        names = set(tf.getnames())
+    assert ".whyline/local.json" in names
+    assert ".whyline/logs/run.log" in names
+    assert ".whyline/tracked.json" not in names
+
+    saved = projects.get("acme/app")
+    assert saved is not None
+    assert saved.parked is True
+    assert saved.parked_at != ""
+    assert saved.archive == str(yes_res.archive)
+
+
+def test_park_refuses_with_blockers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: tmp_path / ".whyline")
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "blocked")
+    (repo / "dirty.txt").write_text("uncommitted\n", encoding="utf-8")
+
+    called = False
+
+    def _confirm(_prompt: str) -> bool:
+        nonlocal called
+        called = True
+        return True
+
+    res = projects.park(repo, confirm=_confirm, run=_gh_run(), platform="darwin")
+    assert res.parked is False
+    assert res.blockers
+    assert any(b.kind == "dirty" for b in res.blockers)
+    assert called is False
+    assert repo.exists()
+
+
+def test_park_off_macos_requires_typed_folder_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: tmp_path / ".whyline")
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "linux-proj")
+    run = _gh_run()
+
+    # Boolean True or wrong name must not delete.
+    res_bool = projects.park(repo, confirm=lambda _p: True, run=run, platform="linux")
+    assert res_bool.parked is False
+    assert res_bool.cancelled is True
+    assert repo.exists()
+
+    res_wrong = projects.park(repo, confirm=lambda _p: "wrong-name", run=run, platform="linux")
+    assert res_wrong.parked is False
+    assert res_wrong.cancelled is True
+    assert repo.exists()
+
+    # Exact folder name deletes and marks parked.
+    res_ok = projects.park(repo, confirm=lambda _p: "linux-proj", run=run, platform="linux")
+    assert res_ok.parked is True
+    assert res_ok.destination is None
+    assert not repo.exists()
+    saved = projects.get("acme/app")
+    assert saved is not None and saved.parked is True
+
+
+def test_park_stops_before_move_when_archive_check_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: tmp_path / ".whyline")
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "bad-archive")
+
+    def _bad_verify(_archive: Path, _expected: list[str]) -> None:
+        raise ValueError("corrupt tar.gz")
+
+    monkeypatch.setattr(projects, "_verify_archive", _bad_verify)
+
+    confirm_called = False
+
+    def _confirm(_prompt: str) -> bool:
+        nonlocal confirm_called
+        confirm_called = True
+        return True
+
+    res = projects.park(
+        repo,
+        confirm=_confirm,
+        run=_gh_run(),
+        platform="darwin",
+        trash_dir=tmp_path / "Trash",
+    )
+    assert res.parked is False
+    assert "corrupt tar.gz" in res.error
+    assert confirm_called is False
+    assert repo.exists()
+    assert projects.get("acme/app") is None
+
+
+def test_cli_project_park_has_no_yes_flag_and_asks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: tmp_path / ".whyline")
+    repo = _init_repo(tmp_path / "cli-park")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["project", "park", "--yes", str(repo)])
+    assert exc.value.code != 0
+
+    called: list[Path] = []
+
+    def _fake_park(root: Path, *, confirm):
+        called.append(Path(root))
+        ans = confirm("Folder summary")
+        return projects.ParkResult(parked=False, cancelled=(ans != "y"))
+
+    monkeypatch.setattr(projects, "park", _fake_park)
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
+
+    rc = cli.main(["project", "park", str(repo)])
+    assert rc == cli.EXIT_OK
+    assert called == [repo.resolve()]
+    assert "Cancelled." in capsys.readouterr().out

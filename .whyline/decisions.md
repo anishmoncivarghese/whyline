@@ -56582,3 +56582,89 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 25540f91d7af4ebf928205be87b765a3 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T09:22:22.296Z"} -->
+
+## 2026-12-27 — Remove newly created park archive when confirm is declined or verification fails
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-15
+
+**Because:** Parking must leave nothing changed on disk without an explicit yes or when archive verification fails
+
+**Rejected:**
+
+- Leaving the archive in ~/.whyline/parked/ after a declined confirm — violates 'nothing changes without a yes'
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: e2c8592634e34682b8ff0198096db548 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T09:25:01.774Z"} -->
+
+## 2026-12-27 — GIT-15 passes testing: park, console Park and CLI park work; full suite green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-15
+
+**Because:** tests/test_projects.py and tests/console/test_projects_screen.py 17 passed; all nine suite parts exited 0
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 0296362f25a4409e9a0436f42f33459d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T09:46:04.130Z"} -->
+
+## 2026-12-27 — GIT-15 changes requested: console Park summary shows a false 0 B archive and 0 local files
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-15
+
+**Because:** ParkProjectScreen.__init__ builds the summary with archive_bytes=0, file_count=0 before any archive exists, so the user confirms deleting a folder while told nothing was saved; the task says the summary shows the archive's size
+
+**Files:** src/whyline/console/projects_screen.py
+
+<!-- whyline-event: cf112f889a604b489820fd95e0b0b4af -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T09:53:02.364Z"} -->
+
+## 2026-12-27 — Split park into prepare_park, finish_park, and cancel_park so console ParkProjectScreen shows real archive size and file count before confirmation
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-15
+
+**Because:** ParkProjectScreen needs the verified archive's actual byte size and ignored .whyline file count before the user confirms deleting or trashing the folder, while still cleaning up any newly created archive if the modal is cancelled or unmounted
+
+**Rejected:**
+
+- Running park() in a background thread blocked on a confirm callback — adds threading complexity and breaks retry on wrong folder name off macOS
+
+**Files:** src/whyline/projects.py, src/whyline/console/projects_screen.py
+
+<!-- whyline-event: 2649dae2a7014750bcd04b8acd6c375f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T09:56:07.818Z"} -->
+
+## 2026-12-27 — GIT-15 passes testing (round 5): prepare/finish/cancel park split works; full suite green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-15
+
+**Because:** tests/test_projects.py and tests/console/test_projects_screen.py 17 passed; all nine suite parts exited 0
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: e2ce387e28514188913e58c4ad830032 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T10:21:28.116Z"} -->
+
+## 2026-12-27 — GIT-15 approved (round 6): park split into prepare/finish/cancel shows real archive size; full suite green
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-15
+
+**Because:** Diff matches the task: park refuses on blockers, verified tar.gz of ignored .whyline files, confirm before move, Trash on macOS or typed folder name elsewhere, marks parked; console Park shows blockers or real summary; CLI has no --yes; tests cover all required cases; all nine suite parts exited 0
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: a9d28e71cc414e5c9b294709e10b6ae0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T10:54:48.741Z"} -->

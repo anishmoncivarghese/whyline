@@ -697,6 +697,13 @@ def _add_project(subparsers: "argparse._SubParsersAction") -> None:
     )
     proj_sub = parser.add_subparsers(dest="project_command", required=True)
     proj_sub.add_parser("list", help="List recorded projects")
+    park_p = proj_sub.add_parser("park", help="Archive local .whyline files and park a project")
+    park_p.add_argument(
+        "path",
+        nargs="?",
+        default=None,
+        help="Project path (defaults to current directory)",
+    )
 
 
 def cmd_project(args: argparse.Namespace) -> int:
@@ -712,6 +719,29 @@ def cmd_project(args: argparse.Namespace) -> int:
             release = item.last_release or "-"
             status = "parked" if item.parked else "active"
             print(f"{item.path}\t{github}\t{release}\t{status}")
+        return EXIT_OK
+    if args.project_command == "park":
+        target = Path(args.path).resolve() if args.path else Path.cwd().resolve()
+
+        def _cli_confirm(prompt: str) -> str:
+            print(prompt)
+            if sys.platform == "darwin":
+                return input("Park this project? [y/N]: ")
+            return input(f"Type '{target.name}' to delete and park: ")
+
+        result = projects.park(target, confirm=_cli_confirm)
+        if result.blockers:
+            print("Cannot park project:", file=sys.stderr)
+            for blocker in result.blockers:
+                print(f"  - {blocker.detail}", file=sys.stderr)
+            return EXIT_ERROR
+        if result.error:
+            print(result.error, file=sys.stderr)
+            return EXIT_ERROR
+        if result.cancelled:
+            print("Cancelled.")
+            return EXIT_OK
+        print(f"Parked {target} (archive: {result.archive})")
         return EXIT_OK
     return EXIT_USAGE
 
