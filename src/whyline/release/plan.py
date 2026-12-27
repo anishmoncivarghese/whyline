@@ -6,10 +6,10 @@ import inspect
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from whyline import cliargs
+from whyline import cliargs, delivery, worktrees
 from whyline.raaid import store as raaid_store
 from whyline.release import github, notes, targets
 from whyline.release import source as source_mod
@@ -181,6 +181,127 @@ def has_pending(lines: list | None) -> bool:
     return bool(lines and done.pending(lines))
 
 
+@dataclass(frozen=True)
+class CleanupCandidates:
+    """Merged relay branches and clean merged relay worktrees safe to remove."""
+
+    branches: tuple[str, ...] = ()
+    worktrees: tuple[worktrees.Worktree, ...] = ()
+
+    @property
+    def empty(self) -> bool:
+        return not self.branches and not self.worktrees
+
+    def summary(self) -> str:
+        if self.empty:
+            return ""
+        return (
+            f"{len(self.branches)} merged branches and "
+            f"{len(self.worktrees)} worktrees can be removed"
+        )
+
+
+@dataclass(frozen=True)
+class CleanupResult:
+    removed_worktrees: tuple[Path, ...] = ()
+    removed_branches: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
+
+
+def cleanup_candidates(
+    root: Path,
+    cfg: ReleaseConfig,
+    *,
+    run: Callable[..., object] = release_ready.default_run,
+    list_worktrees: Callable[[Path], list[worktrees.Worktree]] = worktrees.list_all,
+) -> CleanupCandidates:
+    """List local relay/* branches and clean relay worktrees merged into origin/<base>.
+
+    Returns empty for Straight to main (`direct` delivery). Never includes the
+    current branch or the current checkout's worktree.
+    """
+    root = Path(root)
+    if delivery.deliver_as(root, run=run) == "direct":
+        return CleanupCandidates()
+
+    base = cfg.branch or "main"
+    target = base if base.startswith("origin/") else f"origin/{base}"
+
+    res = release_ready._git(run, root, "rev-parse", "--abbrev-ref", "HEAD")
+    current_branch = res.stdout.strip() if res.returncode == 0 else ""
+
+    def is_merged(branch: str) -> bool:
+        if not branch:
+            return False
+        mres = release_ready._git(run, root, "merge-base", "--is-ancestor", branch, target)
+        return mres.returncode == 0
+
+    merged_branches: list[str] = []
+    bres = release_ready._git(
+        run, root, "for-each-ref", "--format=%(refname:short)", "refs/heads/relay/"
+    )
+    if bres.returncode == 0:
+        for line in bres.stdout.splitlines():
+            branch = line.strip()
+            if not branch or branch == current_branch:
+                continue
+            if is_merged(branch):
+                merged_branches.append(branch)
+
+    clean_worktrees: list[worktrees.Worktree] = []
+    try:
+        all_worktrees = list_worktrees(root)
+    except worktrees.WorktreeError:
+        all_worktrees = []
+
+    resolved_root = root.resolve()
+    for wt in all_worktrees:
+        if wt.kind != "relay" or not wt.exists:
+            continue
+        if wt.path.resolve() == resolved_root:
+            continue
+        if not wt.branch or wt.branch == current_branch:
+            continue
+        if not is_merged(wt.branch):
+            continue
+        sres = release_ready._git(run, wt.path, "status", "--porcelain")
+        if sres.returncode == 0 and not sres.stdout.strip():
+            clean_worktrees.append(wt)
+
+    return CleanupCandidates(tuple(merged_branches), tuple(clean_worktrees))
+
+
+def run_cleanup(
+    root: Path,
+    candidates: CleanupCandidates,
+    *,
+    run: Callable[..., object] = release_ready.default_run,
+    remove_worktree: Callable[[Path, Path], None] = worktrees.remove,
+) -> CleanupResult:
+    """Remove clean merged relay worktrees and delete merged relay/* branches with -d."""
+    root = Path(root)
+    removed_wt: list[Path] = []
+    removed_br: list[str] = []
+    errors: list[str] = []
+
+    for wt in candidates.worktrees:
+        try:
+            remove_worktree(root, wt.path)
+            removed_wt.append(wt.path)
+        except (worktrees.WorktreeError, OSError) as exc:
+            errors.append(f"{wt.path}: {exc}")
+
+    for branch in candidates.branches:
+        res = release_ready._git(run, root, "branch", "-d", branch)
+        if res.returncode == 0:
+            removed_br.append(branch)
+        else:
+            msg = (res.stderr or res.stdout).strip() or f"git branch -d exited {res.returncode}"
+            errors.append(f"{branch}: {msg}")
+
+    return CleanupResult(tuple(removed_wt), tuple(removed_br), tuple(errors))
+
+
 def build(
     root: Path,
     cfg: ReleaseConfig,
@@ -283,6 +404,9 @@ def build(
             code, lines = run_shell(command, root, lambda line: None)
             if code != 0:
                 say(f"Warning: after command failed ({code}): {command}")
+        candidates = cleanup_candidates(root, cfg, run=run)
+        if not candidates.empty:
+            say(candidates.summary())
         target = telegram_target()
         if target is None:
             return

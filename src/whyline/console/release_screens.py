@@ -2795,3 +2795,84 @@ class ReleaseFixResultScreen(ModalScreen):
 
     def action_stop(self) -> None:
         self.dismiss("stop")
+
+
+class ReleaseCleanupScreen(ModalScreen):
+    """Post-release cleanup of merged relay/* branches and clean merged relay worktrees."""
+
+    BINDINGS = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    ReleaseCleanupScreen { align: center middle; }
+    ReleaseCleanupScreen > Vertical { width: 80; height: auto; max-height: 90%; padding: 1 2;
+        border: thick $accent; background: $surface; }
+    ReleaseCleanupScreen #release-cleanup-scroll { height: auto; max-height: 20; }
+    ReleaseCleanupScreen Horizontal { height: auto; margin-top: 1; }
+    ReleaseCleanupScreen Button { margin-right: 2; }
+    """
+
+    def __init__(
+        self,
+        root: Path | str,
+        candidates: release_plan.CleanupCandidates,
+        *,
+        run_cleanup: Callable[
+            [Path, release_plan.CleanupCandidates], release_plan.CleanupResult
+        ] | None = None,
+    ) -> None:
+        super().__init__()
+        self.root = Path(root)
+        self._candidates = candidates
+        self._run_cleanup = run_cleanup or release_plan.run_cleanup
+
+    def _details_text(self) -> str:
+        lines: list[str] = []
+        if self._candidates.branches:
+            lines.append("Merged branches:")
+            lines.extend(f"- {branch}" for branch in self._candidates.branches)
+        if self._candidates.worktrees:
+            if lines:
+                lines.append("")
+            lines.append("Clean merged worktrees:")
+            lines.extend(f"- {wt.path} ({wt.branch})" for wt in self._candidates.worktrees)
+        return "\n".join(lines)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label("Clean up after release", id="release-cleanup-title")
+            yield Static(
+                self._candidates.summary(), id="release-cleanup-summary", markup=False
+            )
+            with VerticalScroll(id="release-cleanup-scroll"):
+                yield Static(
+                    self._details_text(), id="release-cleanup-details", markup=False
+                )
+            yield Static("", id="release-cleanup-status", markup=False)
+            with Horizontal():
+                yield Button(
+                    "Clean up",
+                    id="release-cleanup-run",
+                    variant="primary",
+                    disabled=self._candidates.empty,
+                )
+                yield Button("Close", id="release-cleanup-close")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "release-cleanup-run":
+            self._do_cleanup()
+        elif event.button.id == "release-cleanup-close":
+            self.action_close()
+
+    def _do_cleanup(self) -> None:
+        result = self._run_cleanup(self.root, self._candidates)
+        parts = [
+            f"Removed {len(result.removed_branches)} branches and "
+            f"{len(result.removed_worktrees)} worktrees."
+        ]
+        if result.errors:
+            parts.append("Errors:\n" + "\n".join(f"- {err}" for err in result.errors))
+        self.query_one("#release-cleanup-status", Static).update("\n".join(parts))
+        self.query_one("#release-cleanup-run", Button).disabled = True
+
+    def action_close(self) -> None:
+        self.dismiss(None)

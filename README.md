@@ -99,11 +99,18 @@ idea → brainstorm → spec and plan → implement → test → review → veri
   [docs/resolve.md](docs/resolve.md).
 - **Release** checks, versions, notes, tags and publishes for you to GitHub and,
   if you tick them, PyPI, npm, Docker, Homebrew or your own command, and can
-  run from a plan's release task or after a plan finishes. Pressed on a
-  finished relay's branch, it first brings `main` in (stopping and aborting
-  cleanly on a conflict), moves finished plans to `plans/done/`, offers a
-  never-released current version first, and fast-forwards your other `main`
-  checkout afterwards; turn that off with **Bring in main before releasing**.
+  run from a plan's release task or after a plan finishes. With **Deliver as:
+  Pull request** (default on GitHub), relays start from the latest `main` in a
+  plan worktree, open a pull request with a **Merge** panel (and **Who merges**
+  set to **You** or **Automatic**), and you release from `main` — including
+  protected `main` via a small release pull request, **Protect main…** / **Undo**
+  in GitHub setup, and post-release **Clean up** of merged `relay/*` branches
+  and clean worktrees; see [docs/relay.md](docs/relay.md). With **Straight to
+  main**, pressed on a finished relay's branch, it first brings `main` in
+  (stopping and aborting cleanly on a conflict), moves finished plans to
+  `plans/done/`, offers a never-released current version first, and
+  fast-forwards your other `main` checkout afterwards; turn that off with
+  **Bring in main before releasing**.
   Set up shows each target's last check. Check retries a slow `gh` or git
   reply once before it counts as not ready. When CI fails it says why (no
   runner, timeout, tests, publish), with **Rerun failed jobs**, **Ask an
@@ -471,6 +478,7 @@ start it, and it commits only work that passed review. Releases stay with you.
 - `whyline --help`, `whyline relay --help`, `whyline agents --help`,
   `whyline idea --help`
 - [The console](docs/console.md) ·
+  [Running a relay](docs/relay.md) ·
   [Idea Inbox setup](docs/idea-inbox.md) ·
   [Research](docs/research.md) ·
   [Queue](docs/queue.md) ·

@@ -203,6 +203,55 @@ release reports `Updated <path> to v<version>`. With changes it is left alone:
 `Your <branch> checkout at <path> has changes; update it with git pull`. A
 failure there is only a warning, never a failed release.
 
+### Releasing from main and protected `main`
+
+With **Deliver as: Pull request** (see [docs/relay.md](relay.md)), each plan
+merges into `main` through its pull request, so you release directly from
+`main`. **Bring in main** is skipped when you are already on `main` with pull
+request delivery.
+
+When `main` is **not protected**, Release pushes to `main`, waits for CI, tags
+`vX.Y.Z`, and creates the GitHub release as usual.
+
+When `main` **is protected** on GitHub, Release cannot push directly to `main`:
+
+1. It creates a small release branch (`release/vX.Y.Z`) with the version bump
+   and release notes and pushes that branch.
+2. It opens a small pull request into `main` and waits for the pull request's
+   CI checks to pass.
+3. It merges the pull request — when **Who merges** is **You**, the merge step
+   always waits for your confirmation in every mode (including `auto`).
+4. It tags the merge commit on `main` (`vX.Y.Z`) and creates the GitHub
+   release.
+
+### Protecting `main` and undoing it
+
+In **Release → Set up → GitHub**, under **GitHub's own protection**, whyline
+shows whether `main` is protected. Press **Protect main…** to preview the
+branch protection rules (requiring pull requests and status checks) and confirm
+with **Protect**. Whyline saves the previous protection state first; press
+**Undo** at any time to restore it.
+
+From a terminal, use `whyline release protect-main` and
+`whyline release protect-main --undo`.
+
+### Cleanup after a release
+
+After a release finishes, the `after` step checks for local `relay/*` branches
+that are fully merged into `origin/<base>` (never the current branch) and relay
+worktrees whose branch is merged and whose working tree is clean. When any are
+found, it reports `<n> merged branches and <m> worktrees can be removed` and
+opens the **Clean up after release** dialog in the console with a **Clean up**
+button, which removes them using `git branch -d` and `worktrees.remove` only
+(never force-deleting).
+
+### What stays the same with Straight to main
+
+If you set **Deliver as** to **Straight to main**, nothing in your existing
+workflow changes: relays work on their branch without a pull request panel,
+Release runs **Bring in main** as before, pushes directly to `main`, and the
+`after` step shows no cleanup line.
+
 ### Modes
 
 - **ask** (default): asks before each irreversible step (the push, the tag, the

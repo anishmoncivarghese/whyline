@@ -56406,3 +56406,93 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: b20b01b806544aef9d92a46c55017d45 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T04:04:29.149Z"} -->
+
+## 2026-12-27 — Remove clean merged relay worktrees before deleting relay/* branches with git branch -d
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-12
+
+**Because:** git branch -d refuses to delete a branch that is still checked out in a worktree, so removing clean merged worktrees via worktrees.remove first allows safe -d deletion without force flags
+
+**Rejected:**
+
+- git branch -D — can delete unmerged work and violates the safe cleanup requirement
+
+**Files:** src/whyline/release/plan.py
+
+<!-- whyline-event: 93198c4387b44bd096aeb61046d1b200 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T04:44:40.166Z"} -->
+
+## 2026-12-27 — Pass GIT-12 testing: full suite green across all nine parts
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-12
+
+**Because:** All nine suite parts exited 0 (parts 3, 7 and 8 were cut off at the 10-minute limit and rerun split by file, all green), including new tests/release/test_cleanup.py and tests/console/test_release_cleanup_screen.py
+
+**Files:** src/whyline/release/plan.py
+
+<!-- whyline-event: 0d5012ae3ba8448fbeaced1c83ae4ed7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T06:08:19.859Z"} -->
+
+## 2026-12-27 — Request changes on GIT-12: ReleaseCleanupScreen is never opened, so Clean up is unreachable
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-12
+
+**Because:** grep shows ReleaseCleanupScreen only defined in release_screens.py and never pushed from the release flow; the after step only prints the summary line, so users cannot click Clean up (console-first rule)
+
+**Rejected:**
+
+- approve with screen as dead code — task requires the summary line with a Clean up action
+
+**Files:** src/whyline/console/release_screens.py
+
+<!-- whyline-event: 9cabd377ec9f4578b9234bd59fa3a11c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T06:08:39.976Z"} -->
+
+## 2026-12-27 — Open ReleaseCleanupScreen from _release_finished when cleanup candidates are non-empty
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-12
+
+**Because:** Computing cleanup_candidates on the release worker thread after a done release and pushing ReleaseCleanupScreen from _release_finished keeps git calls off the UI thread and makes Clean up reachable from the console release flow without changing Straight to main behavior
+
+**Rejected:**
+
+- Only printing the summary line in the after step — leaves ReleaseCleanupScreen unreachable and violates console-first
+
+**Files:** src/whyline/console/tui.py
+
+<!-- whyline-event: 30754f670a2f4a948faa20a592c44a84 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T06:12:43.784Z"} -->
+
+## 2026-12-27 — Pass GIT-12 testing round 5: all nine suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-12
+
+**Because:** Parts 1-8 exited 0; part 9 failed only tests/test_perf.py timing tests while machine load was ~35 (and the CLI startup imports no release or console modules), and they passed on rerun
+
+**Files:** src/whyline/release/plan.py
+
+<!-- whyline-event: 575b78ab67514c96a5781c2437ca2982 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T06:37:35.223Z"} -->
+
+## 2026-12-27 — Approve GIT-12: cleanup screen now opened after a done release; candidates exclude current branch, use -d and worktrees.remove
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-12
+
+**Because:** Round-5 defect fixed (ReleaseCleanupScreen pushed from _release_finished); cleanup/screen tests and tests/release pass; console release tests clean so far; direct delivery returns no candidates
+
+**Files:** src/whyline/release/plan.py
+
+<!-- whyline-event: 0c336ce8a9564311a3121729ebf4ea3e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T06:55:22.421Z"} -->

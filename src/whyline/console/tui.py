@@ -7098,9 +7098,21 @@ class WhylineConsoleApp(App):
                     confirm=confirm, on_progress=on_progress, cancel_event=cancel)
         except Exception as exc:  # a broken setup must not end the console
             result = release_engine.Result("error", str(exc))
-        self.call_from_thread(self._release_finished, result)
+        cleanup_candidates = release_plan.CleanupCandidates()
+        if result.status == "done":
+            try:
+                finder = (
+                    getattr(self, "_release_cleanup_candidates", None)
+                    or release_plan.cleanup_candidates
+                )
+                cleanup_candidates = finder(
+                    root, cfg, run=getattr(self, "_release_run", release_ready.default_run),
+                )
+            except Exception:  # noqa: BLE001 - cleanup check must not break a finished release
+                cleanup_candidates = release_plan.CleanupCandidates()
+        self.call_from_thread(self._release_finished, result, cleanup_candidates)
 
-    def _release_finished(self, result: Any) -> None:
+    def _release_finished(self, result: Any, cleanup: Any = None) -> None:
         self._release_active = False
         self._release_cancel = None
         self._release_progress = None
@@ -7115,6 +7127,8 @@ class WhylineConsoleApp(App):
                 self._release_task = None
                 self._sync_mode_indicator()
                 self._launch_relay(["done", task])
+            if cleanup is not None and not cleanup.empty:
+                self._show_release_cleanup(cleanup)
         elif result.status == "failed" and not self._release_stopped:
             text = result.message
             if self._saved_failure() is None and self._release_choice.mode == "auto":
@@ -7125,6 +7139,14 @@ class WhylineConsoleApp(App):
             self.render_event(SessionEvent(kind="error", text=result.message))
         else:
             self.render_event(SessionEvent(kind="output", text=result.message))
+
+    def _show_release_cleanup(self, candidates: Any) -> None:
+        from whyline.console.release_screens import ReleaseCleanupScreen
+
+        run_cleanup = getattr(self, "_release_run_cleanup", None)
+        self.push_screen(
+            ReleaseCleanupScreen(self.session.root, candidates, run_cleanup=run_cleanup)
+        )
 
     def _show_release_failed(self, message: str, *, fix_kept: bool = False) -> None:
         """The stopped-release window; Resolve… beside Resume unless CI failed."""
