@@ -56762,3 +56762,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: df0bac6feeef4789b8b5ea66adb40767 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T14:37:57.849Z"} -->
+
+## 2026-12-27 — Park renames a folder before deleting it off macOS
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-15
+
+**Because:** A rename works whole or not at all, so a folder in use on Windows is refused instead of half deleted
+
+**Rejected:**
+
+- Delete in place and retry — leaves a broken project when it stops
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 8e8390f8a99a4e5690e69e6d150ecd3f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T16:41:39.669Z"} -->
