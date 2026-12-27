@@ -56711,3 +56711,54 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 4ae4c0d972bd413b920a265903ccbba6 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T12:20:41.950Z"} -->
+
+## 2026-12-27 — Park refuses whenever a safety check can't run, and rechecks after the yes
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-15
+
+**Because:** Parking removes the folder; a failed git command used to count as nothing to lose
+
+**Rejected:**
+
+- Warn and carry on — the user can't judge what a failed check would have found
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 38a21bc6f6af4c09a467bbc096b8dcd8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T14:37:57.490Z"} -->
+
+## 2026-12-27 — Relays started by the queue, ideas or Telegram run in the project folder, not a plan worktree
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-6
+
+**Because:** Those jobs read relay state from the project folder and would never see the worktree's run finish
+
+**Rejected:**
+
+- Teach every job to follow worktrees — bigger change, better as its own task
+
+**Files:** src/whyline/console/relay_process.py
+
+<!-- whyline-event: 0cc2e01937f44882b295f7f7b356dfc1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T14:37:57.669Z"} -->
+
+## 2026-12-27 — A pull request with no checks is never merged automatically, only by hand after three minutes
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-10
+
+**Because:** No checks can mean GitHub hasn't started them yet
+
+**Rejected:**
+
+- Treat none as passed — could merge untested work
+
+**Files:** src/whyline/console/pr_panel.py
+
+<!-- whyline-event: df0bac6feeef4789b8b5ea66adb40767 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T14:37:57.849Z"} -->
