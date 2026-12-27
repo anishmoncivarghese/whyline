@@ -61,7 +61,7 @@ def test_merge_plan_fast_forwards_and_cleans_up(tmp_path, monkeypatch):
     fetched: list[tuple[Path, str]] = []
     removed: list[tuple[Path, Path]] = []
 
-    monkeypatch.setattr(pullrequest, "merge", lambda root, number, *, run=None: "abc1234")
+    monkeypatch.setattr(pullrequest, "merge", lambda root, number, *, run=None, allow_no_checks=False: "abc1234")
     monkeypatch.setattr(worktrees, "remove", lambda root, path: removed.append((Path(root), Path(path))))
     monkeypatch.setattr(worktrees, "branch_merged", lambda root, branch, base: True)
 
@@ -104,7 +104,7 @@ def test_merge_plan_reports_behind_when_project_dirty_or_off_main(tmp_path, monk
             return _ok(" M README.md\n")
         return _ok()
 
-    monkeypatch.setattr(pullrequest, "merge", lambda root, number, *, run=None: "def5678")
+    monkeypatch.setattr(pullrequest, "merge", lambda root, number, *, run=None, allow_no_checks=False: "def5678")
     monkeypatch.setattr(worktrees, "remove", lambda root, path: None)
     monkeypatch.setattr(worktrees, "branch_merged", lambda root, branch, base: True)
 
@@ -143,7 +143,7 @@ def test_merge_cleanup_never_loses_work(tmp_path, monkeypatch):
             return _ok("")
         return _ok()
 
-    monkeypatch.setattr(pullrequest, "merge", lambda root, number, *, run=None: "aaa1111")
+    monkeypatch.setattr(pullrequest, "merge", lambda root, number, *, run=None, allow_no_checks=False: "aaa1111")
 
     # Case 1: dirty worktree -> worktrees.remove raises WorktreeError, worktree & branch kept and named
     def refuse_dirty(root, path):
@@ -253,7 +253,7 @@ def test_cli_pr_merge_calls_merge_plan(tmp_path, monkeypatch, capsys):
     called: list[tuple[Path, Path | None, int]] = []
     monkeypatch.setattr(merge, "project_root", lambda p, **kw: project)
 
-    def fake_merge_plan(root, worktree, number, *, run=None, fetch=None):
+    def fake_merge_plan(root, worktree, number, *, run=None, fetch=None, allow_no_checks=False):
         called.append((Path(root), Path(worktree) if worktree is not None else None, number))
         return merge.MergeResult(
             number=number,
@@ -297,7 +297,7 @@ def test_telegram_merge_verb_calls_merge_plan(tmp_path, monkeypatch):
         called: list[tuple[Path, Path | None, int]] = []
         monkeypatch.setattr(merge, "project_root", lambda p, **kw: project)
 
-        def fake_merge_plan(root, worktree, number, *, run=None, fetch=None):
+        def fake_merge_plan(root, worktree, number, *, run=None, fetch=None, allow_no_checks=False):
             called.append((Path(root), Path(worktree) if worktree is not None else None, number))
             return merge.MergeResult(
                 number=number,
@@ -340,6 +340,11 @@ def test_console_merge_moves_back_to_project_and_shows_summary(tmp_path, monkeyp
 
     app._back_to_project = fake_back
 
+    def off_ui(work, done):
+        done(work(), None)
+
+    app._off_ui = off_ui
+
     monkeypatch.setattr(
         merge,
         "merge_plan",
@@ -364,3 +369,26 @@ def test_console_merge_moves_back_to_project_and_shows_summary(tmp_path, monkeyp
     assert app.session.root == project
     assert any(kind == "output" and "Merged #64 into main" in text for kind, text in events)
     assert any("removed worktree" in text for _, text in events)
+
+
+def test_the_raaid_log_does_not_keep_main_behind(tmp_path):
+    """Whyline writes the log itself, so it can't count as the user's unsaved work."""
+    import subprocess
+
+    from whyline.release.ready import default_run
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "T")
+    log = tmp_path / ".whyline" / "raaid.jsonl"
+    log.parent.mkdir()
+    log.write_text("one\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "first")
+    log.write_text("one\ntwo\n", encoding="utf-8")
+    assert merge._is_clean(tmp_path, default_run)
+    (tmp_path / "mine.txt").write_text("x", encoding="utf-8")
+    assert not merge._is_clean(tmp_path, default_run)

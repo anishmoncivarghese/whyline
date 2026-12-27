@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import tempfile
+import time
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from textual.app import ComposeResult
@@ -23,6 +24,10 @@ from whyline.release.ready import Run, default_run
 
 _PR_RECORD_REL = ".whyline/relay/pull-request.json"
 POLL_INTERVAL_SECONDS = 30.0
+# GitHub reports no checks for a while after a pull request opens. Only when there are
+# still none after this long does the project count as having no CI.
+NO_CHECKS_SECONDS = 180.0
+PUSH_SECONDS = 600.0
 
 
 @dataclass(frozen=True)
@@ -41,30 +46,6 @@ def pr_record_path(root: Path | str) -> Path:
     return Path(root) / _PR_RECORD_REL
 
 
-def _ignore_pr_record(root: Path) -> None:
-    """Keep `.whyline/relay/pull-request.json` out of `git status` via `.git/info/exclude`."""
-    try:
-        res = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--git-path", "info/exclude"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return
-    target = Path(res.stdout.strip())
-    if not target.is_absolute():
-        target = root / target
-    existing = target.read_text(encoding="utf-8") if target.exists() else ""
-    if _PR_RECORD_REL in existing.splitlines():
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("a", encoding="utf-8") as handle:
-        if existing and not existing.endswith("\n"):
-            handle.write("\n")
-        handle.write(_PR_RECORD_REL + "\n")
-
-
 def save_pr(
     root: Path | str,
     pr: PullRequest,
@@ -75,7 +56,7 @@ def save_pr(
 ) -> Path:
     """Persist the pull request record in `.whyline/relay/pull-request.json`."""
     root_path = Path(root)
-    _ignore_pr_record(root_path)
+    delivery.ignore_locally(root_path, _PR_RECORD_REL)
     target = pr_record_path(root_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -228,6 +209,8 @@ def plan_title(plan_path: Path | str) -> str:
 
 
 def push_branch(root: Path | str, branch: str, *, run: Run = default_run) -> None:
+    if run is default_run:  # a push can send a lot or run hooks, past the usual 30 seconds
+        run = partial(default_run, timeout=PUSH_SECONDS)
     res = run(["git", "push", "-u", "origin", branch], cwd=Path(root))
     if not _ok(res):
         detail = _out(res, "stderr") or _out(res) or "git push failed"
@@ -390,9 +373,10 @@ class PullRequestPanel(Vertical):
     """
 
     class MergeRequested(Message):
-        def __init__(self, pr: PullRequest) -> None:
+        def __init__(self, pr: PullRequest, *, allow_no_checks: bool = False) -> None:
             super().__init__()
             self.pr = pr
+            self.allow_no_checks = allow_no_checks
 
     class BackRequested(Message):
         pass
@@ -430,6 +414,7 @@ class PullRequestPanel(Vertical):
         open_url: Callable[[str], object] | None = None,
         notify_wait_card: Callable[[Path, PullRequest], bool] | None = None,
         notify_auto_merged: Callable[[Path, PullRequest], bool] | None = None,
+        now: Callable[[], float] = time.monotonic,
         id: str | None = "pr-panel",
     ) -> None:
         super().__init__(id=id)
@@ -445,6 +430,9 @@ class PullRequestPanel(Vertical):
         self._poll_timer = None
         self._notified_ready_pr: int | None = None
         self._auto_merged_pr: int | None = None
+        self._now = now
+        self._no_checks_since: float | None = None
+        self._reading = False
 
     @property
     def pr(self) -> PullRequest | None:
@@ -466,6 +454,7 @@ class PullRequestPanel(Vertical):
             yield Button("Why", id="pr-why")
             yield Button("Rerun", id="pr-rerun")
             yield Button("Ask an agent", id="pr-ask")
+            yield Button("Push changes", id="pr-push")
 
     def show_pr(
         self,
@@ -480,6 +469,7 @@ class PullRequestPanel(Vertical):
         if self._pr is None or self._pr.number != pr.number:
             self._notified_ready_pr = None
             self._auto_merged_pr = None
+            self._no_checks_since = None
         self._pr = pr
         self.display = True
         self._stop_polling()
@@ -515,15 +505,38 @@ class PullRequestPanel(Vertical):
         )
         return True
 
-    def refresh_checks(self) -> Checks:
-        if self._root is None or self._pr is None:
-            return self._checks
-        try:
-            result = pullrequest.checks(self._root, self._pr.number, run=self._run)
-        except PullRequestError:
-            result = Checks(state="pending", failed=[])
-        self.apply_checks(result)
-        return result
+    def _off_ui(self, work: Callable[[], object], done: Callable[[object, Exception | None], None]) -> None:
+        """Run `work` in a thread, so git and GitHub never freeze the console, then `done`."""
+
+        def body() -> None:
+            result, error = None, None
+            try:
+                result = work()
+            except Exception as exc:  # noqa: BLE001 - shown in the panel, never a crash
+                error = exc
+            try:
+                self.app.call_from_thread(done, result, error)
+            except Exception:  # noqa: BLE001 - the console closed meanwhile
+                pass
+
+        self.run_worker(body, thread=True, group="pr-panel")
+
+    def refresh_checks(self) -> None:
+        """Read the checks from GitHub in the background, then show them."""
+        root, pr = self._root, self._pr
+        if root is None or pr is None or self._reading:
+            return
+        self._reading = True
+
+        def done(result: object, error: Exception | None) -> None:
+            self._reading = False
+            if self._pr is None or self._pr.number != pr.number or self._root != root:
+                if self._pr is not None:
+                    self.refresh_checks()  # the panel moved on while this was reading
+                return
+            self.apply_checks(result if error is None else Checks(state="pending", failed=[]))
+
+        self._off_ui(lambda: pullrequest.checks(root, pr.number, run=self._run), done)
 
     def apply_checks(self, result: Checks) -> None:
         self._checks = result
@@ -535,6 +548,9 @@ class PullRequestPanel(Vertical):
         merge_btn = self.query_one("#pr-merge", Button)
         back_btn = self.query_one("#pr-back", Button)
         rcr_row = self.query_one("#pr-panel-rcr", Horizontal)
+
+        if result.state != "none":
+            self._no_checks_since = None
 
         header.update(f"Pull request #{self._pr.number} · {self._pr.url}")
         back_btn.label = f"Back to {self._project_name}"
@@ -548,23 +564,7 @@ class PullRequestPanel(Vertical):
                 merge_btn.disabled = True
                 if self._auto_merged_pr != self._pr.number:
                     self._auto_merged_pr = self._pr.number
-                    project = merge.project_root(self._root, run=self._run)
-                    try:
-                        merge_result = merge.merge_plan(
-                            project, self._root, self._pr.number, run=self._run
-                        )
-                    except PullRequestError as err:
-                        ready_lbl.update(str(err))
-                        ready_lbl.display = True
-                        return
-                    msg = auto_merged_message(self._pr.number)
-                    ready_lbl.update(msg)
-                    ready_lbl.display = True
-                    self._notify_auto_merged(self._root, self._pr)
-                    self.post_message(self.AutoMerged(self._pr, msg, merge_result))
-                else:
-                    ready_lbl.update(auto_merged_message(self._pr.number))
-                    ready_lbl.display = True
+                    self._merge_automatically(self._root, self._pr)
             else:
                 merge_btn.disabled = False
                 msg = ready_message(self._pr.number)
@@ -580,7 +580,7 @@ class PullRequestPanel(Vertical):
             merge_btn.disabled = True
             ready_lbl.display = False
             rcr_row.display = True
-            self._stop_polling()
+            self._start_polling()  # a rerun on GitHub can still turn these green
         elif result.state == "pending":
             checks_lbl.update("Checks: pending…")
             merge_btn.disabled = True
@@ -588,11 +588,57 @@ class PullRequestPanel(Vertical):
             rcr_row.display = False
             self._start_polling()
         else:
-            checks_lbl.update("Checks: none")
-            merge_btn.disabled = True
+            if self._no_checks_since is None:
+                self._no_checks_since = self._now()
+            settled = self.no_checks_settled
+            checks_lbl.update(
+                "Checks: none. This project has no checks, so nothing has been tested on GitHub."
+                if settled else "Checks: waiting for GitHub to start them…"
+            )
+            # Only the user's own click merges without checks; Automatic never does.
+            merge_btn.disabled = not settled
             ready_lbl.display = False
             rcr_row.display = False
-            self._stop_polling()
+            self._start_polling()
+
+    @property
+    def no_checks_settled(self) -> bool:
+        """GitHub has reported no checks for long enough that none are coming."""
+        return (
+            self._checks.state == "none"
+            and self._no_checks_since is not None
+            and self._now() - self._no_checks_since >= NO_CHECKS_SECONDS
+        )
+
+    def _merge_automatically(self, root: Path, pr: PullRequest) -> None:
+        self._ready_text(f"Merging #{pr.number}…")
+
+        def work() -> merge.MergeResult:
+            project = merge.project_root(root, run=self._run)
+            return merge.merge_plan(project, root, pr.number, run=self._run)
+
+        def done(result: object, error: Exception | None) -> None:
+            if error is not None:
+                if self._pr is not None and self._pr.number == pr.number:
+                    self.merge_failed(str(error))
+                return
+            msg = auto_merged_message(pr.number)
+            self._notify_auto_merged(root, pr)
+            if self._pr is not None and self._pr.number == pr.number:
+                self._ready_text(msg)
+            self.post_message(self.AutoMerged(pr, msg, result))
+
+        self._off_ui(work, done)
+
+    def _ready_text(self, text: str) -> None:
+        label = self.query_one("#pr-panel-ready", Static)
+        label.update(text)
+        label.display = True
+
+    def merge_failed(self, reason: str) -> None:
+        """Say why the merge didn't happen and let the user try again."""
+        self._ready_text(reason)
+        self.query_one("#pr-merge", Button).disabled = False
 
     def _start_polling(self) -> None:
         if self._poll_timer is None and self.is_mounted:
@@ -610,12 +656,15 @@ class PullRequestPanel(Vertical):
             self._open_url(self._pr.url)
         elif button_id == "pr-merge" and self._pr is not None:
             event.stop()
-            if self._checks.state == "passing":
-                self.post_message(self.MergeRequested(self._pr))
+            no_checks = self.no_checks_settled
+            if self._checks.state == "passing" or no_checks:
+                event.button.disabled = True  # one merge at a time
+                self._ready_text(f"Merging #{self._pr.number}…")
+                self.post_message(self.MergeRequested(self._pr, allow_no_checks=no_checks))
         elif button_id == "pr-back":
             event.stop()
             self.post_message(self.BackRequested())
-        elif button_id in ("pr-why", "pr-rerun", "pr-ask") and self._pr is not None:
+        elif button_id in ("pr-why", "pr-rerun", "pr-ask", "pr-push") and self._pr is not None:
             event.stop()
             action = button_id.removeprefix("pr-")
             self.post_message(self.RcrRequested(action, self._pr, list(self._checks.failed)))

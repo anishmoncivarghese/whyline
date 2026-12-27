@@ -251,7 +251,19 @@ def build_steps(
         status = _git(root, run, "status", "--porcelain", "--", *wanted)
         return _ok(status) and not _out(status)
 
+    def archive_plans() -> None:
+        """Move finished plans to plans/done here when Bring in main, which does it, is skipped."""
+        from whyline.release import source
+
+        if (delivery.deliver_as(root, run=run) == "pr"
+                and _out(_git(root, run, "rev-parse", "--abbrev-ref", "HEAD")) == branch):
+            try:
+                source.archive_finished_plans(root, run=run)
+            except RuntimeError as exc:  # tidying up never stops a release
+                detail(f"Could not move finished plans to plans/done: {exc}")
+
     def commit(cancel: threading.Event) -> None:
+        archive_plans()
         wanted = release_paths()
         if wanted:
             proc = _git(root, run, "add", "--", *wanted)
@@ -483,7 +495,8 @@ def build_steps(
         if number is None:
             raise StepError(f"No pull request found for {release_branch}")
         try:
-            sha = pullrequest.merge(root, number, run=run)
+            # The checks step has already passed, or found that this project has no CI.
+            sha = pullrequest.merge(root, number, run=run, allow_no_checks=True)
         except pullrequest.PullRequestError as exc:
             raise StepError(str(exc)) from exc
         pr_state["merge_sha"] = sha

@@ -30,8 +30,19 @@ With **Deliver as: Pull request**, starting a plan creates a dedicated git
 worktree (`relay/<plan-name>`) branched from `main`. Your main checkout stays
 untouched while the relay builds, tests, and reviews.
 
+- Commits on your local `main` that aren't on GitHub yet go into the plan's
+  branch, so its pull request includes them.
+- A plan or relay setup you haven't committed is copied into the new worktree
+  and committed there. Your agent switches and this run's **Who merges** are
+  copied each time you start.
+- Starting the same plan again carries on in its worktree and keeps its ticks.
+- Relays that the plan queue, ideas or Telegram start run in the project folder,
+  because those jobs follow that folder.
+
 While working in a plan worktree, press **Back** in the console to return to
-your main checkout at any time.
+your main checkout at any time. The relay keeps running. If it finishes while
+you are away, its pull request still opens; if it stops for an answer, the
+console takes you back to the worktree.
 
 ## The pull request panel and Merge
 
@@ -42,6 +53,18 @@ panel** in Relay with the PR link, review status, and CI checks.
 Press **Merge** when checks pass. Whyline merges the pull request, safely
 fast-forwards your local `main` checkout when it is clean, and cleans up the
 plan's worktree.
+
+When a check fails, the panel shows:
+
+- **Why**: what failed, in one line, with the failed tests
+- **Rerun**: runs only the failed checks again; it asks first when tests failed
+- **Ask an agent**: a read-only agent explains the failure and can start a fix
+- **Push changes**: sends commits you added since to the pull request
+
+For the first few minutes GitHub may report no checks. If there are still none
+after three minutes, the panel says the project has no checks and lets you press
+**Merge** yourself; **Automatic** never merges without checks. From a terminal,
+use `whyline pr merge --without-checks`.
 
 ## Who merges
 

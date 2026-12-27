@@ -781,6 +781,8 @@ def _add_pr(subparsers: "argparse._SubParsersAction") -> None:
         "merge", help="Merge the pull request, fast-forward the default branch, and clean up"
     )
     merge_p.add_argument("--repo", default=None, help="Repository or worktree path")
+    merge_p.add_argument("--without-checks", action="store_true",
+                         help="Also merge when the project has no checks at all")
 
 
 def cmd_pr(args: argparse.Namespace) -> int:
@@ -829,7 +831,8 @@ def cmd_pr(args: argparse.Namespace) -> int:
         project = merge_mod.project_root(root)
         worktree = root if root.resolve() != project.resolve() else None
         try:
-            result = merge_mod.merge_plan(project, worktree, saved.number)
+            result = merge_mod.merge_plan(
+                project, worktree, saved.number, allow_no_checks=args.without_checks)
         except pullrequest.PullRequestError as error:
             print(str(error), file=sys.stderr)
             return EXIT_ERROR
@@ -2495,7 +2498,11 @@ def cmd_relay(args: argparse.Namespace) -> int:
         from whyline.console import relay_process
 
         root = _relay_repo_root(relay_args)
-        launch = relay_process.prepare_worktree_launch(root, relay_args)
+        try:
+            launch = relay_process.prepare_worktree_launch(root, relay_args)
+        except (RuntimeError, OSError) as error:
+            print(f"Could not prepare the plan's worktree: {error}", file=sys.stderr)
+            return 2
         if launch.switched:
             if relay_args[0] == "start":
                 print(f"Plan worktree: {launch.root}")

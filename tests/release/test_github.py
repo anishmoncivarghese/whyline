@@ -119,6 +119,28 @@ def test_commit_still_runs_when_release_files_changed_after_it(repo):
     assert git(repo, "log", "-1", "--format=%s") == "chore: release v1.2.3"
 
 
+@pytest.mark.parametrize("mode, moved", [("pr", True), ("direct", False)])
+def test_releasing_from_main_moves_finished_plans_in_the_release_commit(
+        repo, monkeypatch, mode, moved):
+    # Pull request delivery skips Bring in main, which used to be the only place that did it.
+    from whyline import delivery
+
+    monkeypatch.setattr(delivery, "deliver_as", lambda *a, **k: mode)
+    marker = "<!-- whyline-plan v1 | source: hand | drafted-by: claude -->\n"
+    (repo / "plans").mkdir()
+    (repo / "plans" / "over.plan.md").write_text(marker + "# Over\n\n- [x] OV-1: Done\n")
+    (repo / "plans" / "open.plan.md").write_text(marker + "# Open\n\n- [ ] OP-1: Not yet\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "plans")
+    (repo / "pyproject.toml").write_text("v")
+    steps(repo, FakeGh(), changed_files=lambda: [repo / "pyproject.toml"])["commit"].run(EVENT)
+
+    assert git(repo, "log", "-1", "--format=%s") == "chore: release v1.2.3"
+    assert (repo / "plans" / "done" / "over.plan.md").exists() is moved
+    assert (repo / "plans" / "open.plan.md").exists()
+    assert git(repo, "status", "--porcelain") == ""
+
+
 def test_commit_with_nothing_and_no_release_commit_still_fails(repo):
     s = steps(repo, FakeGh())
     assert not s["commit"].done_check()

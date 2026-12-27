@@ -251,22 +251,58 @@ def _restore_payload(rule: dict) -> dict:
     )
     rpr = rule.get("required_pull_request_reviews")
     pr_reviews = (
-        {"required_approving_review_count": int(rpr.get("required_approving_review_count", 0))}
+        {
+            "required_approving_review_count": int(rpr.get("required_approving_review_count", 0)),
+            "dismiss_stale_reviews": bool(rpr.get("dismiss_stale_reviews", False)),
+            "require_code_owner_reviews": bool(rpr.get("require_code_owner_reviews", False)),
+            "require_last_push_approval": bool(rpr.get("require_last_push_approval", False)),
+        }
         if isinstance(rpr, dict)
+        else None
+    )
+    # GitHub answers with whole user, team and app objects but takes only their names.
+    limits = rule.get("restrictions")
+    restrictions = (
+        {
+            key: [
+                item.get(name) if isinstance(item, dict) else item
+                for item in limits.get(key) or []
+            ]
+            for key, name in (("users", "login"), ("teams", "slug"), ("apps", "slug"))
+        }
+        if isinstance(limits, dict)
         else None
     )
     return {
         "required_status_checks": status_checks,
         "enforce_admins": enabled("enforce_admins"),
         "required_pull_request_reviews": pr_reviews,
-        "restrictions": rule.get("restrictions"),
+        "restrictions": restrictions,
         "allow_force_pushes": enabled("allow_force_pushes"),
         "allow_deletions": enabled("allow_deletions"),
+        "required_linear_history": enabled("required_linear_history"),
+        "required_conversation_resolution": enabled("required_conversation_resolution"),
+        "block_creations": enabled("block_creations"),
+        "lock_branch": enabled("lock_branch"),
+        "allow_fork_syncing": enabled("allow_fork_syncing"),
     }
 
 
 def _before_path(root: Path) -> Path:
     return gitdir.release_dir(root) / PROTECTION_BEFORE
+
+
+def _saved_before(path: Path, branch: str) -> dict | None:
+    """The saved record for `branch`, or None when there is none that can be read."""
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(saved, dict) or saved.get("branch") != branch or "before" not in saved:
+        return None
+    if saved["before"] is not None and not isinstance(saved["before"], dict):
+        return None
+    return saved
 
 
 def protect_branch(
@@ -281,8 +317,16 @@ def protect_branch(
     if not owner_repo:
         return "not a GitHub repository"
     before = branch_protection(owner_repo, branch, run=run)
-    if before != UNAVAILABLE and root is not None:
-        path = _before_path(root)
+    if before == UNAVAILABLE:
+        # Writing now would replace a rule nobody could put back.
+        proc = _try(run, ["gh", "api", f"repos/{owner_repo}/branches/{branch}/protection"],
+                    timeout=NETWORK_TIMEOUT)
+        return ("not available for this repository: couldn't read the current rule on "
+                f"{branch}: {_error_text(proc)}")
+    path = _before_path(root) if root is not None else None
+    # A second run finds whyline's own rule; the first record is the one to go back to.
+    new_record = path is not None and (before is None or _saved_before(path, branch) is None)
+    if new_record:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps({"branch": branch, "before": before}, indent=2) + "\n",
@@ -291,6 +335,8 @@ def protect_branch(
     proc = _put_json(owner_repo, branch, protection_payload(checks), run=run)
     if proc is not None and _ok(proc):
         return ""
+    if new_record:
+        path.unlink(missing_ok=True)  # nothing was set, so there is nothing to undo
     detail = _error_text(proc)
     if proc is not None and re.search(r"\b(403|422)\b", detail):
         return f"not available for this repository: {detail}"
@@ -304,18 +350,20 @@ def unprotect_branch(
     root: Path | None = None,
     run: Run = default_run,
 ) -> str:
-    """Restore the saved earlier branch protection state (deleting if there was none)."""
+    """Restore the saved earlier state (deleting the rule if there was none before).
+
+    Without a saved record it refuses: the rule may not be whyline's.
+    """
     if not owner_repo:
         return "not a GitHub repository"
-    before: dict | None = None
     path = _before_path(root) if root is not None else None
-    if path is not None and path.is_file():
-        try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(saved, dict) and isinstance(saved.get("before"), dict):
-                before = saved["before"]
-        except (OSError, ValueError):
-            before = None
+    saved = _saved_before(path, branch) if path is not None else None
+    if saved is None:
+        return (
+            f"whyline has no record of protecting {branch}, so it won't remove a rule "
+            "it may not have set; change it on GitHub"
+        )
+    before = saved["before"]
     if before is not None:
         proc = _put_json(owner_repo, branch, _restore_payload(before), run=run)
     else:

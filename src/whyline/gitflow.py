@@ -252,7 +252,17 @@ def before_start(
     """Bring the checkout up to date before a relay starts, unless `start_from_latest` is off."""
     if not start_from_latest():
         return Fresh("current", "")
-    return freshen(root, run=run, fetch=fetch)
+    fresh = freshen(root, run=run, fetch=fetch)
+    if fresh.state == "diverged":
+        from whyline import delivery
+
+        ahead, behind = _ahead_behind(Path(root), default_branch(root, run=run), run)
+        if ahead and not behind and delivery.deliver_as(root, run=run) == "pr":
+            # The plan's branch starts from these commits, so its pull request
+            # carries them and merging it brings the two back in line.
+            return Fresh("updated", f"{fresh.detail} yet; this plan's pull request will include "
+                                    f"{'it' if ahead == 1 else 'them'}")
+    return fresh
 
 
 def push(root: Path | str, *, run: Run = default_run) -> tuple[bool, str]:

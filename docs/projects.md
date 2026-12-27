@@ -32,20 +32,27 @@ anything.
 Before creating an archive or asking to remove the folder, Whyline checks that
 nothing would be lost:
 
+- **The project itself:** the folder must be the project's own top folder, not a
+  folder inside it or a worktree of it. The console also refuses to park the
+  project it has open.
 - **GitHub remote:** `origin` must point to GitHub, and Whyline must be able to
-  reach it (`git fetch origin` and `gh pr list`). Offline or non-GitHub
+  reach it (`git fetch --prune origin` and `gh pr list`). Offline or non-GitHub
   repositories are refused.
-- **Unpushed branches:** every local branch must be pushed to a remote.
+- **Unpushed work:** every local branch must be on `origin`, and so must
+  commits only a tag or a detached checkout holds. A branch that was deleted on
+  GitHub without being merged counts as unpushed.
 - **Stashes:** the repository must have no Git stashes.
 - **Uncommitted changes:** there must be no modified or untracked files that
   Git does not ignore.
-- **Relay worktrees:** no `relay/*` worktrees may still exist.
+- **Worktrees:** no other worktree of the project may still exist; it would stop
+  working without the project folder.
 - **Active runs:** no relay may be running or paused, and no release may be
   unfinished.
 - **Open relay PRs:** no open pull request from a `relay/*` branch may be
   waiting.
 
-If any check fails, Park stops and lists every blocker.
+If any check fails, or can't be run, Park stops and lists every blocker. It looks
+again right after you confirm, in case something changed while it waited.
 
 ### What Park saves and where the archive lives
 
@@ -53,13 +60,18 @@ Whyline collects all gitignored files under `.whyline/` (such as local logs,
 caches, and state) into a compressed archive at:
 
 ```text
-~/.whyline/parked/<safe-key>.tar.gz
+~/.whyline/parked/<safe-key>-<id>.tar.gz
 ```
 
 Whyline verifies that every expected file is present in the archive before
 showing you the summary (folder size, archive size, and local file count). If
-verification fails or you cancel, nothing is removed and any newly created
-archive is cleaned up.
+verification fails or you cancel, nothing is removed, the new archive is cleaned
+up, and the archive from an earlier park stays as it was.
+
+Other files Git ignores, such as `.env` or a local database, are **not** in the
+archive. The summary names them so you can copy the ones you need first.
+Folders that tools rebuild, such as `.venv` and `node_modules`, are left out of
+that list.
 
 ### Moving to the Trash
 
@@ -86,14 +98,17 @@ whyline project reopen <key> [--to <folder>]
 
 Reopen performs these steps:
 
-1. **Clone:** clones the recorded `remote` into the destination folder. If the
+1. **Check the archive:** a damaged or unsafe archive is refused before anything
+   is cloned. If the archive is gone, Reopen carries on and says that your local
+   files were not restored.
+2. **Clone:** clones the recorded `remote` into the destination folder. If the
    destination already exists and is not empty, Reopen refuses and changes
    nothing.
-2. **Restore `.whyline/`:** extracts the saved archive back into `.whyline/`.
+3. **Restore `.whyline/`:** extracts the saved archive back into `.whyline/`.
    Any archive member with an absolute path, `..` traversal, or link is refused
    before anything is written.
-3. **Sync dependencies:** if `uv.lock` exists in the cloned repository, runs
+4. **Sync dependencies:** if `uv.lock` exists in the cloned repository, runs
    `uv sync`. If `uv sync` fails, Whyline reports the warning and still
    finishes reopening the project.
-4. **Mark active:** marks the project active in `~/.whyline/projects.json` and
+5. **Mark active:** marks the project active in `~/.whyline/projects.json` and
    keeps the archive in `~/.whyline/parked/` until the next successful park.

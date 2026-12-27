@@ -205,7 +205,7 @@ async def test_panel_states_pending_failing_passing_and_wait_card(tmp_path, monk
         assert panel.query_one("#pr-why", Button).label.plain == "Why"
         assert panel.query_one("#pr-rerun", Button).label.plain == "Rerun"
         assert panel.query_one("#pr-ask", Button).label.plain == "Ask an agent"
-        assert panel._poll_timer is None
+        assert panel._poll_timer is not None  # a rerun on GitHub can still turn green
 
         # 3. Passing state with Who merges = you enables Merge, shows ready line, sends WAIT card once
         panel.apply_checks(Checks(state="passing"))
@@ -229,6 +229,88 @@ async def test_panel_states_pending_failing_passing_and_wait_card(tmp_path, monk
         # Clicking Back emits BackRequested
         await pilot.click("#pr-back")
         assert app.back_clicked is True
+
+
+@pytest.mark.asyncio
+async def test_no_checks_waits_before_offering_merge_and_never_merges_by_itself(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    delivery.save_run_who_merges(wt, "auto")
+    monkeypatch.setattr(merge, "merge_plan", lambda *a, **k: pytest.fail("merged without checks"))
+    clock = [0.0]
+    panel = PullRequestPanel(now=lambda: clock[0], notify_wait_card=lambda root, pr: True)
+    seen: list[bool] = []
+
+    class Host(_PanelHostApp):
+        def on_pull_request_panel_merge_requested(self, event) -> None:
+            seen.append(event.allow_no_checks)
+
+    app = Host(panel)
+    async with app.run_test() as pilot:
+        # GitHub reports none in the first seconds, before the checks start
+        panel.show_pr(wt, PullRequest(5, "u"), project_name="p", initial_checks=Checks("none"))
+        await pilot.pause()
+        assert panel.query_one("#pr-merge", Button).disabled is True
+        assert panel._poll_timer is not None
+
+        clock[0] = pr_panel.NO_CHECKS_SECONDS + 1
+        panel.apply_checks(Checks("none"))
+        await pilot.pause()
+        assert panel.query_one("#pr-merge", Button).disabled is False
+        assert "nothing has been tested" in str(panel.query_one("#pr-panel-checks", Static).render())
+
+        await pilot.click("#pr-merge")
+        await pilot.pause()
+        assert seen == [True]
+        assert panel.query_one("#pr-merge", Button).disabled is True  # one merge at a time
+
+        panel.apply_checks(Checks("pending"))
+        await pilot.pause()
+        assert panel.query_one("#pr-merge", Button).disabled is True
+
+
+@pytest.mark.asyncio
+async def test_refresh_reads_checks_off_the_screen_thread(tmp_path, monkeypatch):
+    import threading
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    threads: list[bool] = []
+
+    def fake_checks(root, number, *, run=None):
+        threads.append(threading.current_thread() is threading.main_thread())
+        return Checks(state="failing", failed=["pytest"])
+
+    monkeypatch.setattr(pullrequest, "checks", fake_checks)
+    panel = PullRequestPanel(notify_wait_card=lambda root, pr: True)
+    app = _PanelHostApp(panel)
+    async with app.run_test() as pilot:
+        panel.show_pr(wt, PullRequest(6, "u"), project_name="p")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert threads == [False]
+        assert panel.checks_state.failed == ["pytest"]
+
+
+@pytest.mark.asyncio
+async def test_automatic_merge_that_fails_says_why_and_offers_merge(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    wt = _make_worktree(tmp_path, plan_done=True)
+    delivery.save_run_who_merges(wt, "auto")
+
+    def refuse(*a, **k):
+        raise pullrequest.PullRequestError("conflicts with main")
+
+    monkeypatch.setattr(merge, "merge_plan", refuse)
+    panel = PullRequestPanel(notify_auto_merged=lambda *a: pytest.fail("said it merged"))
+    app = _PanelHostApp(panel)
+    async with app.run_test() as pilot:
+        panel.show_pr(wt, PullRequest(8, "u"), project_name="p", initial_checks=Checks("passing"))
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert "conflicts with main" in str(panel.query_one("#pr-panel-ready", Static).render())
+        assert panel.query_one("#pr-merge", Button).disabled is False
+        assert app.auto_merged_events == []
 
 
 @pytest.mark.asyncio
@@ -341,7 +423,7 @@ async def test_auto_merge_passing_checks_merges_once_and_only_once(tmp_path, mon
 
     monkeypatch.setattr(merge, "project_root", lambda p, **kw: project)
 
-    def fake_merge_plan(root, worktree, number, *, run=None, fetch=None):
+    def fake_merge_plan(root, worktree, number, *, run=None, fetch=None, allow_no_checks=False):
         merge_calls.append((Path(root), Path(worktree) if worktree is not None else None, number))
         return _fake_merge_result(number)
 
@@ -356,6 +438,7 @@ async def test_auto_merge_passing_checks_merges_once_and_only_once(tmp_path, mon
 
     async with app.run_test() as pilot:
         panel.show_pr(wt, pr, project_name="myproj", initial_checks=Checks(state="passing"))
+        await app.workers.wait_for_complete()
         await pilot.pause()
 
         assert merge_calls == [(project, wt, 91)]

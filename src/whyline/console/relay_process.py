@@ -6,6 +6,7 @@ so closing the terminal doesn't take it down."""
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -108,10 +109,132 @@ def active_plan_worktree(root: Path):
     return all_wt[0]
 
 
+# Set for a relay that a background job starts (the plan queue, Telegram): those jobs
+# follow the project folder, so their relay runs there and not in a plan worktree.
+IN_PLACE_ENV = "WHYLINE_RELAY_IN_PLACE"
+
+# Local choices git never carries over. Copied on every start, so the latest one counts.
+_LOCAL_CHOICES = (
+    ".whyline/relay/active-roles.json",
+    ".whyline/relay/who-merges.json",
+)
+# Setup that may not be committed yet. Copied only into a new worktree.
+_SETUP_FILES = (".whyline/relay/config.toml", ".whyline/relay/prompts", ".whyline/release.toml")
+
+
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", check=False)
+
+
+def _with_plan(args: list[str], plan: str) -> list[str]:
+    """`args` with `--plan` naming the plan inside the worktree, whatever its config says."""
+    out: list[str] = []
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif plan and arg == "--plan":
+            skip = True
+        elif not (plan and arg.startswith("--plan=")):
+            out.append(arg)
+    return [*out, "--plan", plan] if plan else out
+
+
+def _worktree_base(root: Path, default: str) -> str:
+    """Where a new plan branch starts: `origin/<default>`, or the local default branch
+    when it only adds commits that aren't on GitHub yet (a plan just written, say)."""
+    remote = f"origin/{default}"
+    head = _git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if head == default and _git(root, "merge-base", "--is-ancestor", remote, "HEAD").returncode == 0:
+        return default
+    return remote
+
+
+def _relative_plan(root: Path, plan: str | None) -> str:
+    """The plan as a path inside the project, or "" when it lies elsewhere."""
+    if not plan:
+        return ""
+    path = Path(plan)
+    if not path.is_absolute():
+        return path.as_posix()
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return ""
+
+
+def _plan_file(root: Path, args: list[str]) -> str:
+    explicit = _flag_value(args, "--plan")
+    if explicit:
+        return _relative_plan(root, explicit)
+    try:
+        from whyline.console import relay_ops
+
+        configured = relay_ops.configured_plan(root)
+        if configured:
+            return _relative_plan(root, str(configured))
+        plans = relay_ops.list_plans(root)
+        if plans:
+            return _relative_plan(root, str(plans[0].path))
+    except Exception:
+        pass
+    return ""
+
+
+def _uncommitted(root: Path, rel: str) -> bool:
+    res = _git(root, "status", "--porcelain", "--untracked-files=all", "--", rel)
+    return res.returncode == 0 and bool(res.stdout.strip())
+
+
+def _copy_path(source: Path, target: Path) -> None:
+    if source.is_dir():
+        shutil.copytree(source, target, dirs_exist_ok=True)
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+
+def carry_local_files(root: Path, worktree: Path, plan: str, *, new: bool) -> None:
+    """Bring what the worktree's branch lacks from the project folder.
+
+    A worktree holds only committed files, so an uncommitted plan, relay setup
+    that git ignores and this run's choices would otherwise be missing or stale.
+    A plan already in a reused worktree is never replaced: its ticks live there.
+    """
+    from whyline import delivery
+
+    for rel in _LOCAL_CHOICES:
+        source, target = root / rel, worktree / rel
+        if source.is_file():
+            delivery.ignore_locally(worktree, rel)
+            _copy_path(source, target)
+        elif rel.endswith("who-merges.json"):
+            target.unlink(missing_ok=True)  # back to the global setting
+    wanted: list[str] = []
+    if plan:
+        wanted += [plan, plan.removesuffix(".plan.md") + ".tests.md"]
+    if new:
+        wanted += _SETUP_FILES
+    carried: list[str] = []
+    for rel in wanted:
+        source, target = root / rel, worktree / rel
+        if not source.exists():
+            continue
+        if not target.exists() or (new and _uncommitted(root, rel)):
+            _copy_path(source, target)
+            carried.append(rel)
+    # The relay refuses to start on a tree with changes, so commit what git tracks.
+    commit = [rel for rel in carried if _uncommitted(worktree, rel)]
+    if commit:
+        _git(worktree, "add", "--", *commit)
+        _git(worktree, "commit", "-m", "chore: bring in the plan and relay setup", "--", *commit)
+
+
 def prepare_worktree_launch(root: Path, args: list[str]) -> WorktreeLaunch:
     """Resolve the worktree and relay args for `start` / `resume` under PR delivery."""
     cmd = args[0] if args else ""
-    if cmd not in ("start", "resume"):
+    if cmd not in ("start", "resume") or os.environ.get(IN_PLACE_ENV) == "1":
         return WorktreeLaunch(root=root, args=list(args))
     from whyline import delivery, gitflow, worktrees
 
@@ -133,9 +256,11 @@ def prepare_worktree_launch(root: Path, args: list[str]) -> WorktreeLaunch:
             branch = existing.branch
         else:
             default = gitflow.default_branch(root)
-            wt_path = worktrees.make(root, "relay", plan, base=f"origin/{default}")
+            wt_path = worktrees.make(root, "relay", plan, base=_worktree_base(root, default))
             branch = _branch_for_worktree(root, wt_path) or f"relay/{worktrees._clean_name(plan)}"
-        new_args = list(args)
+        plan_file = _plan_file(root, args)
+        carry_local_files(root, wt_path, plan_file, new=existing is None)
+        new_args = _with_plan(args, plan_file)
         if not _has_flag(new_args, "--branch"):
             new_args.extend(["--branch", branch])
         return WorktreeLaunch(root=wt_path, args=new_args, plan=plan, branch=branch, switched=True)

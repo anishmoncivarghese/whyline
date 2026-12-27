@@ -344,10 +344,12 @@ def test_protect_branch_saves_and_restores_earlier_state(tmp_path):
     earlier = {
         "required_status_checks": {"strict": False, "contexts": ["ci"]},
         "enforce_admins": {"enabled": False},
-        "required_pull_request_reviews": {"required_approving_review_count": 1},
-        "restrictions": None,
+        "required_pull_request_reviews": {
+            "required_approving_review_count": 1, "dismiss_stale_reviews": True},
+        "restrictions": {"users": [{"login": "ann"}], "teams": [{"slug": "core"}], "apps": []},
         "allow_force_pushes": {"enabled": True},
         "allow_deletions": {"enabled": False},
+        "required_linear_history": {"enabled": True},
     }
     puts = []
 
@@ -370,12 +372,62 @@ def test_protect_branch_saves_and_restores_earlier_state(tmp_path):
     assert puts[1] == {
         "required_status_checks": {"strict": False, "contexts": ["ci"]},
         "enforce_admins": False,
-        "required_pull_request_reviews": {"required_approving_review_count": 1},
-        "restrictions": None,
+        "required_pull_request_reviews": {
+            "required_approving_review_count": 1,
+            "dismiss_stale_reviews": True,
+            "require_code_owner_reviews": False,
+            "require_last_push_approval": False,
+        },
+        "restrictions": {"users": ["ann"], "teams": ["core"], "apps": []},
         "allow_force_pushes": True,
         "allow_deletions": False,
+        "required_linear_history": True,
+        "required_conversation_resolution": False,
+        "block_creations": False,
+        "lock_branch": False,
+        "allow_fork_syncing": False,
     }
     assert not before_file.exists()
+
+
+def _protection_run(rule, calls):
+    """A gh whose repository has `rule` (None for no rule) and takes any change."""
+    import json
+
+    def run(args, **kwargs):
+        calls.append(list(args))
+        if args == ["gh", "api", "repos/o/r/branches/main/protection"]:
+            if rule[0] is None:
+                return Result(1, "", "gh: Branch not protected (HTTP 404)")
+            return Result(0, json.dumps(rule[0]), "")
+        if "PUT" in args:
+            rule[0] = {"enforce_admins": {"enabled": True}}
+        if "DELETE" in args:
+            rule[0] = None
+        return Result(0, "{}", "")
+
+    return run
+
+
+def test_unprotect_refuses_without_a_record_of_protecting(tmp_path):
+    (tmp_path / ".git").mkdir()
+    calls = []
+    run = _protection_run([{"lock_branch": {"enabled": True}}], calls)
+    got = sg.unprotect_branch("o/r", "main", root=tmp_path, run=run)
+    assert "no record of protecting main" in got
+    assert calls == []  # the user's own rule is never touched
+
+
+def test_protecting_twice_keeps_the_first_record(tmp_path):
+    (tmp_path / ".git").mkdir()
+    calls = []
+    rule = [None]
+    run = _protection_run(rule, calls)
+    assert sg.protect_branch("o/r", "main", ["test"], root=tmp_path, run=run) == ""
+    assert sg.protect_branch("o/r", "main", ["test"], root=tmp_path, run=run) == ""
+    assert sg.unprotect_branch("o/r", "main", root=tmp_path, run=run) == ""
+    assert "DELETE" in calls[-1]  # back to no rule, not to whyline's own
+    assert rule[0] is None
 
 
 @pytest.mark.parametrize("code", ["403", "422"])
@@ -383,12 +435,12 @@ def test_protect_branch_unavailable_returns_reason(tmp_path, code):
     (tmp_path / ".git").mkdir()
 
     def run(args, **kwargs):
-        if args[:4] == ["gh", "api", "-X", "PUT"]:
-            return Result(1, "", f"Upgrade to GitHub Pro (HTTP {code})")
-        return Result(1, "", f"Forbidden (HTTP {code})")
+        assert "PUT" not in args  # never replace a rule that can't be read and put back
+        return Result(1, "", f"Upgrade to GitHub Pro (HTTP {code})")
 
     got = sg.protect_branch("o/r", "main", ["test"], root=tmp_path, run=run)
-    assert got == f"not available for this repository: Upgrade to GitHub Pro (HTTP {code})"
+    assert got.startswith("not available for this repository: ")
+    assert f"Upgrade to GitHub Pro (HTTP {code})" in got
 
 
 def test_latest_branch_checks():

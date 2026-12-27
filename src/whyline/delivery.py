@@ -118,8 +118,8 @@ def save_who_merges(value: str, base: Path | None = None) -> str:
     return value
 
 
-def _ignore_run_who_merges(root: Path) -> None:
-    """Keep `.whyline/relay/who-merges.json` out of `git status` via `.git/info/exclude`."""
+def ignore_locally(root: Path, rel: str) -> None:
+    """Keep `rel` out of `git status` via `.git/info/exclude`."""
     try:
         res = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--git-path", "info/exclude"],
@@ -133,13 +133,13 @@ def _ignore_run_who_merges(root: Path) -> None:
     if not target.is_absolute():
         target = root / target
     existing = target.read_text(encoding="utf-8") if target.exists() else ""
-    if _RUN_WHO_MERGES_REL in existing.splitlines():
+    if rel in existing.splitlines():
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as handle:
         if existing and not existing.endswith("\n"):
             handle.write("\n")
-        handle.write(_RUN_WHO_MERGES_REL + "\n")
+        handle.write(rel + "\n")
 
 
 def run_who_merges(root: Path | str, *, base: Path | None = None) -> str:
@@ -161,7 +161,7 @@ def save_run_who_merges(root: Path | str, value: str) -> str:
     if value not in WHO_MERGES_CHOICES:
         raise ValueError(f"who_merges must be 'you' or 'auto', not {value!r}")
     root_path = Path(root)
-    _ignore_run_who_merges(root_path)
+    ignore_locally(root_path, _RUN_WHO_MERGES_REL)
     target = run_who_merges_path(root_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
@@ -190,6 +190,7 @@ __all__ = [
     "WHO_MERGES_CHOICES",
     "clear_run_who_merges",
     "deliver_as",
+    "ignore_locally",
     "run_who_merges",
     "run_who_merges_path",
     "save_deliver_as",

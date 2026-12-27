@@ -126,6 +126,22 @@ def should_bring_in_main(root: Path, cfg: ReleaseConfig, *, run: Run) -> bool:
     return True
 
 
+def archive_finished_plans(root: Path, *, run: Run) -> list[str]:
+    """`git mv` finished plans into plans/done, without committing; returns their names."""
+    moved: list[str] = []
+    done_dir = root / relay_ops.PLANS_DIR / "done"
+    for plan in _finished_plans(root):
+        done_dir.mkdir(parents=True, exist_ok=True)
+        sources = [plan]
+        tests = plan.with_name(plan.name.removesuffix(".plan.md") + ".tests.md")
+        if tests.is_file():
+            sources.append(tests)
+        for path in sources:
+            _out(root, run, "mv", str(path), str(done_dir / path.name))
+        moved.append(plan.name)
+    return moved
+
+
 def bring_in_main(
     root: Path,
     cfg: ReleaseConfig,
@@ -164,17 +180,7 @@ def bring_in_main(
                         run=run, fetch=fetch)
     if merged:
         parts.append(f"merged {merged} commits from {cfg.branch}")
-    moved: list[str] = []
-    done_dir = root / relay_ops.PLANS_DIR / "done"
-    for plan in _finished_plans(root):
-        done_dir.mkdir(parents=True, exist_ok=True)
-        sources = [plan]
-        tests = plan.with_name(plan.name.removesuffix(".plan.md") + ".tests.md")
-        if tests.is_file():
-            sources.append(tests)
-        for path in sources:
-            _out(root, run, "mv", str(path), str(done_dir / path.name))
-        moved.append(plan.name)
+    moved = archive_finished_plans(root, run=run)
     if moved:
         _out(root, run, "commit", "-m", "chore: move finished plans to plans/done")
         parts.append("moved to plans/done: " + ", ".join(moved))

@@ -208,7 +208,8 @@ failure there is only a warning, never a failed release.
 With **Deliver as: Pull request** (see [docs/relay.md](relay.md)), each plan
 merges into `main` through its pull request, so you release directly from
 `main`. **Bring in main** is skipped when you are already on `main` with pull
-request delivery.
+request delivery; finished plans move to `plans/done/` in the release commit
+instead.
 
 When `main` is **not protected**, Release pushes to `main`, waits for CI, tags
 `vX.Y.Z`, and creates the GitHub release as usual.
@@ -230,10 +231,11 @@ In **Release → Set up → GitHub**, under **GitHub's own protection**, whyline
 shows whether `main` is protected. Press **Protect main…** to preview the
 branch protection rules (requiring pull requests and status checks) and confirm
 with **Protect**. Whyline saves the previous protection state first; press
-**Undo** at any time to restore it.
+**Undo** at any time to restore it. It doesn't protect `main` when it can't read
+the current rule, and doesn't undo a rule it has no record of setting.
 
-From a terminal, use `whyline release protect-main` and
-`whyline release protect-main --undo`.
+From a terminal, use `whyline release setup protect` and
+`whyline release setup unprotect`.
 
 ### Cleanup after a release
 

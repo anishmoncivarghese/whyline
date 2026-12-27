@@ -163,6 +163,7 @@ def test_checks_states(tmp_path, returncode, stdout, stderr, expected_state, exp
 def test_merge_succeeds_when_passing(tmp_path):
     run = FakeRun([
         _proc(0, stdout=json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": "pass"}])),
+        _proc(0, stdout="git@github.com:o/r.git"),
         _proc(0, stdout=""),
         _proc(0, stdout=json.dumps({"mergeCommit": {"oid": "abc123def456"}})),
     ])
@@ -170,9 +171,56 @@ def test_merge_succeeds_when_passing(tmp_path):
     assert sha == "abc123def456"
     assert run.calls == [
         ["gh", "pr", "checks", "19", "--json", "name,state,bucket"],
-        ["gh", "pr", "merge", "19", "--merge", "--delete-branch"],
+        ["git", "remote", "get-url", "origin"],
+        ["gh", "pr", "merge", "19", "--merge", "--delete-branch", "--repo", "o/r"],
         ["gh", "pr", "view", "19", "--json", "mergeCommit"],
     ]
+
+
+_PASSING = json.dumps([{"name": "ci", "state": "SUCCESS", "bucket": "pass"}])
+
+
+@pytest.mark.parametrize(("raw_state", "merged"), [("MERGED", True), ("OPEN", False)])
+def test_a_failed_merge_command_believes_github(tmp_path, raw_state, merged):
+    run = FakeRun([
+        _proc(0, stdout=_PASSING),
+        _proc(0, stdout="git@github.com:o/r.git"),
+        _proc(1, stderr="fatal: 'main' is already checked out"),
+        _proc(0, stdout=json.dumps({"state": raw_state})),
+        _proc(0, stdout=json.dumps({"mergeCommit": {"oid": "abc123"}})),
+    ])
+    if merged:
+        assert pullrequest.merge(tmp_path, 19, run=run) == "abc123"
+    else:
+        with pytest.raises(pullrequest.PullRequestError, match="already checked out"):
+            pullrequest.merge(tmp_path, 19, run=run)
+
+
+def test_merge_without_checks_only_when_allowed(tmp_path):
+    answers = [
+        _proc(0, stdout="[]"),
+        _proc(0, stdout="git@github.com:o/r.git"),
+        _proc(0),
+        _proc(0, stdout=json.dumps({"mergeCommit": {"oid": "abc123"}})),
+    ]
+    with pytest.raises(pullrequest.PullRequestError, match="checks are none"):
+        pullrequest.merge(tmp_path, 19, run=FakeRun(answers[:1]))
+    assert pullrequest.merge(tmp_path, 19, run=FakeRun(answers), allow_no_checks=True) == "abc123"
+    failing = json.dumps([{"name": "ci", "state": "FAILURE", "bucket": "fail"}])
+    with pytest.raises(pullrequest.PullRequestError, match="failing"):
+        pullrequest.merge(tmp_path, 19, run=FakeRun([_proc(1, stdout=failing)]),
+                          allow_no_checks=True)
+
+
+def test_failed_run_reads_the_run_id_from_the_failed_check(tmp_path):
+    items = [
+        {"name": "lint", "bucket": "pass", "link": "https://github.com/o/r/actions/runs/1/job/2"},
+        {"name": "other", "bucket": "fail", "link": "https://example.com/build/9"},
+        {"name": "test", "bucket": "fail", "link": "https://github.com/o/r/actions/runs/77/job/3"},
+    ]
+    assert pullrequest.failed_run(tmp_path, 19, run=FakeRun([_proc(1, stdout=json.dumps(items))])) == "77"
+    assert pullrequest.failed_run(
+        tmp_path, 19, run=FakeRun([_proc(1, stdout=json.dumps(items[:2]))])) == ""
 
 
 @pytest.mark.parametrize(

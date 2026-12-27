@@ -187,13 +187,18 @@ class ParkProjectScreen(ModalScreen[bool]):
         super().__init__()
         self._project = project
         self._platform = platform or sys.platform
-        self._plan = projects_mod.prepare_park(project.path, platform=self._platform)
-        self._finalized = bool(self._plan.blockers or self._plan.error)
+        self._plan: projects_mod.ParkPlan | None = None
+        self._finalized = False
+        self._park_cancelled = False
 
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Label(f"Park {Path(self._project.path).name}", id="park-title")
-            if self._plan.blockers:
+            if self._plan is None:
+                yield Static("Checking that everything is on GitHub…", id="park-body", markup=False)
+                with Horizontal(id="park-actions"):
+                    yield Button("Cancel", id="park-cancel")
+            elif self._plan.blockers:
                 lines = ["Cannot park this project yet:"] + [
                     f"• {b.detail}" for b in self._plan.blockers
                 ]
@@ -216,6 +221,43 @@ class ParkProjectScreen(ModalScreen[bool]):
                     yield Button("Park", id="park-confirm", variant="error")
                     yield Button("Cancel", id="park-cancel")
 
+    def _open_here(self) -> bool:
+        """The console is working in this folder, or in one of its worktrees."""
+        parked = Path(self._project.path).resolve()
+        session = getattr(self.app, "session", None)
+        folders = (getattr(session, "root", None), getattr(self.app, "_worktree_project", None))
+        return any(folder is not None and Path(folder).resolve().is_relative_to(parked)
+                   for folder in folders)
+
+    def on_mount(self) -> None:
+        if self._open_here():
+            self._show(projects_mod.ParkPlan(
+                resolved=Path(self._project.path), platform=self._platform,
+                blockers=[projects_mod.Blocker(
+                    "open", "This project is open here; open another project first")]))
+            return
+        # The check talks to GitHub and reads every file, so it runs off the screen thread.
+        self.run_worker(self._prepare, thread=True)
+
+    def _prepare(self) -> None:
+        try:
+            plan = projects_mod.prepare_park(self._project.path, platform=self._platform)
+        except Exception as exc:  # noqa: BLE001 - shown, and nothing is parked
+            plan = projects_mod.ParkPlan(
+                resolved=Path(self._project.path), platform=self._platform, error=str(exc))
+        if self._park_cancelled:
+            projects_mod.cancel_park(plan)
+            return
+        try:
+            self.app.call_from_thread(self._show, plan)
+        except Exception:  # noqa: BLE001 - the console closed meanwhile
+            projects_mod.cancel_park(plan)
+
+    def _show(self, plan: projects_mod.ParkPlan) -> None:
+        self._plan = plan
+        self._finalized = bool(plan.blockers or plan.error)
+        self.refresh(recompose=True)
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         btn_id = event.button.id or ""
@@ -227,25 +269,37 @@ class ParkProjectScreen(ModalScreen[bool]):
                 answer: object = True
             else:
                 answer = self.query_one("#park-confirm-input", Input).value
-            result = projects_mod.finish_park(
-                self._plan,
-                answer,
-                cleanup_on_cancel=False,
-            )
-            if result.parked:
-                self._finalized = True
-                self.dismiss(True)
-                return
-            err = self.query_one("#park-error", Static)
-            if result.blockers:
-                err.update("\n".join(b.detail for b in result.blockers))
-            elif result.error:
-                err.update(result.error)
-            elif result.cancelled:
-                err.update(f"Type {Path(self._project.path).name} to confirm.")
+            event.button.disabled = True
+            self.query_one("#park-cancel", Button).disabled = True
+            self.query_one("#park-error", Static).update("Parking…")
+            self.run_worker(lambda: self._finish(answer), thread=True)
+
+    def _finish(self, answer: object) -> None:
+        try:
+            result = projects_mod.finish_park(self._plan, answer, cleanup_on_cancel=False)
+        except Exception as exc:  # noqa: BLE001
+            result = projects_mod.ParkResult(parked=False, error=str(exc))
+        self.app.call_from_thread(self._finished, result)
+
+    def _finished(self, result: projects_mod.ParkResult) -> None:
+        if result.parked:
+            self._finalized = True
+            self.dismiss(True)
+            return
+        # Only a wrong name can be tried again; anything else needs a fresh check.
+        self.query_one("#park-confirm", Button).disabled = not result.cancelled
+        self.query_one("#park-cancel", Button).disabled = False
+        err = self.query_one("#park-error", Static)
+        if result.blockers:
+            err.update("\n".join(b.detail for b in result.blockers))
+        elif result.error:
+            err.update(result.error)
+        elif result.cancelled:
+            err.update(f"Type {Path(self._project.path).name} to confirm.")
 
     def _cleanup_if_unfinalized(self) -> None:
-        if not self._finalized:
+        self._park_cancelled = True
+        if not self._finalized and self._plan is not None:
             self._finalized = True
             projects_mod.cancel_park(self._plan)
 
@@ -253,6 +307,9 @@ class ParkProjectScreen(ModalScreen[bool]):
         self._cleanup_if_unfinalized()
 
     def action_cancel(self) -> None:
+        cancel = self.query("#park-cancel")
+        if cancel and cancel.first(Button).disabled:
+            return  # parking has started; let it finish
         self._cleanup_if_unfinalized()
         self.dismiss(False)
 
@@ -308,36 +365,53 @@ class ReopenProjectScreen(ModalScreen[projects_mod.Project | None]):
             status_widget = self.query_one("#reopen-status", Static)
             error_widget = self.query_one("#reopen-error", Static)
             error_widget.update("")
-            lines: list[str] = []
+            status_widget.update("")
+            event.button.disabled = True
+            self.query_one("#reopen-cancel", Button).disabled = True
+            self._lines = []
+            self.run_worker(lambda: self._reopen(dest), thread=True)
 
-            def _progress(msg: str) -> None:
-                lines.append(msg)
-                status_widget.update("\n".join(lines))
+    def _progress(self, msg: str) -> None:
+        self._lines.append(msg)
+        self.query_one("#reopen-status", Static).update("\n".join(self._lines))
 
-            try:
-                reopened_path = projects_mod.reopen(
-                    self._project.key,
-                    dest=dest,
-                    on_progress=_progress,
-                    on_warning=lambda _msg: None,
-                )
-            except (ValueError, RuntimeError, OSError) as exc:
-                error_widget.update(str(exc))
-                return
+    def _reopen(self, dest: str) -> None:
+        """Clone and restore off the screen thread; both can take minutes."""
+        app = self.app
+        try:
+            path = projects_mod.reopen(
+                self._project.key,
+                dest=dest,
+                on_progress=lambda msg: app.call_from_thread(self._progress, msg),
+                on_warning=lambda msg: app.call_from_thread(
+                    app.notify, msg, severity="warning", timeout=15),
+            )
+        except Exception as exc:  # noqa: BLE001 - shown in the dialog
+            app.call_from_thread(self._reopen_failed, str(exc))
+            return
+        app.call_from_thread(self._reopened, path)
 
-            refreshed = projects_mod.get(self._project.key)
-            if refreshed is None:
-                refreshed = projects_mod.Project(
-                    key=self._project.key,
-                    path=str(reopened_path),
-                    remote=self._project.remote,
-                    branch=self._project.branch,
-                    last_release=self._project.last_release,
-                    parked=False,
-                    parked_at="",
-                    archive=self._project.archive,
-                )
-            self.dismiss(refreshed)
+    def _reopen_failed(self, reason: str) -> None:
+        self.query_one("#reopen-error", Static).update(reason)
+        self.query_one("#reopen-confirm", Button).disabled = False
+        self.query_one("#reopen-cancel", Button).disabled = False
+
+    def _reopened(self, reopened_path: Path) -> None:
+        refreshed = projects_mod.get(self._project.key)
+        if refreshed is None:
+            refreshed = projects_mod.Project(
+                key=self._project.key,
+                path=str(reopened_path),
+                remote=self._project.remote,
+                branch=self._project.branch,
+                last_release=self._project.last_release,
+                parked=False,
+                parked_at="",
+                archive=self._project.archive,
+            )
+        self.dismiss(refreshed)
 
     def action_cancel(self) -> None:
+        if self.query_one("#reopen-cancel", Button).disabled:
+            return  # the clone is running; let it finish
         self.dismiss(None)

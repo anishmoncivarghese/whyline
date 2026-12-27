@@ -664,3 +664,151 @@ def test_cli_project_reopen(
     out = capsys.readouterr().out
     assert str(dest.resolve()) in out
     assert (dest / ".whyline" / "local.json").is_file()
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def _kinds(blockers: list[projects.Blocker]) -> set[str]:
+    return {b.kind for b in blockers}
+
+
+@pytest.mark.parametrize("broken", ["for-each-ref", "rev-list", "stash", "status", "worktree"])
+def test_a_check_that_cannot_run_blocks_parking(tmp_path: Path, broken: str) -> None:
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+    ok = _gh_run()
+
+    def run(args, *, cwd=None, env=None, timeout=30.0):
+        if args[:2] == ["git", broken]:
+            return Result(128, "", "fatal: index file corrupt")
+        return ok(args, cwd=cwd, env=env, timeout=timeout)
+
+    blockers = projects.park_check(repo, run=run)
+    assert "unchecked" in _kinds(blockers)
+    assert any("index file corrupt" in b.detail for b in blockers)
+
+
+def test_park_check_sees_work_no_branch_on_github_holds(tmp_path: Path) -> None:
+    # Commits on a detached checkout
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "detached")
+    _git(repo, "checkout", "-q", "--detach")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "loose")
+    assert _kinds(projects.park_check(repo, run=_gh_run())) == {"unpushed-commits"}
+    # A tag only this computer has
+    _git(repo, "tag", "keep")
+    _git(repo, "checkout", "-q", "main")
+    assert _kinds(projects.park_check(repo, run=_gh_run())) == {"unpushed-commits"}
+
+    # A branch that was pushed, then deleted on GitHub
+    repo, bare = _init_repo_with_bare_origin(tmp_path, "gone")
+    _git(repo, "checkout", "-q", "-b", "work")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "work")
+    _git(repo, "push", "-q", "-u", "origin", "work")
+    assert projects.park_check(repo, run=_gh_run()) == []
+    _git(bare, "branch", "-D", "work")
+    assert _kinds(projects.park_check(repo, run=_gh_run())) == {"unpushed-branch"}
+
+    # Pushed only to some other remote
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "fork")
+    other = tmp_path / "other.git"
+    _git(tmp_path, "init", "-q", "--bare", str(other))
+    _git(repo, "remote", "add", "other", str(other))
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "elsewhere")
+    _git(repo, "push", "-q", "other", "main")
+    assert _kinds(projects.park_check(repo, run=_gh_run())) == {"unpushed-branch"}
+
+
+def test_only_a_projects_own_top_folder_can_be_parked(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+    (repo / "src").mkdir()
+    inside = projects.park_check(repo / "src", run=_gh_run())
+    assert _kinds(inside) == {"not-a-project"} and str(repo.resolve()) in inside[0].detail
+    assert _kinds(projects.park_check(tmp_path, run=_gh_run())) == {"not-a-project"}
+
+    # A worktree anywhere breaks when the project folder goes, and can't be parked itself
+    side = tmp_path / "side"
+    _git(repo, "worktree", "add", "-q", str(side), "-b", "side")
+    assert _kinds(projects.park_check(repo, run=_gh_run())) == {"worktree"}
+    assert _kinds(projects.park_check(side, run=_gh_run())) == {"not-a-project"}
+
+
+def test_park_saves_odd_names_and_names_what_it_does_not_save(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+    (repo / ".gitignore").write_text(".env\n.venv/\n.whyline/\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-q", "-m", "ignore")
+    _git(repo, "push", "-q", "origin", "main")
+    (repo / ".env").write_text("KEY=1", encoding="utf-8")
+    (repo / ".venv").mkdir()
+    (repo / ".venv" / "big").write_text("x", encoding="utf-8")
+    (repo / ".whyline").mkdir()
+    (repo / ".whyline" / "résumé notes.json").write_text("{}", encoding="utf-8")
+
+    plan = projects.prepare_park(repo, run=_gh_run(), platform="linux")
+    assert plan.error == "" and plan.blockers == []
+    assert plan.file_count == 1
+    with tarfile.open(plan.staged) as tf:
+        assert len(tf.getnames()) == 1 and "sum" in tf.getnames()[0]
+    assert "not in the archive: .env." in plan.summary
+    assert "deleted for good" in plan.summary
+    assert ".venv" not in plan.summary
+
+
+def test_a_failed_listing_never_parks_an_empty_archive(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+    (repo / ".whyline").mkdir()
+    ok = _gh_run()
+
+    def run(args, *, cwd=None, env=None, timeout=30.0):
+        if args[:2] == ["git", "ls-files"]:
+            return Result(1, "", "boom")
+        return ok(args, cwd=cwd, env=env, timeout=timeout)
+
+    result = projects.park(repo, confirm=lambda _s: pytest.fail("asked"), run=run, platform="darwin")
+    assert result.parked is False and "boom" in result.error
+    assert repo.exists()
+
+
+def test_declining_keeps_the_last_archive_and_names_never_clash(tmp_path: Path) -> None:
+    assert projects.parked_archive_path("a/b-c") != projects.parked_archive_path("a-b/c")
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+    last = projects.parked_archive_path("acme/app")
+    last.parent.mkdir(parents=True)
+    last.write_bytes(b"the last archive")
+    result = projects.park(repo, confirm=lambda _s: False, run=_gh_run(), platform="darwin")
+    assert result.cancelled is True
+    assert last.read_bytes() == b"the last archive"
+    assert list(last.parent.iterdir()) == [last]
+
+
+def test_work_done_while_the_question_waits_stops_the_park(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+
+    def confirm(_summary: str) -> bool:
+        (repo / "new.txt").write_text("just written", encoding="utf-8")
+        return True
+
+    result = projects.park(repo, confirm=confirm, run=_gh_run(), platform="darwin",
+                           trash_dir=tmp_path / "trash")
+    assert result.parked is False
+    assert _kinds(result.blockers) == {"dirty"}
+    assert (repo / "new.txt").exists()
+
+
+def test_reopen_checks_the_archive_before_cloning_and_says_when_it_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, _bare, archive = _setup_parked_project(tmp_path, monkeypatch, name="damaged")
+    archive.write_bytes(b"not an archive")
+    dest = tmp_path / "new-home"
+    with pytest.raises(ValueError, match="can't be read"):
+        projects.reopen(entry.key, dest=dest)
+    assert not dest.exists()  # so the user can try again
+
+    archive.unlink()
+    warnings: list[str] = []
+    projects.reopen(entry.key, dest=dest, on_warning=warnings.append)
+    assert (dest / "README.md").is_file()
+    assert len(warnings) == 1 and "were not restored" in warnings[0]

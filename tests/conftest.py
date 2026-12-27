@@ -1,5 +1,6 @@
 import asyncio
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -170,7 +171,34 @@ def _tmp_home(tmp_path_factory, monkeypatch):
     fake = tmp_path_factory.mktemp("autohome")
     monkeypatch.setenv("HOME", str(fake))
     monkeypatch.setenv("USERPROFILE", str(fake))
-    return fake
+    yield fake
+    # One per test, thousands per run: a run that is stopped never cleans up after itself.
+    shutil.rmtree(fake, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _back_to_the_start_folder():
+    """Opening a project in the console changes the process's folder. Left in a test's
+    own folder, every later test fails once that folder is deleted."""
+    start = os.getcwd()
+    yield
+    os.chdir(start)
+
+
+@pytest.fixture(autouse=True)
+def _no_worktree_of_this_repo(monkeypatch):
+    """A test that starts a relay from the checkout must not add a worktree and branch to it."""
+    from whyline import worktrees
+
+    here = Path(__file__).resolve().parent.parent
+    real_make = worktrees.make
+
+    def _guarded(root, *args, **kwargs):
+        if Path(root).resolve() == here:
+            raise AssertionError("a test tried to make a worktree of whyline's own checkout")
+        return real_make(root, *args, **kwargs)
+
+    monkeypatch.setattr(worktrees, "make", _guarded)
 
 
 @pytest.fixture(autouse=True)

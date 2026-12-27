@@ -153,6 +153,9 @@ async def test_projects_screen_park_shows_blockers(
         await pilot.click("#project-park-0")
         await pilot.pause()
 
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
         assert isinstance(app.screen, ParkProjectScreen)
         body = str(app.screen.query_one("#park-body", Static).render())
         assert "Uncommitted changes: README.md" in body
@@ -175,6 +178,7 @@ async def test_projects_screen_park_summary_and_confirm(
     trash_dir = tmp_path / "trash"
     monkeypatch.setattr(paths, "global_whyline_dir", lambda: global_dir)
     monkeypatch.setattr(projects, "park_check", lambda _root, **_kw: [])
+    monkeypatch.setattr(projects, "_local_blockers", lambda _root, _run: [])
     orig_move_to_trash = projects._move_to_trash
     monkeypatch.setattr(
         projects,
@@ -194,9 +198,11 @@ async def test_projects_screen_park_summary_and_confirm(
         await pilot.pause()
 
         assert isinstance(app.screen, ParkProjectScreen)
+        await app.workers.wait_for_complete()
+        await pilot.pause()
         archive_path = projects.parked_archive_path(item.key)
-        assert archive_path.is_file()
-        archive_bytes = archive_path.stat().st_size
+        assert not archive_path.exists()  # only a yes replaces the last archive
+        archive_bytes = app.screen._plan.staged.stat().st_size
         assert archive_bytes > 0
 
         body = str(app.screen.query_one("#park-body", Static).render())
@@ -206,9 +212,11 @@ async def test_projects_screen_park_summary_and_confirm(
         assert "(0 B, 0 local files)" not in body
 
         await pilot.click("#park-confirm")
+        await app.workers.wait_for_complete()
         await pilot.pause()
 
         assert isinstance(app.screen, ProjectsScreen)
+        assert archive_path.is_file()
         assert not repo.exists()
         assert (trash_dir / "clean-ui").is_dir()
         assert screen.query_one("#project-park-0", Button).disabled is True
@@ -262,3 +270,49 @@ async def test_projects_screen_reopen_opens_reopened_project(
     assert chosen[0].path == str(old_folder.resolve())
     assert chosen[0].parked is False
     assert (old_folder / "README.md").is_file()
+
+
+@pytest.mark.asyncio
+async def test_the_open_project_cannot_be_parked(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(projects, "prepare_park", lambda *a, **k: pytest.fail("checked it anyway"))
+    item = projects.Project(key="acme/here", path=str(tmp_path / "here"))
+    app = _Host()
+    app.session = SimpleNamespace(root=tmp_path / "here")
+    async with app.run_test(size=(140, 40)) as pilot:
+        app.push_screen(ParkProjectScreen(item))
+        await pilot.pause()
+        body = str(app.screen.query_one("#park-body", Static).render())
+        assert "open another project first" in body
+        assert len(app.screen.query("#park-confirm")) == 0
+
+
+@pytest.mark.asyncio
+async def test_cancelling_while_checking_leaves_no_archive(tmp_path: Path, monkeypatch) -> None:
+    import threading
+
+    go = threading.Event()
+    staged = tmp_path / "x.tar.gz.new"
+
+    def slow(_path, **_kw):
+        go.wait(10)
+        staged.write_bytes(b"x")
+        return projects.ParkPlan(resolved=tmp_path, archive=tmp_path / "x.tar.gz", staged=staged)
+
+    monkeypatch.setattr(projects, "prepare_park", slow)
+    app = _Host()
+    async with app.run_test(size=(140, 40)) as pilot:
+        app.push_screen(ParkProjectScreen(projects.Project(key="a/b", path=str(tmp_path / "b"))))
+        await pilot.pause()
+        await pilot.click("#park-cancel")
+        go.set()
+        await pilot.pause()
+        for thread in threading.enumerate():
+            if thread is not threading.current_thread() and "textual" in thread.name.lower():
+                thread.join(0.1)
+        for _ in range(50):
+            if not staged.exists():
+                break
+            await pilot.pause(0.05)
+        assert not staged.exists()

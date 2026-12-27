@@ -99,7 +99,12 @@ def _current_branch(path: Path, run: Run) -> str:
 
 
 def _is_clean(path: Path, run: Run) -> bool:
-    res = run(["git", "status", "--porcelain"], cwd=path)
+    """No changes, apart from the RAAID log, which whyline itself writes at any time.
+
+    Ignoring the log is safe: `git merge --ff-only` refuses when it would touch it.
+    """
+    res = run(["git", "status", "--porcelain", "--", ".", ":(exclude).whyline/raaid.jsonl"],
+              cwd=path)
     return _ok(res) and not _out(res)
 
 
@@ -110,12 +115,14 @@ def merge_plan(
     *,
     run: Run = default_run,
     fetch: Fetch | None = None,
+    allow_no_checks: bool = False,
 ) -> MergeResult:
     """Merge PR `number`, fast-forward `root`'s default branch if safe, and clean up `worktree`.
 
     This is the single entry point called by the console Merge button,
     automatic merge when Who merges is Automatic, `whyline pr merge`,
-    and the Telegram `merge` verb.
+    and the Telegram `merge` verb. `allow_no_checks` is only for a merge the user asked
+    for by hand on a project without CI.
     """
     root_path = Path(root)
     wt_path = Path(worktree) if worktree is not None else None
@@ -127,7 +134,9 @@ def merge_plan(
         branch = ""
 
     # 1. Merge on GitHub (refuses unless checks pass).
-    merge_sha = pullrequest.merge(wt_path or root_path, number, run=run)
+    merge_sha = pullrequest.merge(
+        wt_path or root_path, number, run=run, allow_no_checks=allow_no_checks
+    )
 
     # 2. Fetch and fast-forward the project folder's default branch when checked out and clean.
     behind_msg = f"{base} is behind GitHub; pull when ready"

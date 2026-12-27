@@ -14,6 +14,7 @@ from whyline.sdlc.docset import DocSet
 
 _TASK_LINE = re.compile(r"^\s*[-*]\s+\[[ xX]\]\s+.*$")
 _PR_URL_NUMBER = re.compile(r"/pull/(\d+)\b")
+_RUN_URL = re.compile(r"/actions/runs/(\d+)\b")
 
 _FAILED_BUCKETS = frozenset({"fail", "cancel"})
 _PENDING_BUCKETS = frozenset({"pending"})
@@ -229,22 +230,68 @@ def checks(root: Path | str, number: int, *, run: Run = default_run) -> Checks:
     return Checks(state="passing", failed=[])
 
 
-def merge(root: Path | str, number: int, *, run: Run = default_run) -> str:
-    """Merge pull request `number` when checks are passing; return the merge commit sha."""
+def failed_run(root: Path | str, number: int, *, run: Run = default_run) -> str:
+    """The GitHub Actions run id behind the pull request's first failed check, or ""."""
+    proc = run(
+        ["gh", "pr", "checks", str(number), "--json", "name,state,bucket,link"],
+        cwd=Path(root),
+    )
+    try:
+        items = json.loads(_out(proc) or "[]")
+    except ValueError:
+        return ""
+    for item in items if isinstance(items, list) else []:
+        bucket = str(item.get("bucket", "")).strip().lower()
+        check_state = str(item.get("state", "")).strip().lower()
+        if bucket in _FAILED_BUCKETS or (not bucket and check_state in _FAILED_STATES):
+            match = _RUN_URL.search(str(item.get("link", "")))
+            if match:
+                return match.group(1)
+    return ""
+
+
+def _repo_flag(root: Path, run: Run) -> list[str]:
+    """`--repo owner/name`, or nothing when origin isn't a GitHub address.
+
+    With --repo, gh only merges and deletes the branch on GitHub. Without it, gh
+    also switches branches and deletes the local one, which git refuses in a plan
+    worktree, so a merge that worked would be reported as failed.
+    """
+    from whyline.release import setup_github
+
+    owner_repo = setup_github.owner_repo(_out(run(["git", "remote", "get-url", "origin"], cwd=root)))
+    return ["--repo", owner_repo] if owner_repo else []
+
+
+def merge(
+    root: Path | str, number: int, *, run: Run = default_run, allow_no_checks: bool = False
+) -> str:
+    """Merge pull request `number` when checks are passing; return the merge commit sha.
+
+    `allow_no_checks` also accepts a pull request with no checks at all, for a project
+    without CI. Failing or pending checks are always refused.
+    """
     root_path = Path(root)
     current = checks(root_path, number, run=run)
-    if current.state != "passing":
+    if current.state != "passing" and not (allow_no_checks and current.state == "none"):
         detail = f" ({', '.join(current.failed)})" if current.failed else ""
         raise PullRequestError(
             f"Refusing to merge pull request #{number}: checks are {current.state}{detail}."
         )
 
     merged = run(
-        ["gh", "pr", "merge", str(number), "--merge", "--delete-branch"],
+        ["gh", "pr", "merge", str(number), "--merge", "--delete-branch",
+         *_repo_flag(root_path, run)],
         cwd=root_path,
     )
     if not _ok(merged):
-        raise PullRequestError(f"gh pr merge failed: {_fail_text(merged)}")
+        # gh can fail after GitHub has merged; believe GitHub, not the exit code.
+        try:
+            already = state(root_path, number, run=run) == "merged"
+        except PullRequestError:
+            already = False
+        if not already:
+            raise PullRequestError(f"gh pr merge failed: {_fail_text(merged)}")
 
     viewed = run(
         ["gh", "pr", "view", str(number), "--json", "mergeCommit"],

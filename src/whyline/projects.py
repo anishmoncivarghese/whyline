@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,14 @@ from whyline.release.ready import Run, default_run
 _SCP_GITHUB_RE = re.compile(r"^[^@]+@github\.com:([^/]+)/([^/]+?)(?:\.git)?/?$", re.IGNORECASE)
 _OFFLINE_DETAIL = "Couldn't reach GitHub to check; try again online"
 _NO_GITHUB_DETAIL = "Not on GitHub; parking would lose it"
+_FETCH_SECONDS = 300.0
+_CLONE_SECONDS = 3600.0
+# Folders and files git ignores that a tool rebuilds; not worth a warning before parking.
+_REBUILT = frozenset({
+    ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache",
+    ".mypy_cache", ".tox", ".DS_Store",
+})
+_MAX_NOT_SAVED_SHOWN = 8
 
 
 @dataclass(frozen=True)
@@ -63,7 +72,7 @@ class ParkPlan:
     last_release: str = ""
     platform: str = ""
     archive: Path | None = None
-    archive_existed: bool = False
+    staged: Path | None = None
     archive_bytes: int = 0
     file_count: int = 0
     summary: str = ""
@@ -234,7 +243,9 @@ def _run_git(run: Run, root: Path, *args: str):
 
 
 def _default_fetch(root: Path, run: Run) -> None:
-    res = _run_git(run, root, "fetch", "origin")
+    # --prune: a branch deleted on GitHub must not still count as pushed.
+    res = run(["git", "fetch", "--prune", "origin"], cwd=root, env=_git_env(),
+              timeout=_FETCH_SECONDS)
     if getattr(res, "returncode", 1) != 0:
         raise RuntimeError((getattr(res, "stderr", "") or "").strip() or "git fetch failed")
 
@@ -251,44 +262,80 @@ def _dirty_paths(porcelain: str) -> list[str]:
     return result
 
 
+def _unsure(what: str, res: object) -> Blocker:
+    """A check that couldn't run blocks: parking removes the folder, so unsure means no."""
+    lines = (getattr(res, "stderr", "") or "").strip().splitlines()
+    return Blocker("unchecked", f"Couldn't check {what}: {lines[-1] if lines else 'git failed'}")
+
+
+def _lines(res: object) -> list[str]:
+    return [line for line in (getattr(res, "stdout", "") or "").splitlines() if line.strip()]
+
+
+def _failed(res: object) -> bool:
+    return getattr(res, "returncode", 1) != 0
+
+
+def _check_top_folder(root: Path, run: Run) -> list[Blocker]:
+    """Only a project's own top folder can be parked, never a part or a worktree of it."""
+    res = _run_git(run, root, "rev-parse", "--show-toplevel")
+    if _failed(res):
+        return [Blocker("not-a-project", f"{root} is not a git project")]
+    top = Path((getattr(res, "stdout", "") or "").strip()).resolve()
+    if top != root and not (top.exists() and top.samefile(root)):
+        return [Blocker("not-a-project", f"{root} is a folder inside {top}; park {top} instead")]
+    if not (root / ".git").is_dir():
+        return [Blocker("not-a-project",
+                        f"{root} is a worktree of another folder; park the project itself")]
+    return []
+
+
 def _check_unpushed_branches(root: Path, run: Run) -> list[Blocker]:
     refs = _run_git(run, root, "for-each-ref", "--format=%(refname:short)", "refs/heads")
-    if getattr(refs, "returncode", 1) != 0:
-        return []
+    if _failed(refs):
+        return [_unsure("the branches", refs)]
     blockers: list[Blocker] = []
-    for line in (getattr(refs, "stdout", "") or "").splitlines():
+    for line in _lines(refs):
         branch = line.strip()
-        if not branch:
+        rev = _run_git(run, root, "rev-list", f"refs/heads/{branch}", "--not", "--remotes=origin")
+        if _failed(rev):
+            blockers.append(_unsure(f"branch {branch}", rev))
             continue
-        rev = _run_git(run, root, "rev-list", branch, "--not", "--remotes")
-        if getattr(rev, "returncode", 1) != 0:
-            continue
-        commits = [c for c in (getattr(rev, "stdout", "") or "").splitlines() if c.strip()]
-        if commits:
-            count = len(commits)
+        count = len(_lines(rev))
+        if count:
             noun = "commit" if count == 1 else "commits"
             blockers.append(
                 Blocker("unpushed-branch", f"Branch {branch} has {count} unpushed {noun}")
             )
+    # Commits no branch names: a detached checkout, or a tag only this computer has.
+    for args, what in (
+        (("HEAD",), "the checked-out commit, which is on no branch"),
+        (("--tags",), "local tags"),
+    ):
+        rev = _run_git(run, root, "rev-list", *args, "--not", "--branches", "--remotes=origin")
+        if _failed(rev):
+            blockers.append(_unsure(what, rev))
+        elif _lines(rev):
+            blockers.append(Blocker(
+                "unpushed-commits", f"{len(_lines(rev))} unpushed commits under {what}"))
     return blockers
 
 
 def _check_stashes(root: Path, run: Run) -> list[Blocker]:
     res = _run_git(run, root, "stash", "list")
-    if getattr(res, "returncode", 1) != 0:
+    if _failed(res):
+        return [_unsure("the stashes", res)]
+    count = len(_lines(res))
+    if not count:
         return []
-    entries = [line for line in (getattr(res, "stdout", "") or "").splitlines() if line.strip()]
-    if not entries:
-        return []
-    count = len(entries)
     noun = "stash" if count == 1 else "stashes"
     return [Blocker("stash", f"{count} {noun}")]
 
 
 def _check_dirty_files(root: Path, run: Run) -> list[Blocker]:
     res = _run_git(run, root, "status", "--porcelain", "--untracked-files=all")
-    if getattr(res, "returncode", 1) != 0:
-        return []
+    if _failed(res):
+        return [_unsure("for uncommitted changes", res)]
     dirty = _dirty_paths(getattr(res, "stdout", "") or "")
     if not dirty:
         return []
@@ -300,17 +347,41 @@ def _check_dirty_files(root: Path, run: Run) -> list[Blocker]:
     return [Blocker("dirty", detail)]
 
 
-def _check_worktrees(root: Path) -> list[Blocker]:
-    try:
-        all_wt = worktrees.list_all(root)
-    except worktrees.WorktreeError:
-        return []
+def _check_worktrees(root: Path, run: Run) -> list[Blocker]:
+    """Any worktree of this project stops working once the project folder is gone."""
+    res = _run_git(run, root, "worktree", "list", "--porcelain")
+    if _failed(res):
+        return [_unsure("the worktrees", res)]
     blockers: list[Blocker] = []
-    for wt in all_wt:
-        if wt.kind == "relay" and wt.exists:
-            label = wt.branch or wt.path.name
-            blockers.append(Blocker("worktree", f"Relay worktree still exists: {label}"))
+    path: Path | None = None
+    branch = ""
+    # One blank-line-separated block each; the first is the project folder itself.
+    for line in [*(getattr(res, "stdout", "") or "").splitlines(), ""]:
+        key, _, value = line.partition(" ")
+        if key == "worktree":
+            path, branch = Path(value), ""
+        elif key == "branch":
+            branch = value.removeprefix("refs/heads/")
+        elif not line and path is not None:
+            if path.exists() and not path.samefile(root):
+                blockers.append(Blocker(
+                    "worktree", f"Worktree still exists: {branch or path.name} at {path}"))
+            path = None
     return blockers
+
+
+def _local_blockers(root: Path, run: Run) -> list[Blocker]:
+    """Everything that can be checked without GitHub."""
+    blockers = _check_top_folder(root, run)
+    if blockers:
+        return blockers
+    return [
+        *_check_unpushed_branches(root, run),
+        *_check_stashes(root, run),
+        *_check_dirty_files(root, run),
+        *_check_worktrees(root, run),
+        *_check_relay_and_release(root),
+    ]
 
 
 def _check_relay_and_release(root: Path) -> list[Blocker]:
@@ -381,7 +452,9 @@ def park_check(
 ) -> list[Blocker]:
     """Return every blocker preventing `root` from being safely parked."""
     resolved = Path(root).resolve()
-    blockers: list[Blocker] = []
+    blockers = _check_top_folder(resolved, run)
+    if blockers:
+        return blockers
 
     remote_res = _run_git(run, resolved, "remote", "get-url", "origin")
     remote_url = (
@@ -405,11 +478,7 @@ def park_check(
         except Exception:
             offline = True
 
-    blockers.extend(_check_unpushed_branches(resolved, run))
-    blockers.extend(_check_stashes(resolved, run))
-    blockers.extend(_check_dirty_files(resolved, run))
-    blockers.extend(_check_worktrees(resolved))
-    blockers.extend(_check_relay_and_release(resolved))
+    blockers.extend(_local_blockers(resolved, run))
 
     if on_github and not offline:
         pr_blockers, pr_offline = _check_open_relay_prs(resolved, run)
@@ -429,7 +498,9 @@ def safe_project_key(key: str) -> str:
 
 
 def parked_archive_path(key: str) -> Path:
-    return paths.global_whyline_dir() / "parked" / f"{safe_project_key(key)}.tar.gz"
+    # The digest keeps a/b-c and a-b/c, which clean to the same name, apart.
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
+    return paths.global_whyline_dir() / "parked" / f"{safe_project_key(key)}-{digest}.tar.gz"
 
 
 def format_size(num_bytes: int) -> str:
@@ -456,37 +527,40 @@ def folder_size(root: Path) -> int:
     return total
 
 
+def _ls_ignored(root: Path, run: Run, *args: str) -> list[str]:
+    """Files git ignores. -z because git otherwise quotes names with accents."""
+    res = _run_git(run, root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", *args)
+    if _failed(res):
+        raise RuntimeError(_unsure("which files git ignores", res).detail)
+    return [name for name in (getattr(res, "stdout", "") or "").split("\0") if name]
+
+
 def _ignored_whyline_files(root: Path, run: Run) -> list[str]:
-    whyline_dir = root / ".whyline"
-    if not whyline_dir.exists():
+    if not (root / ".whyline").exists():
         return []
-    res = _run_git(
-        run,
-        root,
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        ".whyline",
-    )
-    if getattr(res, "returncode", 1) != 0:
-        return []
-    files: list[str] = []
-    for line in (getattr(res, "stdout", "") or "").splitlines():
-        rel = line.strip()
-        if not rel:
+    return [name for name in _ls_ignored(root, run, "--", ".whyline") if (root / name).is_file()]
+
+
+def _not_saved(root: Path, run: Run) -> list[str]:
+    """Ignored files outside `.whyline`, such as .env: on GitHub nowhere, in the archive neither."""
+    kept: list[str] = []
+    for name in _ls_ignored(root, run, "--directory"):
+        parts = Path(name).parts
+        if not parts or parts[0] == ".whyline" or _REBUILT.intersection(parts):
             continue
-        candidate = root / rel
-        if candidate.is_file():
-            files.append(Path(rel).as_posix())
-    return files
+        if name.endswith(".pyc") or any(part.endswith(".egg-info") for part in parts):
+            continue
+        kept.append(name)
+    return kept
 
 
 def _build_archive(root: Path, files: list[str], archive_path: Path) -> None:
     archive_path.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(archive_path, "w:gz") as tf:
+    # A link is saved as the file it points to; Reopen refuses links.
+    with tarfile.open(archive_path, "w:gz", dereference=True) as tf:
         for rel in files:
             tf.add(root / rel, arcname=rel)
+    archive_path.chmod(0o600)  # relay logs and settings are the user's own
 
 
 def _verify_archive(archive_path: Path, expected_files: list[str]) -> None:
@@ -505,8 +579,18 @@ def format_park_summary(
     archive_bytes: int,
     file_count: int,
     platform: str | None = None,
+    not_saved: list[str] | None = None,
 ) -> str:
     plat = platform or sys.platform
+    warning = ""
+    if not_saved:
+        shown = ", ".join(not_saved[:_MAX_NOT_SAVED_SHOWN])
+        more = len(not_saved) - _MAX_NOT_SAVED_SHOWN
+        fate = ("They go to the Trash with the folder"
+                if plat == "darwin" else "They will be deleted for good")
+        warning = (f"Not on GitHub and not in the archive: {shown}"
+                   f"{f' (+{more} more)' if more > 0 else ''}. "
+                   f"{fate}; copy any you need first.\n")
     if plat == "darwin":
         next_step = f"Next: move {root} to ~/.Trash and mark the project parked."
     else:
@@ -518,7 +602,7 @@ def format_park_summary(
     return (
         f"Folder: {root} ({format_size(dir_bytes)})\n"
         f"Archive: {archive_path} ({format_size(archive_bytes)}, {file_count} local {noun})\n"
-        f"{next_step}"
+        f"{warning}{next_step}"
     )
 
 
@@ -600,19 +684,17 @@ def prepare_park(
     last_release = _newest_release_tag(resolved)
     key = github_owner_name(remote) or str(resolved)
 
-    ignored_files = _ignored_whyline_files(resolved, run)
     archive_path = parked_archive_path(key)
-    archive_existed = archive_path.exists()
+    # Built beside the last archive, which stays until the user says yes.
+    staged = archive_path.with_name(archive_path.name + ".new")
 
     try:
-        _build_archive(resolved, ignored_files, archive_path)
-        _verify_archive(archive_path, ignored_files)
-    except Exception as exc:
-        if not archive_existed:
-            try:
-                archive_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        ignored_files = _ignored_whyline_files(resolved, run)
+        not_saved = _not_saved(resolved, run)
+        _build_archive(resolved, ignored_files, staged)
+        _verify_archive(staged, ignored_files)
+    except Exception as exc:  # noqa: BLE001 - whatever went wrong, nothing is parked
+        _drop(staged)
         return ParkPlan(
             resolved=resolved,
             key=key,
@@ -621,12 +703,11 @@ def prepare_park(
             last_release=last_release,
             platform=plat,
             archive=archive_path,
-            archive_existed=archive_existed,
             error=f"Archive check failed: {exc}",
         )
 
     dir_bytes = folder_size(resolved)
-    archive_bytes = archive_path.stat().st_size if archive_path.exists() else 0
+    archive_bytes = staged.stat().st_size
     summary = format_park_summary(
         resolved,
         dir_bytes=dir_bytes,
@@ -634,6 +715,7 @@ def prepare_park(
         archive_bytes=archive_bytes,
         file_count=len(ignored_files),
         platform=plat,
+        not_saved=not_saved,
     )
     return ParkPlan(
         resolved=resolved,
@@ -643,20 +725,24 @@ def prepare_park(
         last_release=last_release,
         platform=plat,
         archive=archive_path,
-        archive_existed=archive_existed,
+        staged=staged,
         archive_bytes=archive_bytes,
         file_count=len(ignored_files),
         summary=summary,
     )
 
 
-def cancel_park(plan: ParkPlan) -> None:
-    """Remove a newly created park archive when the user declines or cancels."""
-    if plan.archive is not None and not plan.archive_existed:
+def _drop(path: Path | None) -> None:
+    if path is not None:
         try:
-            plan.archive.unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def cancel_park(plan: ParkPlan) -> None:
+    """Remove the new archive when the user declines; the last one is untouched."""
+    _drop(plan.staged)
 
 
 def finish_park(
@@ -666,11 +752,12 @@ def finish_park(
     trash_dir: Path | None = None,
     projects_file: Path | None = None,
     cleanup_on_cancel: bool = True,
+    run: Run = default_run,
 ) -> ParkResult:
     """Complete parking for a prepared plan if `answer` confirms it."""
     if plan.blockers:
         return ParkResult(parked=False, blockers=plan.blockers)
-    if plan.error or plan.archive is None:
+    if plan.error or plan.archive is None or plan.staged is None:
         return ParkResult(parked=False, archive=plan.archive, error=plan.error)
 
     if not _is_confirmed(answer, plan.resolved.name, plan.platform):
@@ -678,21 +765,38 @@ def finish_park(
             cancel_park(plan)
         return ParkResult(parked=False, archive=plan.archive, cancelled=True)
 
-    destination: Path | None = None
-    if plan.platform == "darwin":
-        destination = _move_to_trash(plan.resolved, trash_dir or (Path.home() / ".Trash"))
-    else:
-        shutil.rmtree(plan.resolved)
+    # The question may have waited a long time; look again at what could have changed.
+    blockers = _local_blockers(plan.resolved, run)
+    if blockers:
+        _drop(plan.staged)
+        return ParkResult(parked=False, blockers=blockers)
 
-    entry = _mark_parked(
-        key=plan.key,
-        resolved=plan.resolved,
-        remote=plan.remote,
-        branch=plan.branch,
-        last_release=plan.last_release,
-        archive_path=plan.archive,
-        projects_file=projects_file,
-    )
+    destination: Path | None = None
+    try:
+        os.replace(plan.staged, plan.archive)
+        if plan.platform == "darwin":
+            destination = _move_to_trash(plan.resolved, trash_dir or (Path.home() / ".Trash"))
+        else:
+            shutil.rmtree(plan.resolved)
+    except OSError as exc:
+        return ParkResult(parked=False, archive=plan.archive,
+                          error=f"Could not remove {plan.resolved}: {exc}")
+
+    try:
+        entry = _mark_parked(
+            key=plan.key,
+            resolved=plan.resolved,
+            remote=plan.remote,
+            branch=plan.branch,
+            last_release=plan.last_release,
+            archive_path=plan.archive,
+            projects_file=projects_file,
+        )
+    except OSError as exc:
+        return ParkResult(
+            parked=False, archive=plan.archive, destination=destination,
+            error=f"The folder is parked{f' in {destination}' if destination else ''}, but "
+                  f"the Projects list could not be saved: {exc}. Archive: {plan.archive}")
     return ParkResult(
         parked=True,
         archive=plan.archive,
@@ -725,6 +829,7 @@ def park(
         trash_dir=trash_dir,
         projects_file=projects_file,
         cleanup_on_cancel=True,
+        run=run,
     )
 
 
@@ -757,14 +862,23 @@ def _safe_archive_target(whyline_root: Path, member: tarfile.TarInfo) -> Path:
     return dest
 
 
-def _restore_archive(archive_path: Path, target: Path) -> None:
+def _checked_members(tf: tarfile.TarFile, target: Path) -> list[tuple[tarfile.TarInfo, Path]]:
     whyline_root = target / ".whyline"
+    return [(member, _safe_archive_target(whyline_root, member)) for member in tf.getmembers()]
+
+
+def _check_archive(archive_path: Path, target: Path) -> None:
+    """Refuse a damaged or unsafe archive before anything is cloned."""
+    try:
+        with tarfile.open(archive_path, "r:gz") as tf:
+            _checked_members(tf, target)
+    except (OSError, EOFError, tarfile.TarError) as exc:
+        raise ValueError(f"The archive {archive_path} can't be read: {exc}") from exc
+
+
+def _restore_archive(archive_path: Path, target: Path) -> None:
     with tarfile.open(archive_path, "r:gz") as tf:
-        members = tf.getmembers()
-        validated: list[tuple[tarfile.TarInfo, Path]] = []
-        for member in members:
-            dest = _safe_archive_target(whyline_root, member)
-            validated.append((member, dest))
+        validated = _checked_members(tf, target)
 
         for member, dest in validated:
             if member.isdir():
@@ -828,11 +942,25 @@ def reopen(
         if any(target.iterdir()):
             raise ValueError(f"Destination folder is not empty: {target}")
 
+    archive_path = Path(project.archive) if project.archive else parked_archive_path(project.key)
+    has_archive = archive_path.is_file()
+    if has_archive:
+        _check_archive(archive_path, target)
+
     target.parent.mkdir(parents=True, exist_ok=True)
+
+    def warn(text: str) -> None:
+        if on_warning is not None:
+            on_warning(text)
+        else:
+            print(text, file=sys.stderr)
+        if on_progress is not None:
+            on_progress(text)
 
     if on_progress is not None:
         on_progress(f"Cloning {project.remote} into {target}...")
-    clone_res = run(["git", "clone", project.remote, str(target)], cwd=target.parent, env=_git_env())
+    clone_res = run(["git", "clone", project.remote, str(target)], cwd=target.parent,
+                    env=_git_env(), timeout=_CLONE_SECONDS)
     if getattr(clone_res, "returncode", 1) != 0:
         detail = (
             (getattr(clone_res, "stderr", "") or "").strip()
@@ -841,8 +969,11 @@ def reopen(
         )
         raise RuntimeError(f"git clone failed: {detail}")
 
-    archive_path = Path(project.archive) if project.archive else parked_archive_path(project.key)
-    if archive_path.is_file():
+    if not has_archive:
+        if project.archive:
+            warn(f"Warning: the archive {archive_path} is gone, so whyline's local files "
+                 "for this project were not restored")
+    else:
         if on_progress is not None:
             on_progress(f"Restoring .whyline files from {archive_path}...")
         _restore_archive(archive_path, target)
@@ -851,23 +982,17 @@ def reopen(
         if on_progress is not None:
             on_progress("Running uv sync...")
         try:
-            sync_res = run(["uv", "sync"], cwd=target, env=_git_env())
+            sync_res = run(["uv", "sync"], cwd=target, env=_git_env(), timeout=_CLONE_SECONDS)
             sync_rc = getattr(sync_res, "returncode", 1)
             sync_err = (
                 (getattr(sync_res, "stderr", "") or "").strip()
                 or (getattr(sync_res, "stdout", "") or "").strip()
             )
-        except OSError as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             sync_rc = 1
             sync_err = str(exc)
         if sync_rc != 0:
-            warning = f"Warning: uv sync failed: {sync_err or f'exit code {sync_rc}'}"
-            if on_warning is not None:
-                on_warning(warning)
-            else:
-                print(warning, file=sys.stderr)
-            if on_progress is not None:
-                on_progress(warning)
+            warn(f"Warning: uv sync failed: {sync_err or f'exit code {sync_rc}'}")
 
     _mark_unparked(project, target, projects_file=projects_file)
     if on_progress is not None:

@@ -5542,37 +5542,117 @@ class WhylineConsoleApp(App):
                 self._back_to_project()
         self.render_event(SessionEvent(kind="output", text=event.result.format_summary(automatic=True)))
 
+    def _off_ui(self, work: Any, done: Any) -> None:
+        """Run `work` in a thread, then `done(result, error)` back on the screen."""
+
+        def body() -> None:
+            result, error = None, None
+            try:
+                result = work()
+            except Exception as exc:  # noqa: BLE001 - `done` says what went wrong
+                error = exc
+            try:
+                self.call_from_thread(done, result, error)
+            except Exception:  # noqa: BLE001 - the console closed meanwhile
+                pass
+
+        self.run_worker(body, thread=True)
+
+    def _pr_panel_for(self, root: Path) -> "PullRequestPanel | None":
+        """The pull request panel, when it is the one for `root`."""
+        if self.session.root != root:
+            return None
+        try:
+            return self._main("#pr-panel", PullRequestPanel)
+        except (NoMatches, IndexError):
+            return None
+
     def on_pull_request_panel_merge_requested(self, event: "PullRequestPanel.MergeRequested") -> None:
         from whyline import merge as merge_mod
-        from whyline.release.pullrequest import PullRequestError
 
         worktree = self.session.root
         project = getattr(self, "_worktree_project", None) or merge_mod.project_root(worktree)
-        try:
-            result = merge_mod.merge_plan(project, worktree, event.pr.number)
-        except PullRequestError as err:
-            self.render_event(SessionEvent(kind="error", text=str(err)))
-            return
-        if getattr(self, "_worktree_project", None) is not None:
-            self._back_to_project()
-        elif project.resolve() != worktree.resolve():
-            self._worktree_project = project
-            self._back_to_project()
-        self.render_event(SessionEvent(kind="output", text=result.format_summary()))
+
+        def done(result: Any, error: Exception | None) -> None:
+            if error is not None:
+                self.render_event(SessionEvent(kind="error", text=str(error)))
+                panel = self._pr_panel_for(worktree)
+                if panel is not None:
+                    panel.merge_failed(str(error))
+                return
+            if self.session.root == worktree and project.resolve() != worktree.resolve():
+                self._worktree_project = project
+                self._back_to_project()
+            self.render_event(SessionEvent(kind="output", text=result.format_summary()))
+
+        self._off_ui(
+            lambda: merge_mod.merge_plan(
+                project, worktree, event.pr.number, allow_no_checks=event.allow_no_checks),
+            done,
+        )
 
     def on_pull_request_panel_rcr_requested(self, event: "PullRequestPanel.RcrRequested") -> None:
-        failed = ", ".join(event.failed) if event.failed else "checks"
-        self.render_event(SessionEvent(
-            kind="output",
-            text=f"Pull request #{event.pr.number} ({event.action}): {failed}",
-        ))
+        """Why, Rerun, Ask an agent and Push changes for a pull request whose checks failed."""
+        from whyline.release import ci_failure, pullrequest
+        from whyline.release import ready as release_ready
 
-    def _open_plan_pr_after_relay(self, mode: str) -> None:
+        root = self.session.root
+        number = event.pr.number
+        if event.action == "push":
+            self._open_plan_pr_after_relay(relay_ops.resolve_mode(root), root)
+            return
+        run = getattr(self, "_release_run", release_ready.default_run)
+
+        def diagnose() -> Any:
+            run_id = pullrequest.failed_run(root, number, run=run)
+            if not run_id:
+                raise pullrequest.PullRequestError(
+                    "The failed check isn't a GitHub Actions run. Press Open to read it on GitHub.")
+            return ci_failure.diagnose(root, run_id, run=run)
+
+        def done(failure: Any, error: Exception | None) -> None:
+            if error is not None:
+                self.render_event(SessionEvent(kind="error", text=str(error)))
+            elif event.action == "why":
+                self.render_event(SessionEvent(kind="output", text=failure.text()))
+            elif event.action == "rerun":
+                self._rerun_pr_checks(root, number, failure, run)
+            else:
+                self._ask_about_failure(root, failure, run)
+
+        self.render_event(SessionEvent(
+            kind="output", text=f"Reading the failed checks of pull request #{number}…"))
+        self._off_ui(diagnose, done)
+
+    def _rerun_pr_checks(self, root: Path, number: int, failure: Any, run: Any) -> None:
+        from whyline.console.release_screens import RerunTestsScreen
+        from whyline.release import ci_failure
+
+        def done(_result: Any, error: Exception | None) -> None:
+            if error is not None:
+                self.render_event(SessionEvent(kind="error", text=str(error)))
+                return
+            self.render_event(SessionEvent(
+                kind="output", text=f"Rerunning the failed checks of pull request #{number}."))
+            panel = self._pr_panel_for(root)
+            if panel is not None:
+                panel.refresh_checks()
+
+        def go(ok: bool | None) -> None:
+            if ok:
+                self._off_ui(lambda: ci_failure.rerun(root, failure, run=run), done)
+
+        if failure.cause == ci_failure.TESTS:
+            self.push_screen(RerunTestsScreen(), go)
+        else:
+            go(True)
+
+    def _open_plan_pr_after_relay(self, mode: str, root: Path | None = None) -> None:
         from whyline import gitflow
         from whyline.console import pr_panel
         from whyline.release import pullrequest
 
-        root = self.session.root
+        root = root or self.session.root
         try:
             branch = pr_panel.current_branch(root)
             plan_path = pr_panel.resolve_plan_path(root)
@@ -5585,45 +5665,45 @@ class WhylineConsoleApp(App):
             self.render_event(SessionEvent(kind="error", text=f"Could not prepare pull request: {err}"))
             return
 
-        def _finish_ensure() -> None:
-            try:
-                pr = pullrequest.ensure(root, branch, base, title, pr_body)
-                pr_panel.save_pr(root, pr, branch=branch, base=base, title=title)
-            except Exception as err:
+        def ensure() -> Any:
+            pr = pullrequest.ensure(root, branch, base, title, pr_body)
+            pr_panel.save_pr(root, pr, branch=branch, base=base, title=title)
+            return pr
+
+        def ensured(pr: Any, err: Exception | None) -> None:
+            if err is not None:
                 self.render_event(SessionEvent(kind="error", text=f"Could not open pull request: {err}"))
                 return
             self.render_event(SessionEvent(
                 kind="output", text=f"Pull request #{pr.number} opened: {pr.url}"
             ))
-            try:
-                panel = self._main("#pr-panel", PullRequestPanel)
+            panel = self._pr_panel_for(root)
+            if panel is not None:
                 project = getattr(self, "_worktree_project", None)
-                project_name = project.name if project is not None else root.name
-                panel.show_pr(root, pr, project_name=project_name)
-            except (NoMatches, IndexError):
-                pass
+                panel.show_pr(root, pr, project_name=project.name if project is not None else root.name)
 
-        def _finish_push() -> None:
-            try:
-                pr_panel.push_branch(root, branch)
-            except Exception as err:
+        def pushed(_result: Any, err: Exception | None) -> None:
+            if err is not None:
                 self.render_event(SessionEvent(kind="error", text=f"Could not push {branch}: {err}"))
                 return
             if mode in ("ask", "step"):
                 self.push_screen(
                     ConfirmScreen(f"Open pull request for {title}?", "Open pull request"),
-                    lambda ok: _finish_ensure() if ok else None,
+                    lambda ok: self._off_ui(ensure, ensured) if ok else None,
                 )
             else:
-                _finish_ensure()
+                self._off_ui(ensure, ensured)
+
+        def push() -> None:
+            self._off_ui(lambda: pr_panel.push_branch(root, branch), pushed)
 
         if mode in ("ask", "step"):
             self.push_screen(
                 ConfirmScreen(f"Push branch {branch} to origin?", "Push"),
-                lambda ok: _finish_push() if ok else None,
+                lambda ok: push() if ok else None,
             )
         else:
-            _finish_push()
+            push()
 
     def _back_to_project(self) -> None:
         project = getattr(self, "_worktree_project", None)
@@ -7257,15 +7337,19 @@ class WhylineConsoleApp(App):
 
     def _ask_release_agent(self) -> None:
         """Ask a read-only agent why the release failed, then show its answer."""
-        from whyline.release import ci_failure
-        from whyline.release import plan as release_plan
         from whyline.release import ready as release_ready
 
-        root = self.session.root
         failure = self._saved_failure()
         if failure is None:
             self.render_event(SessionEvent(kind="error", text="There is no failure to ask about."))
             return
+        self._ask_about_failure(
+            self.session.root, failure, getattr(self, "_release_run", release_ready.default_run))
+
+    def _ask_about_failure(self, root: Path, failure: Any, run: Any) -> None:
+        from whyline.release import ci_failure
+        from whyline.release import plan as release_plan
+
         agent = ""
         try:
             from whyline.relaychat import agent_choice
@@ -7275,7 +7359,6 @@ class WhylineConsoleApp(App):
             pass
         ask_agent = (getattr(self, "_release_ask_agent", None)
                      or release_plan.default_ask_agent(root, in_repo=True))
-        run = getattr(self, "_release_run", release_ready.default_run)
         self.render_event(SessionEvent(kind="output", text=f"Asking {agent or 'the agent'}…"))
         self._set_busy(True, f"asking {agent or 'the agent'}")
 
@@ -9303,7 +9386,12 @@ class WhylineConsoleApp(App):
                 return
         from whyline.console import relay_process
 
-        launch = relay_process.prepare_worktree_launch(self.session.root, args)
+        try:
+            launch = relay_process.prepare_worktree_launch(self.session.root, args)
+        except (RuntimeError, OSError) as error:
+            self.render_event(SessionEvent(
+                kind="error", text=f"Could not prepare the plan's worktree: {error}"))
+            return
         if launch.switched:
             origin_root = self.session.root
             self._worktree_project = origin_root
@@ -9312,6 +9400,7 @@ class WhylineConsoleApp(App):
             self._sync_mode_indicator()
             self._sync_worktree_bar()
         args = launch.args
+        self._relay_root = self.session.root
         self._pause_requested = False
         self._quit_when_paused = False
         self._relay = RelayProcess(
@@ -9350,7 +9439,7 @@ class WhylineConsoleApp(App):
 
     def _relay_line(self, line: str) -> None:
         self.render_event(SessionEvent(kind="output", text=f"relay · {line}"))
-        live = relay_ops.live_run(self.session.root)
+        live = relay_ops.live_run(getattr(self, "_relay_root", None) or self.session.root)
         if live:
             self._relay_label = f"relay: {live}"
         self._refresh_relay_status()
@@ -9374,8 +9463,31 @@ class WhylineConsoleApp(App):
             self._main("#thinking", Static).display = False
             self._main("#stop", Button).disabled = True
             self._disarm_follow()
+        relay_root = getattr(self, "_relay_root", None) or self.session.root
+        self._relay_root = None
         last_args = list(getattr(self, "_last_relay_args", ()))
         self._last_relay_args = []
+        if relay_root != self.session.root and relay_root.is_dir():
+            from whyline.console import pr_panel
+
+            if code == 0 and pr_panel.is_plan_worktree(relay_root) and pr_panel.plan_all_done(relay_root):
+                # Finished while the user was elsewhere: open its pull request and leave them there.
+                self.render_event(SessionEvent(
+                    kind="output", text=f"Relay finished in {relay_root.name}."))
+                if getattr(self, "_auto_relay", False):
+                    self._auto_relay = False
+                    self._end_run_flow("Auto run finished.")
+                self._open_plan_pr_after_relay(relay_ops.resolve_mode(relay_root), relay_root)
+                self._sync_relay_buttons()
+                return
+            # It needs an answer, and everything below reads the open folder.
+            self.render_event(SessionEvent(
+                kind="output", text=f"The relay stopped, so the console is back in {relay_root.name}."))
+            self._worktree_project = self.session.root
+            self._worktree_plan = pr_panel.current_branch(relay_root).removeprefix("relay/")
+            self.render_event(switch_repo(self.session, relay_root))
+            self._sync_mode_indicator()
+            self._sync_worktree_bar()
         if last_args and last_args[0] == "manual":
             self._refresh_manual_after_command(last_args, code=code, text=text)
             return

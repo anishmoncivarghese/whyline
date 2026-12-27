@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from whyline.console import auto_run
+from whyline.console.relay_process import IN_PLACE_ENV
 from whyline.ideas import bot, setup, store
 
 log = logging.getLogger(__name__)
@@ -169,6 +170,8 @@ def _spawn_relay(root: Path, argv: list[str]) -> int:
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
         "cwd": str(root),
+        # The job that started it follows this folder, so the relay must run here.
+        "env": {**os.environ, IN_PLACE_ENV: "1"},
     }
     if os.name == "nt":
         options["creationflags"] = (
