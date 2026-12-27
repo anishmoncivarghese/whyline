@@ -29,8 +29,7 @@ On 2026-12-25 seventeen small plans were merged into eight, so there are fewer r
 | 3 | Done | `done/raaid-fix.plan.md` | RFX-1..16 | released as whyline 0.3.88, ahead of raaid-log, which it needs before it can be used |
 | 3 | Done | `done/sdlc-done.plan.md` | DONE-1..6 | released as whyline 0.3.90 on 2026-12-25, ahead of the plans it reads from; its RAAID, Criteria and Accepted lines start working once those are built |
 | 3 | Done | `done/raaid-log.plan.md` | RAAID-1..14 | released as whyline 0.3.91 on 2026-12-26 |
-| 3 | Process | `sdlc-git-flow.plan.md` | GIT-1..16 | raaid-log (order only) |
-| 3 | | `sdlc-owner-evidence.plan.md` | PO-1..6, EVD-1..5 (11) | sdlc-git-flow (GIT-4, the pull request body) |
+| 3 | Process | `sdlc-owner-evidence.plan.md` | PO-1..6, EVD-1..5 (11) | sdlc-git-flow (shipped in 0.3.92) |
 | 3b | Release hardening | `release-hardening.plan.md` | SEA-1..6, SAF-1..6, SUP-1..6 (18) | |
 | 4 | Agents | `agent-builder.plan.md` | PRF-1..5, DRF-1..6, CAL-1..5 (16) | |
 | 5 | Assistant extras | `assistant-extras.plan.md` | MEM-1..6, TRG-1..5 (11) | |
