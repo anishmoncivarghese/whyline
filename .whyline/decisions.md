@@ -56496,3 +56496,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 0c336ce8a9564311a3121729ebf4ea3e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T06:55:22.421Z"} -->
+
+## 2026-12-27 — Gate #cb-projects button in context bar at width >= 130 and preserve parked fields on project refresh
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-13
+
+**Because:** Context bar must stay within 80 and 120 columns (enforced by test_context_bar.py), and refreshing a project on console start or switch_repo must not clobber parked/parked_at/archive metadata
+
+**Rejected:**
+
+- Always showing #cb-projects in #context-bar — overflows 80- and 120-column layouts and pushes #cb-save off-screen
+
+**Files:** src/whyline/projects.py, src/whyline/console/tui.py
+
+<!-- whyline-event: 744b15fb394347e481a7847da3bc5c8d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T07:57:51.530Z"} -->
+
+## 2026-12-27 — GIT-13 passes testing: Projects registry, screen and CLI work; full suite green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-13
+
+**Because:** All nine suite parts exited 0 (9th: only skips); targeted projects tests pass
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: c9d2b74d08b442bcac7a7707e8121293 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T08:26:35.166Z"} -->
+
+## 2026-12-27 — Approve GIT-13: projects registry, Projects screen, CLI list
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-13
+
+**Because:** Diff matches spec: atomic registry, key owner/name else path, record on start and switch_repo, screen with Open, CLI list; projects, context-bar and console a-c tests pass
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 96cfa1b1c6a64333b861c8423fbf3fc2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T08:31:26.986Z"} -->

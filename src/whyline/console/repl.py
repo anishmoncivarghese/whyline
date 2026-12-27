@@ -487,12 +487,16 @@ def repo_switch_warning(root: Path) -> str:
 
 def switch_repo(session: ConsoleSession, root: Path) -> SessionEvent:
     """Moves the whole console to `root` and clears the transcript."""
-    from whyline import model
+    from whyline import model, projects
 
     os.chdir(root)
     session.root = root
     session.transcript.clear()
     session.agent = model.resolve(root)[0]
+    try:
+        projects.record(root)
+    except OSError:
+        pass
     note = ""
     if session.mode == "relay" and not adapters.relay_is_configured(root):
         session.mode = "chat"
@@ -755,8 +759,12 @@ def run(
         except editor.EditorUnavailable as error:
             print_fn(str(error))
             return
-    from whyline import model
+    from whyline import model, projects
 
+    try:
+        projects.record(root)
+    except OSError:
+        pass
     session = ConsoleSession(root=root)
     session.agent = model.resolve(root)[0]
     print_fn("whyline console -- /help for commands, /exit to quit.")

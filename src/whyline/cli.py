@@ -691,6 +691,31 @@ def _add_relay_safety(subparsers: "argparse._SubParsersAction") -> None:
     parser.add_argument("--on-quit", dest="on_quit", metavar="ask|pause|leave")
 
 
+def _add_project(subparsers: "argparse._SubParsersAction") -> None:
+    parser = subparsers.add_parser(
+        "project", help="List and manage recorded Whyline projects"
+    )
+    proj_sub = parser.add_subparsers(dest="project_command", required=True)
+    proj_sub.add_parser("list", help="List recorded projects")
+
+
+def cmd_project(args: argparse.Namespace) -> int:
+    from whyline import projects
+
+    if args.project_command == "list":
+        items = projects.list_projects()
+        if not items:
+            print("No projects recorded yet.")
+            return EXIT_OK
+        for item in items:
+            github = projects.github_owner_name(item.remote) or item.remote or "-"
+            release = item.last_release or "-"
+            status = "parked" if item.parked else "active"
+            print(f"{item.path}\t{github}\t{release}\t{status}")
+        return EXIT_OK
+    return EXIT_USAGE
+
+
 def _add_pr(subparsers: "argparse._SubParsersAction") -> None:
     parser = subparsers.add_parser(
         "pr", help="Open or check the pull request for the current plan worktree"
@@ -856,6 +881,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_relay_safety(subparsers)
     _add_settings(subparsers)
     _add_pr(subparsers)
+    _add_project(subparsers)
     return parser
 
 
@@ -2574,6 +2600,7 @@ COMMANDS = {
     "relay-safety": cmd_relay_safety,
     "settings": cmd_settings,
     "pr": cmd_pr,
+    "project": cmd_project,
 }
 
 

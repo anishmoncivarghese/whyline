@@ -2134,6 +2134,12 @@ class WhylineConsoleApp(App):
         """Mirrors the plain REPL's own onboarding line (repl.py's `run`).
         The subtitle and the highlighted mode button say which mode is
         active; the console opens in Chat."""
+        from whyline import projects
+
+        try:
+            projects.record(self.session.root)
+        except OSError:
+            pass
         self.run_worker(lambda: att.clean_old(self.session.root), thread=True)
         self._sync_mode_indicator()
         self._sync_worktree_bar()
@@ -3963,6 +3969,10 @@ class WhylineConsoleApp(App):
         # room, and a long error borrows Timeout's too. Save stays on screen.
         for name in ("#cb-repo-label", "#cb-repo"):
             self._main(name).display = not text
+        if text:
+            self._main("#cb-projects").display = False
+        else:
+            self._cb_fit()
         for name in ("#cb-timeout-label", "#cb-timeout"):
             self._main(name).display = not (text and error)
 
@@ -4103,7 +4113,8 @@ class WhylineConsoleApp(App):
             if compact:
                 self._main("#cb-backup-more", Static).display = False
             # Backup at 18 plus the full labels and Timeout passes column 110;
-            # the checkbox returns once the row has room for all of them.
+            # Projects and the checkbox return once the row has room for all of them.
+            self._main("#cb-projects", Button).display = width >= 130
             self._main("#cb-global", Checkbox).display = width >= 130
         except (NoMatches, IndexError):
             return
@@ -4350,6 +4361,7 @@ class WhylineConsoleApp(App):
                 ),
                 Label("Repo", id="cb-repo-label"),
                 Input(id="cb-repo"),
+                Button("Projects", id="cb-projects"),
                 Checkbox("all repos", id="cb-global"),
                 Button("Save", id="cb-save", disabled=True),
                 Label("", id="cb-unsaved"),
@@ -4527,6 +4539,8 @@ class WhylineConsoleApp(App):
         button_id = event.button.id
         if button_id == "cb-save":
             self._cb_save()
+        elif button_id == "cb-projects":
+            self._open_projects()
         elif button_id == "plan-worktree-back":
             self._back_to_project()
         elif button_id == "plan-worktree-open":
@@ -5412,6 +5426,36 @@ class WhylineConsoleApp(App):
             self._cb_sync_failover()
         self._sync_mode_indicator()
         return True
+
+    def _open_projects(self) -> None:
+        from whyline import projects
+        from whyline.console.projects_screen import ProjectsScreen
+
+        self.push_screen(
+            ProjectsScreen(projects.list_projects(), current_root=self.session.root),
+            self._projects_chosen,
+        )
+
+    def _projects_chosen(self, project) -> None:
+        if project is None:
+            return
+        target = Path(project.path)
+        if not target.is_dir():
+            self.render_event(SessionEvent(kind="error", text=f"No such directory: {target}"))
+            return
+        if target.resolve() == Path(self.session.root).resolve():
+            self.render_event(SessionEvent(kind="output", text=f"Already in {target.name}."))
+            return
+        if self._relay_running() or self._plan_state or self._busy_text:
+            self.render_event(SessionEvent(
+                kind="error",
+                text="Finish or stop the current job before switching repo.",
+            ))
+            return
+        self.push_screen(
+            ConfirmScreen(repo_switch_warning(target), f"Switch to {target.name}"),
+            lambda confirmed, chosen=target: self._switch_repo(chosen, confirmed),
+        )
 
     def _switch_repo(self, target: Path, confirmed: bool) -> None:
         if not confirmed:
