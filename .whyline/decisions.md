@@ -56779,3 +56779,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 8e8390f8a99a4e5690e69e6d150ecd3f -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T16:41:39.669Z"} -->
+
+## 2026-12-27 — Run sdlc-owner-evidence in the project folder, not as a pull request
+
+**Actor:** claude
+**Role:** planner
+**Task:** PO-1
+
+**Because:** whyline releases straight to an unprotected main; a pull request adds a second hour-long CI run
+
+**Rejected:**
+
+- The new pull request default — useful once main is protected
+
+**Files:** .whyline/relay/config.toml
+
+<!-- whyline-event: 53869c09c6cf4597bacf3564dca19992 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T18:01:25.856Z"} -->
