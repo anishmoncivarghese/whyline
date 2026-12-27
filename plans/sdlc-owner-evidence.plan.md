@@ -46,7 +46,7 @@ Rules every task keeps:
 - Nothing is recorded as accepted without the user's button, whatever the agent's reading says. PO-4, `test_agent_reading_never_accepts`.
 - Send back unticks only the tasks that cover the named criteria. PO-4, `test_send_back_reopens_only_covering_tasks`.
 
-- [ ] PO-1: Acceptance criteria in the documents and in trace
+- [x] PO-1: Acceptance criteria in the documents and in trace
   Edit `src/whyline/sdlc/trace.py`, `src/whyline/sdlc/templates/prd.md`, `spec.md`, `short-spec.md`, `design.md`, `src/whyline/sdlc/review.py`, the writer prompt in `src/whyline/sdlc/runner.py`, and their tests.
   1. `trace.criteria(text) -> dict[str, list[Criterion]]`: under an `Acceptance criteria` heading, lines `R<n>.A<m>: <text>` (`Criterion` has `id`, `requirement`, `text`). A criterion for a requirement not in `trace.requirements(text)` is returned under the key `""`.
   2. The templates get an `## Acceptance criteria` section with one example line and the sentence `Every requirement needs at least one. Write each as: Given … when … then …`.
