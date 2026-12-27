@@ -9,9 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from whyline import cli, paths, projects
+from whyline import cli, paths, projects, worktrees
 from whyline.console import repl
 from whyline.console.session import ConsoleSession
+from whyline.release import state as release_state
+from whyline.release.ready import Result, default_run
 
 
 def _init_repo(
@@ -172,3 +174,167 @@ def test_cli_project_list(
     assert "acme/demo" in out
     assert "v1.2.3" in out
     assert "active" in out
+
+
+def _init_repo_with_bare_origin(
+    tmp_path: Path,
+    name: str = "app",
+) -> tuple[Path, Path]:
+    bare = tmp_path / f"{name}-origin.git"
+    bare.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main"], cwd=bare, check=True)
+    repo = _init_repo(tmp_path / name, remote=str(bare))
+    subprocess.run(["git", "push", "-q", "-u", "origin", "main"], cwd=repo, check=True)
+    return repo, bare
+
+
+def _gh_run(
+    prs: list[dict[str, object]] | None = None,
+    *,
+    gh_returncode: int = 0,
+    github_url: str | None = "https://github.com/acme/app.git",
+):
+    def _run(args, *, cwd=None, env=None, timeout=30.0):
+        if args and args[0] == "gh":
+            return Result(gh_returncode, json.dumps(prs or []), "" if gh_returncode == 0 else "network error")
+        if github_url is not None and args == ["git", "remote", "get-url", "origin"]:
+            return Result(0, github_url + "\n", "")
+        return default_run(args, cwd=cwd, env=env, timeout=timeout)
+
+    return _run
+
+
+def test_park_check_clean_pushed_project_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: tmp_path / ".whyline")
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "clean")
+
+    # Non-relay open PRs do not block parking.
+    run = _gh_run([{"number": 7, "headRefName": "feature/ui", "title": "UI"}])
+    assert projects.park_check(repo, run=run) == []
+
+
+def test_park_check_finds_every_blocker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from whyline_relay import running as relay_running, state as relay_state
+
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: tmp_path / ".whyline")
+
+    # 1. Unpushed local branch (with commit count)
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "unpushed")
+    subprocess.run(["git", "checkout", "-q", "-b", "feature/wip"], cwd=repo, check=True)
+    for i in range(2):
+        (repo / f"f{i}.txt").write_text(f"{i}\n", encoding="utf-8")
+        subprocess.run(["git", "add", f"f{i}.txt"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", f"c{i}"], cwd=repo, check=True)
+    blockers = projects.park_check(repo, run=_gh_run())
+    assert len(blockers) == 1
+    assert blockers[0].kind == "unpushed-branch"
+    assert "feature/wip" in blockers[0].detail
+    assert "2" in blockers[0].detail
+
+    # 2. Stashes
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "stashed")
+    (repo / "README.md").write_text("dirty\n", encoding="utf-8")
+    subprocess.run(["git", "stash", "push", "-q", "-m", "wip"], cwd=repo, check=True)
+    blockers = projects.park_check(repo, run=_gh_run())
+    assert len(blockers) == 1
+    assert blockers[0].kind == "stash"
+    assert "1" in blockers[0].detail
+
+    # 3. Changed or untracked files git doesn't ignore (up to 5 named, then count)
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "dirty")
+    (repo / ".gitignore").write_text("ignored.tmp\n", encoding="utf-8")
+    subprocess.run(["git", "add", ".gitignore"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "gitignore"], cwd=repo, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=repo, check=True)
+    (repo / "ignored.tmp").write_text("skip\n", encoding="utf-8")
+    for i in range(6):
+        (repo / f"u{i}.txt").write_text("x\n", encoding="utf-8")
+    blockers = projects.park_check(repo, run=_gh_run())
+    assert len(blockers) == 1
+    assert blockers[0].kind == "dirty"
+    assert "ignored.tmp" not in blockers[0].detail
+    assert "u0.txt" in blockers[0].detail
+    assert "u4.txt" in blockers[0].detail
+    assert "u5.txt" not in blockers[0].detail
+    assert "6" in blockers[0].detail
+
+    # 4. Existing relay worktree from worktrees.list_all
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "wt")
+    wt_path = worktrees.make(repo, "relay", "plan-one")
+    assert wt_path.exists()
+    blockers = projects.park_check(repo, run=_gh_run())
+    assert any(b.kind == "worktree" and "relay/plan-one" in b.detail for b in blockers)
+
+    # 5a. Relay running
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "relay-run")
+    relay_running.start_turn(repo, "claude", "TASK-1", 1)
+    try:
+        blockers = projects.park_check(repo, run=_gh_run())
+        assert any(b.kind == "relay-running" and "TASK-1" in b.detail for b in blockers)
+    finally:
+        relay_running.clear(repo)
+
+    # 5b. Relay paused
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "relay-pause")
+    relay_state.save(
+        repo,
+        relay_state.RelayState(
+            plan="plan.md",
+            branch="main",
+            task_id="TASK-2",
+            round=1,
+            base_commit="abc",
+            paused_reason="blocked",
+            log_path="",
+        ),
+    )
+    blockers = projects.park_check(repo, run=_gh_run())
+    assert any(b.kind == "relay-paused" and "TASK-2" in b.detail for b in blockers)
+
+    # 5c. Release not finished
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "release-wip")
+    release_state.save(
+        repo,
+        release_state.State(version="v1.0.0", step_ids=["tag", "push"], done=["tag"]),
+    )
+    blockers = projects.park_check(repo, run=_gh_run())
+    assert len(blockers) == 1
+    assert blockers[0].kind == "release"
+    assert "v1.0.0" in blockers[0].detail
+
+    # 6. Open PR from relay/* branch
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "open-pr")
+    run = _gh_run(
+        [
+            {"number": 42, "headRefName": "relay/my-plan", "title": "Plan"},
+            {"number": 43, "headRefName": "feature/other", "title": "Other"},
+        ]
+    )
+    blockers = projects.park_check(repo, run=run)
+    assert len(blockers) == 1
+    assert blockers[0].kind == "open-pr"
+    assert "42" in blockers[0].detail
+    assert "relay/my-plan" in blockers[0].detail
+
+    # 7. No origin on GitHub
+    repo = _init_repo(tmp_path / "no-gh")
+    blockers = projects.park_check(repo, run=_gh_run(github_url=None))
+    assert any(
+        b.kind == "origin" and b.detail == "Not on GitHub; parking would lose it"
+        for b in blockers
+    )
+
+    # 8. Offline (fetch fails)
+    repo, _ = _init_repo_with_bare_origin(tmp_path, "offline")
+
+    def failing_fetch(_root: Path) -> None:
+        raise RuntimeError("could not resolve host")
+
+    blockers = projects.park_check(repo, run=_gh_run(), fetch=failing_fetch)
+    assert blockers == [
+        projects.Blocker("offline", "Couldn't reach GitHub to check; try again online")
+    ]

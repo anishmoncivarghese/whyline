@@ -56539,3 +56539,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 96cfa1b1c6a64333b861c8423fbf3fc2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T08:31:26.986Z"} -->
+
+## 2026-12-27 — Skip fetch and gh pr list in park_check when origin is not on GitHub; report offline if either fails
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-14
+
+**Because:** A local or non-GitHub origin already blocks parking with 'Not on GitHub; parking would lose it', and attempting git fetch or gh pr list against it would add a spurious offline blocker
+
+**Rejected:**
+
+- Always running fetch and gh pr list regardless of origin — produces misleading offline errors for local-only repos
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 1ba23832e43b4c1886567ff0bf82d97b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T08:36:01.399Z"} -->
+
+## 2026-12-27 — GIT-14 passes testing: park_check blockers and clean-project case work; full suite green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-14
+
+**Because:** tests/test_projects.py 7 passed; all nine suite parts exited 0 (part 1 and part 3 split by file after hitting the 10-minute limit, every piece passed)
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 051f475ddda24fb0b0c9448bb43338bc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T09:18:50.993Z"} -->
+
+## 2026-12-27 — Approve GIT-14: park_check covers all blockers
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-14
+
+**Because:** Diff matches spec: unpushed/stash/dirty/worktree/relay/release/PR/no-GitHub/offline blockers; skips fetch and gh for non-GitHub origin; tests with real repos and bare origin pass, plus console a-c part
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 25540f91d7af4ebf928205be87b765a3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T09:22:22.296Z"} -->
