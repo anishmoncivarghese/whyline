@@ -288,3 +288,145 @@ def test_branch_protection_three_answers():
 
     missing = Runner({("gh", "api"): FileNotFoundError()})
     assert sg.branch_protection("o/r", "main", run=missing) == sg.UNAVAILABLE
+
+
+def test_protect_branch_exact_put_payload_and_saves_before(tmp_path):
+    import json
+    from pathlib import Path
+    from whyline import gitdir
+
+    (tmp_path / ".git").mkdir()
+    captured = {}
+
+    def run(args, **kwargs):
+        if args == ["gh", "api", "repos/o/r/branches/main/protection"]:
+            return Result(1, "", "gh: Branch not protected (HTTP 404)")
+        if args[:4] == ["gh", "api", "-X", "PUT"]:
+            captured["args"] = list(args)
+            captured["payload"] = json.loads(
+                Path(args[args.index("--input") + 1]).read_text(encoding="utf-8")
+            )
+            return Result(0, "{}", "")
+        if args[:4] == ["gh", "api", "-X", "DELETE"]:
+            captured["deleted"] = list(args)
+            return Result(0, "", "")
+        return Result(1, "", "unexpected")
+
+    assert sg.protect_branch("o/r", "main", ["test", "lint"], root=tmp_path, run=run) == ""
+    assert captured["payload"] == {
+        "required_status_checks": {"strict": True, "contexts": ["test", "lint"]},
+        "enforce_admins": True,
+        "required_pull_request_reviews": {"required_approving_review_count": 0},
+        "restrictions": None,
+        "allow_force_pushes": False,
+        "allow_deletions": False,
+    }
+    before_file = gitdir.release_dir(tmp_path) / "protection-before.json"
+    assert before_file.is_file()
+    assert json.loads(before_file.read_text(encoding="utf-8")) == {
+        "branch": "main",
+        "before": None,
+    }
+
+    assert sg.unprotect_branch("o/r", "main", root=tmp_path, run=run) == ""
+    assert captured["deleted"] == [
+        "gh", "api", "-X", "DELETE", "repos/o/r/branches/main/protection"
+    ]
+    assert not before_file.exists()
+
+
+def test_protect_branch_saves_and_restores_earlier_state(tmp_path):
+    import json
+    from pathlib import Path
+    from whyline import gitdir
+
+    (tmp_path / ".git").mkdir()
+    earlier = {
+        "required_status_checks": {"strict": False, "contexts": ["ci"]},
+        "enforce_admins": {"enabled": False},
+        "required_pull_request_reviews": {"required_approving_review_count": 1},
+        "restrictions": None,
+        "allow_force_pushes": {"enabled": True},
+        "allow_deletions": {"enabled": False},
+    }
+    puts = []
+
+    def run(args, **kwargs):
+        if args == ["gh", "api", "repos/o/r/branches/main/protection"]:
+            return Result(0, json.dumps(earlier), "")
+        if args[:4] == ["gh", "api", "-X", "PUT"]:
+            puts.append(json.loads(
+                Path(args[args.index("--input") + 1]).read_text(encoding="utf-8")
+            ))
+            return Result(0, "{}", "")
+        return Result(1, "", "unexpected")
+
+    assert sg.protect_branch("o/r", "main", ["test"], root=tmp_path, run=run) == ""
+    before_file = gitdir.release_dir(tmp_path) / "protection-before.json"
+    assert json.loads(before_file.read_text(encoding="utf-8"))["before"] == earlier
+
+    assert sg.unprotect_branch("o/r", "main", root=tmp_path, run=run) == ""
+    assert len(puts) == 2
+    assert puts[1] == {
+        "required_status_checks": {"strict": False, "contexts": ["ci"]},
+        "enforce_admins": False,
+        "required_pull_request_reviews": {"required_approving_review_count": 1},
+        "restrictions": None,
+        "allow_force_pushes": True,
+        "allow_deletions": False,
+    }
+    assert not before_file.exists()
+
+
+@pytest.mark.parametrize("code", ["403", "422"])
+def test_protect_branch_unavailable_returns_reason(tmp_path, code):
+    (tmp_path / ".git").mkdir()
+
+    def run(args, **kwargs):
+        if args[:4] == ["gh", "api", "-X", "PUT"]:
+            return Result(1, "", f"Upgrade to GitHub Pro (HTTP {code})")
+        return Result(1, "", f"Forbidden (HTTP {code})")
+
+    got = sg.protect_branch("o/r", "main", ["test"], root=tmp_path, run=run)
+    assert got == f"not available for this repository: Upgrade to GitHub Pro (HTTP {code})"
+
+
+def test_latest_branch_checks():
+    run = Runner({
+        ("gh", "api", "repos/o/r/actions/runs?branch=main&status=success&per_page=1"): Result(
+            0, '{"workflow_runs": [{"id": 42}]}', ""
+        ),
+        ("gh", "api", "repos/o/r/actions/runs/42/jobs"): Result(
+            0, '{"jobs": [{"name": "test"}, {"name": "lint"}, {"name": "test"}]}', ""
+        ),
+    })
+    assert sg.latest_branch_checks("o/r", "main", run=run) == ["test", "lint"]
+
+
+def test_cli_setup_protect_and_unprotect(root, monkeypatch, capsys):
+    fake_status(monkeypatch, origin_url="git@github.com:o/r.git", origin_is_github=True)
+    monkeypatch.setattr(sg, "latest_branch_checks", lambda repo, branch, **k: ["test"])
+    called = []
+    monkeypatch.setattr(
+        sg, "protect_branch",
+        lambda repo, branch, checks, **k: (called.append(("protect", repo, branch, checks)), "")[1],
+    )
+    monkeypatch.setattr(
+        sg, "unprotect_branch",
+        lambda repo, branch, **k: (called.append(("unprotect", repo, branch)), "")[1],
+    )
+    # Without --yes and non-interactive: refuses
+    monkeypatch.setattr(release_cli, "_interactive", lambda: False)
+    assert release_cli.main(["setup", "protect"]) == 1
+    assert "No terminal" in capsys.readouterr().err
+    assert called == []
+
+    # With --yes: runs without asking
+    assert release_cli.main(["setup", "protect", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "Required status checks: test" in out
+    assert "Protected main on o/r." in out
+    assert called == [("protect", "o/r", "main", ["test"])]
+
+    assert release_cli.main(["setup", "unprotect", "--yes"]) == 0
+    assert called[-1] == ("unprotect", "o/r", "main")

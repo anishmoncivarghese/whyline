@@ -20,7 +20,7 @@ from textual.widgets import (
     Button, Checkbox, Collapsible, Input, Label, Select, Static, TabbedContent, TabPane, TextArea,
 )
 
-from whyline import account
+from whyline import account, delivery
 from whyline.console import security_screens
 from whyline.release import ci_failure
 from whyline.release import config as release_config
@@ -192,6 +192,7 @@ class ReleaseScreen(ModalScreen):
         self._gh_status: setup_github.GitHubStatus | None = None
         self._gh_error = ""
         self._gh_repo = ""
+        self._branch_checks: list[str] = []
         self._pypi_lines: list[str] = []
         self._npm_lines: list[str] = []
         self._docker_lines: list[str] = []
@@ -449,6 +450,14 @@ class ReleaseScreen(ModalScreen):
             self._change_custom(button_id[len("rs-custom-"):])
         elif button_id.startswith("rs-gh-prot-on-"):
             self._start_protection(button_id[len("rs-gh-prot-on-"):])
+        elif button_id == "rs-gh-branch-protect":
+            self._start_branch_preview()
+        elif button_id == "rs-gh-branch-confirm-yes":
+            self._start_branch_protect()
+        elif button_id == "rs-gh-branch-confirm-no":
+            self.query_one("#rs-gh-branch-confirm", Vertical).add_class("-hidden")
+        elif button_id == "rs-gh-branch-undo":
+            self._start_branch_unprotect()
 
     def action_close(self) -> None:
         if self._has_unsaved():
@@ -536,6 +545,18 @@ class ReleaseScreen(ModalScreen):
                         yield Button("Turn on", id=f"rs-gh-prot-on-{key}",
                                      classes="-hidden")
                     yield Static("", id="rs-gh-prot-msg", markup=False)
+                    with Vertical(id="rs-gh-branch-box", classes="-hidden"):
+                        yield Static("", id="rs-gh-branch-status", markup=False)
+                        yield Static("", id="rs-gh-branch-note", markup=False)
+                        yield Button("Protect main…", id="rs-gh-branch-protect",
+                                     classes="-hidden")
+                        yield Button("Undo", id="rs-gh-branch-undo", classes="-hidden")
+                        with Vertical(id="rs-gh-branch-confirm", classes="-hidden"):
+                            yield Static("", id="rs-gh-branch-preview", markup=False)
+                            yield Button("Protect", id="rs-gh-branch-confirm-yes",
+                                         variant="primary")
+                            yield Button("Cancel", id="rs-gh-branch-confirm-no")
+                        yield Static("", id="rs-gh-branch-msg", markup=False)
                 yield Button("Ask agent", id="rs-gh-ask")
                 yield Static("", id="rs-gh-reply", markup=False)
             with Vertical(id="rs-pypi", classes="-hidden"):
@@ -929,16 +950,35 @@ class ReleaseScreen(ModalScreen):
         self.run_worker(lambda: self._protection_in_thread(repo), thread=True,
                         exclusive=True, group="rs-gh-prot", name="release-gh-protection")
 
+    def _branch_name(self) -> str:
+        try:
+            branch = self.query_one("#rs-branch", Input).value.strip()
+        except NoMatches:
+            branch = ""
+        return branch or self._setup_base.branch or "main"
+
     def _protection_in_thread(self, repo: str, enable: str = "") -> None:
         error = ""
+        branch = self._setup_base.branch or "main"
+        deliver_pr = False
+        branch_rule: dict | str | None = None
         try:
             if enable:
                 error = setup_github.enable_protection(repo, enable, **self._run_kwargs())
             states = setup_github.protection_status(repo, **self._run_kwargs())
+            if not enable:
+                deliver_pr = delivery.deliver_as(self.root, **self._run_kwargs()) == "pr"
+                if deliver_pr:
+                    branch_rule = setup_github.branch_protection(
+                        repo, branch, **self._run_kwargs()
+                    )
         except Exception as exc:  # noqa: BLE001 - shown in the panel
-            self.app.call_from_thread(self._show_protection, {}, str(exc))
+            self.app.call_from_thread(self._show_protection, {}, str(exc), False, branch, None)
             return
-        self.app.call_from_thread(self._show_protection, states, error)
+        self.app.call_from_thread(
+            self._show_protection, states, error, deliver_pr, branch, branch_rule,
+            update_branch=not enable,
+        )
 
     def _start_protection(self, key: str) -> None:
         if not self._gh_repo or key not in setup_github.PROTECTIONS:
@@ -949,7 +989,16 @@ class ReleaseScreen(ModalScreen):
         self.run_worker(lambda: self._protection_in_thread(repo, key), thread=True,
                         exclusive=True, group="rs-gh-prot", name="release-gh-protect")
 
-    def _show_protection(self, states: dict, error: str) -> None:
+    def _show_protection(
+        self,
+        states: dict,
+        error: str,
+        deliver_pr: bool = False,
+        branch: str = "main",
+        branch_rule: dict | str | None = None,
+        *,
+        update_branch: bool = True,
+    ) -> None:
         self.query_one("#rs-gh-prot-msg", Static).update(error)
         for key, label in PROTECTION_LABELS:
             state = states.get(key, setup_github.UNAVAILABLE)
@@ -957,6 +1006,111 @@ class ReleaseScreen(ModalScreen):
             button = self.query_one(f"#rs-gh-prot-on-{key}", Button)
             button.disabled = False
             button.set_class(state != setup_github.OFF, "-hidden")
+        if update_branch:
+            self._show_branch_protection(deliver_pr, branch, branch_rule, "")
+
+    def _show_branch_protection(
+        self,
+        deliver_pr: bool,
+        branch: str,
+        rule: dict | str | None,
+        error: str,
+    ) -> None:
+        try:
+            box = self.query_one("#rs-gh-branch-box", Vertical)
+        except NoMatches:
+            return
+        box.set_class(not deliver_pr, "-hidden")
+        if not deliver_pr:
+            return
+        self.query_one("#rs-gh-branch-note", Static).update(
+            f"With {branch} protected, releases go through a small pull request."
+        )
+        self.query_one("#rs-gh-branch-msg", Static).update(error)
+        protect_btn = self.query_one("#rs-gh-branch-protect", Button)
+        undo_btn = self.query_one("#rs-gh-branch-undo", Button)
+        protect_btn.label = f"Protect {branch}…"
+        protect_btn.disabled = False
+        undo_btn.disabled = False
+        if rule is None:
+            self.query_one("#rs-gh-branch-status", Static).update(f"{branch} is not protected")
+            protect_btn.remove_class("-hidden")
+            undo_btn.add_class("-hidden")
+        elif isinstance(rule, dict):
+            self.query_one("#rs-gh-branch-status", Static).update(f"{branch} is protected")
+            protect_btn.add_class("-hidden")
+            undo_btn.remove_class("-hidden")
+        else:
+            self.query_one("#rs-gh-branch-status", Static).update(
+                f"{branch} protection: unavailable"
+            )
+            protect_btn.add_class("-hidden")
+            undo_btn.add_class("-hidden")
+
+    def _start_branch_preview(self) -> None:
+        if not self._gh_repo:
+            return
+        repo = self._gh_repo
+        branch = self._branch_name()
+        self.query_one("#rs-gh-branch-protect", Button).disabled = True
+        self.query_one("#rs-gh-branch-msg", Static).update("Checking latest CI run…")
+        self.run_worker(
+            lambda: self._branch_preview_in_thread(repo, branch),
+            thread=True, exclusive=True, group="rs-gh-branch", name="release-gh-branch-preview",
+        )
+
+    def _branch_preview_in_thread(self, repo: str, branch: str) -> None:
+        checks = setup_github.latest_branch_checks(repo, branch, **self._run_kwargs())
+        self.app.call_from_thread(self._show_branch_preview, branch, checks)
+
+    def _show_branch_preview(self, branch: str, checks: list[str]) -> None:
+        self._branch_checks = checks
+        self.query_one("#rs-gh-branch-protect", Button).disabled = False
+        self.query_one("#rs-gh-branch-msg", Static).update("")
+        self.query_one("#rs-gh-branch-preview", Static).update(
+            setup_github.protection_summary(branch, checks)
+        )
+        self.query_one("#rs-gh-branch-confirm", Vertical).remove_class("-hidden")
+
+    def _start_branch_protect(self) -> None:
+        if not self._gh_repo:
+            return
+        repo = self._gh_repo
+        branch = self._branch_name()
+        checks = list(self._branch_checks)
+        self.query_one("#rs-gh-branch-confirm", Vertical).add_class("-hidden")
+        self.query_one("#rs-gh-branch-protect", Button).disabled = True
+        self.query_one("#rs-gh-branch-msg", Static).update(f"Protecting {branch}…")
+        self.run_worker(
+            lambda: self._branch_mutate_in_thread(repo, branch, protect=True, checks=checks),
+            thread=True, exclusive=True, group="rs-gh-branch", name="release-gh-branch-protect",
+        )
+
+    def _start_branch_unprotect(self) -> None:
+        if not self._gh_repo:
+            return
+        repo = self._gh_repo
+        branch = self._branch_name()
+        self.query_one("#rs-gh-branch-undo", Button).disabled = True
+        self.query_one("#rs-gh-branch-msg", Static).update(f"Restoring {branch}…")
+        self.run_worker(
+            lambda: self._branch_mutate_in_thread(repo, branch, protect=False, checks=[]),
+            thread=True, exclusive=True, group="rs-gh-branch", name="release-gh-branch-unprotect",
+        )
+
+    def _branch_mutate_in_thread(
+        self, repo: str, branch: str, *, protect: bool, checks: list[str]
+    ) -> None:
+        if protect:
+            error = setup_github.protect_branch(
+                repo, branch, checks, root=self.root, **self._run_kwargs()
+            )
+        else:
+            error = setup_github.unprotect_branch(
+                repo, branch, root=self.root, **self._run_kwargs()
+            )
+        rule = setup_github.branch_protection(repo, branch, **self._run_kwargs())
+        self.app.call_from_thread(self._show_branch_protection, True, branch, rule, error)
 
     def _start_sign_in(self) -> None:
         self.query_one("#rs-gh-signin", Button).disabled = True

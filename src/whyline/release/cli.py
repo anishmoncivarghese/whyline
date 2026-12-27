@@ -58,6 +58,10 @@ def build_parser() -> argparse.ArgumentParser:
     github = setup_sub.add_parser("github", help="Sign in to GitHub and create the repository")
     github.add_argument("--create", metavar="NAME", help="create a repository with this name")
     github.add_argument("--public", action="store_true", help="make the new repository public")
+    protect = setup_sub.add_parser("protect", help="Protect the default branch on GitHub")
+    protect.add_argument("--yes", action="store_true", help="do not ask")
+    unprotect = setup_sub.add_parser("unprotect", help="Restore the earlier branch protection")
+    unprotect.add_argument("--yes", action="store_true", help="do not ask")
     resume = sub.add_parser("resume", help="Continue a stopped release")
     resume.add_argument("--yes", action="store_true", help="do not ask")
     _add_confirm_via(resume)
@@ -443,7 +447,60 @@ def _notes(args, root: Path, cfg) -> int:
     return EXIT_ERROR if problems else EXIT_OK
 
 
+def _setup_repo(root: Path) -> str | None:
+    current = setup_github.status(root)
+    if not current.gh_installed:
+        _err("Install the GitHub CLI from https://cli.github.com, then run this again.")
+        return None
+    if not current.signed_in:
+        _err("Not signed in to GitHub. Run: whyline release setup github")
+        return None
+    repo = setup_github.owner_repo(current.origin_url)
+    if not repo:
+        _err("Origin is not a GitHub repository.")
+        return None
+    return repo
+
+
+def _setup_protect(args, root: Path, cfg) -> int:
+    repo = _setup_repo(root)
+    if repo is None:
+        return EXIT_ERROR
+    branch = cfg.branch
+    checks = setup_github.latest_branch_checks(repo, branch)
+    print(setup_github.protection_summary(branch, checks))
+    stop = _go_ahead(args, f"Protect {branch} on {repo}?")
+    if stop is not None:
+        return stop
+    error = setup_github.protect_branch(repo, branch, checks, root=root)
+    if error:
+        _err(error)
+        return EXIT_ERROR
+    print(f"Protected {branch} on {repo}.")
+    return EXIT_OK
+
+
+def _setup_unprotect(args, root: Path, cfg) -> int:
+    repo = _setup_repo(root)
+    if repo is None:
+        return EXIT_ERROR
+    branch = cfg.branch
+    stop = _go_ahead(args, f"Restore earlier protection on {branch} ({repo})?")
+    if stop is not None:
+        return stop
+    error = setup_github.unprotect_branch(repo, branch, root=root)
+    if error:
+        _err(error)
+        return EXIT_ERROR
+    print(f"Restored branch protection on {branch}.")
+    return EXIT_OK
+
+
 def _setup(args, root: Path, cfg) -> int:
+    if args.setup_target == "protect":
+        return _setup_protect(args, root, cfg)
+    if args.setup_target == "unprotect":
+        return _setup_unprotect(args, root, cfg)
     current = setup_github.status(root)
     print(f"GitHub CLI: {'installed' if current.gh_installed else 'not installed'}")
     if current.signed_in:

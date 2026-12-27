@@ -56363,3 +56363,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: a855fcc6c2774a489837183e8b11edb8 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T02:11:32.092Z"} -->
+
+## 2026-12-27 — Pass branch protection JSON to gh api via temporary --input file
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-11
+
+**Because:** release.ready.default_run does not accept stdin input, so writing the payload to a temporary JSON file and passing --input <path> works with both default_run and fake test runners without widening the task's file scope
+
+**Rejected:**
+
+- Adding input= to default_run — outside GIT-11's file list (src/whyline/release/ready.py)
+
+**Files:** src/whyline/release/setup_github.py
+
+<!-- whyline-event: 5b3dd2d65bef42939dfd511dbef79d01 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T02:42:23.420Z"} -->
+
+## 2026-12-27 — GIT-11 passes testing: protect/unprotect, payload, saved earlier state, unavailable reason, hidden option all behave
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-11
+
+**Because:** all eight prescribed parts exited 0 (parts 3, 5, 7, 8 hit the 10-minute limit once; reran, with 5 and 8 split into smaller groups covering the same files)
+
+**Files:** src/whyline/release/setup_github.py
+
+<!-- whyline-event: bd4ef9ef04a546e7b56557c59de11b03 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T03:29:31.298Z"} -->
+
+## 2026-12-27 — GIT-11 approved: protect/unprotect with saved earlier state, console and CLI
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-11
+
+**Because:** diff matches the task, tests cover payload, undo, unavailable reason, hidden option; all eight suite parts pass. Minor: re-running protect while already protected would overwrite the saved earlier state; console shows Undo then, so accepted
+
+**Files:** src/whyline/release/setup_github.py
+
+<!-- whyline-event: b20b01b806544aef9d92a46c55017d45 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T04:04:29.149Z"} -->

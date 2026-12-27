@@ -613,6 +613,93 @@ async def test_protection_rows_and_turn_on(tmp_path):
     assert calls[-1][-1] == "security_and_analysis[secret_scanning][status]=enabled"
 
 
+async def test_protect_asks_and_undoes(tmp_path, monkeypatch):
+    from whyline import delivery
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(delivery, "deliver_as", lambda root, **k: "pr")
+    calls = []
+    state = {"protected": False}
+    base = _gh_run(calls, origin="git@github.com:o/r.git")
+
+    def run(args, **kwargs):
+        if args[:3] == ["gh", "api", "repos/o/r"] and "--jq" in args:
+            return _proc(0, '{"secret_scanning":{"status":"enabled"},'
+                            '"secret_scanning_push_protection":{"status":"enabled"}}')
+        if args[:3] == ["gh", "api", "repos/o/r/vulnerability-alerts"]:
+            return _proc(0)
+        if args == ["gh", "api", "repos/o/r/branches/main/protection"]:
+            if state["protected"]:
+                return _proc(0, '{"enforce_admins":{"enabled":true}}')
+            return _proc(1, "", "gh: Branch not protected (HTTP 404)")
+        if args[:3] == ["gh", "api", "repos/o/r/actions/runs?branch=main&status=success&per_page=1"]:
+            return _proc(0, '{"workflow_runs":[{"id":99}]}')
+        if args[:3] == ["gh", "api", "repos/o/r/actions/runs/99/jobs"]:
+            return _proc(0, '{"jobs":[{"name":"pytest"}]}')
+        if args[:4] == ["gh", "api", "-X", "PUT"] and "branches/main/protection" in args[4]:
+            calls.append(list(args))
+            state["protected"] = True
+            return _proc(0, "{}")
+        if args[:4] == ["gh", "api", "-X", "DELETE"] and "branches/main/protection" in args[4]:
+            calls.append(list(args))
+            state["protected"] = False
+            return _proc(0, "")
+        return base(args, **kwargs)
+
+    app = Host(_setup_screen(tmp_path, gh_run=run))
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        _q(app, "#rs-setup-github", Button).press()
+        await _until(pilot, lambda: "main is not protected" in
+                     _text(app, "#rs-gh-branch-status"))
+        assert _shown(app, "#rs-gh-branch-box")
+        assert _shown(app, "#rs-gh-branch-protect")
+        assert not _shown(app, "#rs-gh-branch-undo")
+        assert "small pull request" in _text(app, "#rs-gh-branch-note")
+
+        _q(app, "#rs-gh-branch-protect", Button).press()
+        await _until(pilot, lambda: _shown(app, "#rs-gh-branch-confirm"))
+        preview = _text(app, "#rs-gh-branch-preview")
+        assert "pytest" in preview
+        assert "0 approvals" in preview
+
+        _q(app, "#rs-gh-branch-confirm-yes", Button).press()
+        await _until(pilot, lambda: "main is protected" in
+                     _text(app, "#rs-gh-branch-status"))
+        assert _shown(app, "#rs-gh-branch-undo")
+        assert not _shown(app, "#rs-gh-branch-protect")
+
+        _q(app, "#rs-gh-branch-undo", Button).press()
+        await _until(pilot, lambda: "main is not protected" in
+                     _text(app, "#rs-gh-branch-status"))
+        assert _shown(app, "#rs-gh-branch-protect")
+        assert not _shown(app, "#rs-gh-branch-undo")
+
+
+async def test_protect_hidden_for_straight_to_main(tmp_path, monkeypatch):
+    from whyline import delivery
+
+    monkeypatch.setattr(delivery, "deliver_as", lambda root, **k: "main")
+    calls = []
+    base = _gh_run(calls, origin="git@github.com:o/r.git")
+
+    def run(args, **kwargs):
+        if args[:3] == ["gh", "api", "repos/o/r"] and "--jq" in args:
+            return _proc(0, '{"secret_scanning":{"status":"enabled"},'
+                            '"secret_scanning_push_protection":{"status":"enabled"}}')
+        if args[:3] == ["gh", "api", "repos/o/r/vulnerability-alerts"]:
+            return _proc(0)
+        return base(args, **kwargs)
+
+    app = Host(_setup_screen(tmp_path, gh_run=run))
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        _q(app, "#rs-setup-github", Button).press()
+        await _until(pilot, lambda: "Dependabot alerts: on" in
+                     _text(app, "#rs-gh-prot-dependabot_alerts"))
+        assert not _shown(app, "#rs-gh-branch-box")
+
+
 def _pypi_screen(tmp_path, statuses, opened=None, **kwargs):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "1.0.0"\n')
 
