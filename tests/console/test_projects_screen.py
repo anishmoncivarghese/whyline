@@ -10,7 +10,11 @@ from textual.app import App
 from textual.widgets import Button, Static
 
 from whyline import paths, projects
-from whyline.console.projects_screen import ParkProjectScreen, ProjectsScreen
+from whyline.console.projects_screen import (
+    ParkProjectScreen,
+    ProjectsScreen,
+    ReopenProjectScreen,
+)
 from whyline.console.tui import WhylineConsoleApp
 
 
@@ -210,3 +214,51 @@ async def test_projects_screen_park_summary_and_confirm(
         assert screen.query_one("#project-park-0", Button).disabled is True
         updated = projects.get(item.key)
         assert updated is not None and updated.parked is True
+
+
+@pytest.mark.asyncio
+async def test_projects_screen_reopen_opens_reopened_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_dir = tmp_path / "global-whyline"
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: global_dir)
+
+    bare = tmp_path / "reopen-ui-origin.git"
+    bare.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main"], cwd=bare, check=True)
+    seed = _init_repo(tmp_path / "seed", remote=str(bare))
+    subprocess.run(["git", "push", "-q", "-u", "origin", "main"], cwd=seed, check=True)
+
+    old_folder = tmp_path / "reopen-ui"
+    item = projects.Project(
+        key="acme/reopen-ui",
+        path=str(old_folder),
+        remote=str(bare),
+        branch="main",
+        last_release="v0.9.0",
+        parked=True,
+        parked_at="2026-12-27T00:00:00Z",
+    )
+    projects._atomic_write_json(projects.projects_path(), [projects.asdict(item)])
+
+    chosen: list[projects.Project | None] = []
+    app = _Host()
+    async with app.run_test(size=(140, 40)) as pilot:
+        screen = ProjectsScreen([item])
+        app.push_screen(screen, chosen.append)
+        await pilot.pause()
+
+        assert screen.query_one("#project-reopen-0", Button).disabled is False
+        await pilot.click("#project-reopen-0")
+        await pilot.pause()
+
+        assert isinstance(app.screen, ReopenProjectScreen)
+        await pilot.click("#reopen-confirm")
+        await pilot.pause()
+
+    assert len(chosen) == 1
+    assert chosen[0] is not None
+    assert chosen[0].key == "acme/reopen-ui"
+    assert chosen[0].path == str(old_folder.resolve())
+    assert chosen[0].parked is False
+    assert (old_folder / "README.md").is_file()

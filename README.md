@@ -478,6 +478,7 @@ start it, and it commits only work that passed review. Releases stay with you.
 - `whyline --help`, `whyline relay --help`, `whyline agents --help`,
   `whyline idea --help`
 - [The console](docs/console.md) ·
+  [Projects](docs/projects.md) ·
   [Running a relay](docs/relay.md) ·
   [Idea Inbox setup](docs/idea-inbox.md) ·
   [Research](docs/research.md) ·

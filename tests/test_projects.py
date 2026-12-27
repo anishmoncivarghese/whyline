@@ -518,3 +518,149 @@ def test_cli_project_park_has_no_yes_flag_and_asks(
     assert rc == cli.EXIT_OK
     assert called == [repo.resolve()]
     assert "Cancelled." in capsys.readouterr().out
+
+
+def _setup_parked_project(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    name: str = "reopen-app",
+    with_uv_lock: bool = False,
+) -> tuple[projects.Project, Path, Path]:
+    global_dir = tmp_path / ".whyline"
+    monkeypatch.setattr(paths, "global_whyline_dir", lambda: global_dir)
+
+    repo, bare = _init_repo_with_bare_origin(tmp_path, name)
+    if with_uv_lock:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "uv.lock"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "add uv.lock"], cwd=repo, check=True)
+        subprocess.run(["git", "push", "-q", "origin", "main"], cwd=repo, check=True)
+
+    archive_path = projects.parked_archive_path(f"acme/{name}")
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    local_file = tmp_path / "local.json"
+    local_file.write_text('{"restored": true}\n', encoding="utf-8")
+    with tarfile.open(archive_path, "w:gz") as tf:
+        tf.add(local_file, arcname=".whyline/local.json")
+
+    old_path = tmp_path / f"{name}-old"
+    entry = projects.Project(
+        key=f"acme/{name}",
+        path=str(old_path),
+        remote=str(bare),
+        branch="main",
+        last_release="v1.0.0",
+        parked=True,
+        parked_at="2026-12-27T00:00:00Z",
+        archive=str(archive_path),
+    )
+    projects._atomic_write_json(projects.projects_path(), [projects.asdict(entry)])
+    return entry, bare, archive_path
+
+
+def test_reopen_clones_and_restores_into_empty_folder_and_keeps_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, _bare, archive_path = _setup_parked_project(tmp_path, monkeypatch, name="empty-dest")
+    dest = tmp_path / "empty-target"
+    dest.mkdir()
+
+    uv_calls: list[list[str]] = []
+
+    def _run(args, *, cwd=None, env=None, timeout=30.0):
+        if args and args[0] == "uv":
+            uv_calls.append(list(args))
+            return Result(0, "", "")
+        return default_run(args, cwd=cwd, env=env, timeout=timeout)
+
+    result = projects.reopen(entry.key, dest=dest, run=_run)
+    assert result == dest.resolve()
+    assert (dest / "README.md").is_file()
+    assert (dest / ".whyline" / "local.json").read_text(encoding="utf-8") == '{"restored": true}\n'
+    assert uv_calls == []
+    # Archive is kept until the next successful park.
+    assert archive_path.is_file()
+
+    updated = projects.get(entry.key)
+    assert updated is not None
+    assert updated.parked is False
+    assert updated.parked_at == ""
+    assert updated.path == str(dest.resolve())
+    assert updated.archive == str(archive_path)
+
+
+def test_reopen_refuses_non_empty_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, _bare, _archive = _setup_parked_project(tmp_path, monkeypatch, name="nonempty")
+    dest = tmp_path / "occupied"
+    dest.mkdir()
+    (dest / "existing.txt").write_text("keep me\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="not empty"):
+        projects.reopen(entry.key, dest=dest)
+
+    assert (dest / "existing.txt").read_text(encoding="utf-8") == "keep me\n"
+    saved = projects.get(entry.key)
+    assert saved is not None and saved.parked is True
+
+
+@pytest.mark.parametrize("bad_name", ["/etc/evil.txt", ".whyline/../../escape.txt"])
+def test_reopen_refuses_unsafe_archive_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_name: str
+) -> None:
+    entry, _bare, archive_path = _setup_parked_project(tmp_path, monkeypatch, name="unsafe")
+    payload = tmp_path / "payload.txt"
+    payload.write_text("bad\n", encoding="utf-8")
+    with tarfile.open(archive_path, "w:gz") as tf:
+        info = tarfile.TarInfo(name=bad_name)
+        info.size = payload.stat().st_size
+        with open(payload, "rb") as fh:
+            tf.addfile(info, fh)
+
+    dest = tmp_path / "unsafe-dest"
+    with pytest.raises(ValueError, match="Unsafe archive member"):
+        projects.reopen(entry.key, dest=dest)
+
+    assert not (dest / ".whyline" / "local.json").exists()
+    saved = projects.get(entry.key)
+    assert saved is not None and saved.parked is True
+
+
+def test_reopen_runs_uv_sync_only_with_uv_lock_and_reports_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry, _bare, _archive = _setup_parked_project(
+        tmp_path, monkeypatch, name="with-lock", with_uv_lock=True
+    )
+    uv_calls: list[list[str]] = []
+
+    def _run(args, *, cwd=None, env=None, timeout=30.0):
+        if args and args[0] == "uv":
+            uv_calls.append(list(args))
+            return Result(1, "", "network unreachable")
+        return default_run(args, cwd=cwd, env=env, timeout=timeout)
+
+    dest = tmp_path / "synced-dest"
+    result = projects.reopen(entry.key, dest=dest, run=_run)
+    assert result == dest.resolve()
+    assert uv_calls == [["uv", "sync"]]
+    err = capsys.readouterr().err
+    assert "uv sync failed" in err
+    assert "network unreachable" in err
+    saved = projects.get(entry.key)
+    assert saved is not None and saved.parked is False
+
+
+def test_cli_project_reopen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry, _bare, _archive = _setup_parked_project(tmp_path, monkeypatch, name="cli-reopen")
+    dest = tmp_path / "cli-target"
+
+    rc = cli.main(["project", "reopen", entry.key, "--to", str(dest)])
+    assert rc == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert str(dest.resolve()) in out
+    assert (dest / ".whyline" / "local.json").is_file()

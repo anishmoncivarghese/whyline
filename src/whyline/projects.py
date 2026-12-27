@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from whyline import paths, worktrees
@@ -726,3 +726,150 @@ def park(
         projects_file=projects_file,
         cleanup_on_cancel=True,
     )
+
+
+def _safe_archive_target(whyline_root: Path, member: tarfile.TarInfo) -> Path:
+    raw_name = member.name
+    if not raw_name:
+        raise ValueError("Unsafe archive member: empty name")
+    if raw_name.startswith("/") or raw_name.startswith("\\") or Path(raw_name).is_absolute():
+        raise ValueError(f"Unsafe archive member (absolute path): {raw_name}")
+    posix_parts = PurePosixPath(raw_name.replace("\\", "/")).parts
+    if ".." in posix_parts:
+        raise ValueError(f"Unsafe archive member (parent traversal): {raw_name}")
+    if member.issym() or member.islnk():
+        raise ValueError(f"Unsafe archive member (link): {raw_name}")
+
+    cleaned = raw_name.replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if cleaned == ".whyline":
+        rel = ""
+    elif cleaned.startswith(".whyline/"):
+        rel = cleaned[len(".whyline/") :]
+    else:
+        rel = cleaned
+
+    dest = (whyline_root / rel).resolve() if rel else whyline_root.resolve()
+    base = whyline_root.resolve()
+    if dest != base and not dest.is_relative_to(base):
+        raise ValueError(f"Unsafe archive member (escapes .whyline): {raw_name}")
+    return dest
+
+
+def _restore_archive(archive_path: Path, target: Path) -> None:
+    whyline_root = target / ".whyline"
+    with tarfile.open(archive_path, "r:gz") as tf:
+        members = tf.getmembers()
+        validated: list[tuple[tarfile.TarInfo, Path]] = []
+        for member in members:
+            dest = _safe_archive_target(whyline_root, member)
+            validated.append((member, dest))
+
+        for member, dest in validated:
+            if member.isdir():
+                dest.mkdir(parents=True, exist_ok=True)
+            elif member.isfile():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                extracted = tf.extractfile(member)
+                if extracted is not None:
+                    with extracted, open(dest, "wb") as out:
+                        shutil.copyfileobj(extracted, out)
+
+
+def _mark_unparked(
+    project: Project,
+    target: Path,
+    *,
+    projects_file: Path | None = None,
+) -> Project:
+    registry = projects_file or projects_path()
+    existing = list_projects(path=registry)
+    updated = [
+        item
+        for item in existing
+        if item.key != project.key and item.path != str(target)
+    ]
+    entry = Project(
+        key=project.key,
+        path=str(target),
+        remote=project.remote,
+        branch=_current_branch(target) or project.branch,
+        last_release=_newest_release_tag(target) or project.last_release,
+        parked=False,
+        parked_at="",
+        archive=project.archive,
+    )
+    updated.append(entry)
+    _atomic_write_json(registry, [asdict(item) for item in updated])
+    return entry
+
+
+def reopen(
+    key: str,
+    *,
+    dest: Path | str | None = None,
+    run: Run = default_run,
+    projects_file: Path | None = None,
+    on_progress: Callable[[str], None] | None = None,
+    on_warning: Callable[[str], None] | None = None,
+) -> Path:
+    """Clone a parked project, restore its .whyline archive, optionally run uv sync, and unpark it."""
+    project = get(key, path=projects_file)
+    if project is None:
+        raise ValueError(f"Unknown project: {key}")
+    if not project.remote:
+        raise ValueError(f"Project {key} has no remote to clone from")
+
+    target = Path(dest).expanduser().resolve() if dest is not None else Path(project.path).resolve()
+    if target.exists():
+        if not target.is_dir():
+            raise ValueError(f"Destination exists and is not a directory: {target}")
+        if any(target.iterdir()):
+            raise ValueError(f"Destination folder is not empty: {target}")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    if on_progress is not None:
+        on_progress(f"Cloning {project.remote} into {target}...")
+    clone_res = run(["git", "clone", project.remote, str(target)], cwd=target.parent, env=_git_env())
+    if getattr(clone_res, "returncode", 1) != 0:
+        detail = (
+            (getattr(clone_res, "stderr", "") or "").strip()
+            or (getattr(clone_res, "stdout", "") or "").strip()
+            or "git clone failed"
+        )
+        raise RuntimeError(f"git clone failed: {detail}")
+
+    archive_path = Path(project.archive) if project.archive else parked_archive_path(project.key)
+    if archive_path.is_file():
+        if on_progress is not None:
+            on_progress(f"Restoring .whyline files from {archive_path}...")
+        _restore_archive(archive_path, target)
+
+    if (target / "uv.lock").is_file():
+        if on_progress is not None:
+            on_progress("Running uv sync...")
+        try:
+            sync_res = run(["uv", "sync"], cwd=target, env=_git_env())
+            sync_rc = getattr(sync_res, "returncode", 1)
+            sync_err = (
+                (getattr(sync_res, "stderr", "") or "").strip()
+                or (getattr(sync_res, "stdout", "") or "").strip()
+            )
+        except OSError as exc:
+            sync_rc = 1
+            sync_err = str(exc)
+        if sync_rc != 0:
+            warning = f"Warning: uv sync failed: {sync_err or f'exit code {sync_rc}'}"
+            if on_warning is not None:
+                on_warning(warning)
+            else:
+                print(warning, file=sys.stderr)
+            if on_progress is not None:
+                on_progress(warning)
+
+    _mark_unparked(project, target, projects_file=projects_file)
+    if on_progress is not None:
+        on_progress(f"Reopened {project.key} at {target}.")
+    return target

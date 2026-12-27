@@ -56668,3 +56668,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: a9d28e71cc414e5c9b294709e10b6ae0 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T10:54:48.741Z"} -->
+
+## 2026-12-27 — Validate all tar.gz members before extracting in projects.reopen and report uv sync failures as non-fatal warnings
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-16
+
+**Because:** Pre-validating every member prevents partial extraction when an archive contains absolute paths, parent traversal, or links, and reporting uv sync failure via on_warning/stderr keeps reopen usable offline
+
+**Rejected:**
+
+- Extract with tarfile.extractall(filter=...) without pre-check — could partially write files before hitting an unsafe member
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: c1d6f30c97d24f13a00b05e21af601ff -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T11:40:01.055Z"} -->
+
+## 2026-12-27 — GIT-16 passes testing (round 2): reopen, console Reopen and CLI work; full suite green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-16
+
+**Because:** tests/test_projects.py and tests/console/test_projects_screen.py 24 passed; reopen checks empty dest, clone, archive restore, uv sync only with uv.lock with non-fatal failure; all nine suite parts exited 0
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 34aabe0b20c44f1ca8c1fe55e4986500 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T12:00:13.779Z"} -->
+
+## 2026-12-27 — GIT-16 approved (round 3): reopen, console Reopen and CLI match the task; docs written; full suite green
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-16
+
+**Because:** Diff matches the task: reopen refuses a non-empty destination, clones, validates every archive member before extracting, runs uv sync only with uv.lock and treats failure as a warning, marks the project unparked and keeps the archive; console Reopen asks where and opens the project; CLI has reopen --to; docs/projects.md written and linked from README; tests cover all required cases; all nine suite parts exited 0. Known minor gap: the clone happens before the archive is validated, so an unsafe archive leaves a cloned folder and a retry is refused as non-empty; accepted as non-blocking
+
+**Files:** src/whyline/projects.py
+
+<!-- whyline-event: 4ae4c0d972bd413b920a265903ccbba6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T12:20:41.950Z"} -->

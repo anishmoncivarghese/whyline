@@ -46,6 +46,7 @@ class ProjectsScreen(ModalScreen[projects_mod.Project | None]):
     ProjectsScreen .project-info { width: 1fr; }
     ProjectsScreen .project-open { margin-left: 2; }
     ProjectsScreen .project-park { margin-left: 1; }
+    ProjectsScreen .project-reopen { margin-left: 1; }
     ProjectsScreen #projects-footer { height: auto; margin-top: 1; }
     """
 
@@ -87,6 +88,12 @@ class ProjectsScreen(ModalScreen[projects_mod.Project | None]):
                                 classes="project-park",
                                 disabled=item.parked,
                             )
+                            yield Button(
+                                "Reopen…",
+                                id=f"project-reopen-{idx}",
+                                classes="project-reopen",
+                                disabled=not item.parked,
+                            )
             with Horizontal(id="projects-footer"):
                 yield Button("Close", id="projects-close")
 
@@ -115,6 +122,18 @@ class ProjectsScreen(ModalScreen[projects_mod.Project | None]):
                     ParkProjectScreen(project),
                     lambda parked: self._after_park(idx, parked),
                 )
+            return
+        if btn_id.startswith("project-reopen-"):
+            try:
+                idx = int(btn_id.removeprefix("project-reopen-"))
+            except ValueError:
+                return
+            if 0 <= idx < len(self._items):
+                project = self._items[idx]
+                self.app.push_screen(
+                    ReopenProjectScreen(project),
+                    self._after_reopen,
+                )
 
     def _after_park(self, idx: int, parked: bool | None) -> None:
         if not parked or not (0 <= idx < len(self._items)):
@@ -131,6 +150,11 @@ class ProjectsScreen(ModalScreen[projects_mod.Project | None]):
             f"Status: {_parked_label(item)}"
         )
         self.query_one(f"#project-park-{idx}", Button).disabled = True
+        self.query_one(f"#project-reopen-{idx}", Button).disabled = False
+
+    def _after_reopen(self, reopened: projects_mod.Project | None) -> None:
+        if reopened is not None:
+            self.dismiss(reopened)
 
     def action_close(self) -> None:
         self.dismiss(None)
@@ -231,3 +255,89 @@ class ParkProjectScreen(ModalScreen[bool]):
     def action_cancel(self) -> None:
         self._cleanup_if_unfinalized()
         self.dismiss(False)
+
+
+class ReopenProjectScreen(ModalScreen[projects_mod.Project | None]):
+    """Ask where to clone a parked project, show progress, and return the reopened project."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    ReopenProjectScreen { align: center middle; }
+    ReopenProjectScreen > Vertical {
+        width: 84;
+        max-width: 95%;
+        height: auto;
+        max-height: 85%;
+        padding: 1 2;
+        border: thick $accent;
+        background: $surface;
+    }
+    ReopenProjectScreen #reopen-title { text-style: bold; margin-bottom: 1; }
+    ReopenProjectScreen #reopen-dest-label { margin-bottom: 1; }
+    ReopenProjectScreen #reopen-dest-input { margin-bottom: 1; }
+    ReopenProjectScreen #reopen-status { margin-bottom: 1; }
+    ReopenProjectScreen #reopen-error { color: $error; margin-bottom: 1; }
+    ReopenProjectScreen #reopen-actions { height: auto; margin-top: 1; }
+    ReopenProjectScreen #reopen-confirm { margin-right: 1; }
+    """
+
+    def __init__(self, project: projects_mod.Project) -> None:
+        super().__init__()
+        self._project = project
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(f"Reopen {self._project.key}", id="reopen-title")
+            yield Label("Destination folder:", id="reopen-dest-label")
+            yield Input(value=self._project.path, id="reopen-dest-input")
+            yield Static("", id="reopen-status", markup=False)
+            yield Static("", id="reopen-error", markup=False)
+            with Horizontal(id="reopen-actions"):
+                yield Button("Reopen", id="reopen-confirm", variant="primary")
+                yield Button("Cancel", id="reopen-cancel")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        btn_id = event.button.id or ""
+        if btn_id == "reopen-cancel":
+            self.action_cancel()
+            return
+        if btn_id == "reopen-confirm":
+            dest_raw = self.query_one("#reopen-dest-input", Input).value.strip()
+            dest = dest_raw or self._project.path
+            status_widget = self.query_one("#reopen-status", Static)
+            error_widget = self.query_one("#reopen-error", Static)
+            error_widget.update("")
+            lines: list[str] = []
+
+            def _progress(msg: str) -> None:
+                lines.append(msg)
+                status_widget.update("\n".join(lines))
+
+            try:
+                reopened_path = projects_mod.reopen(
+                    self._project.key,
+                    dest=dest,
+                    on_progress=_progress,
+                    on_warning=lambda _msg: None,
+                )
+            except (ValueError, RuntimeError, OSError) as exc:
+                error_widget.update(str(exc))
+                return
+
+            refreshed = projects_mod.get(self._project.key)
+            if refreshed is None:
+                refreshed = projects_mod.Project(
+                    key=self._project.key,
+                    path=str(reopened_path),
+                    remote=self._project.remote,
+                    branch=self._project.branch,
+                    last_release=self._project.last_release,
+                    parked=False,
+                    parked_at="",
+                    archive=self._project.archive,
+                )
+            self.dismiss(refreshed)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)

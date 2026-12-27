@@ -704,6 +704,16 @@ def _add_project(subparsers: "argparse._SubParsersAction") -> None:
         default=None,
         help="Project path (defaults to current directory)",
     )
+    reopen_p = proj_sub.add_parser(
+        "reopen", help="Clone a parked project and restore its local .whyline files"
+    )
+    reopen_p.add_argument("key", help="Project key (for example owner/repo)")
+    reopen_p.add_argument(
+        "--to",
+        dest="to",
+        default=None,
+        help="Destination folder (defaults to the old folder)",
+    )
 
 
 def cmd_project(args: argparse.Namespace) -> int:
@@ -742,6 +752,18 @@ def cmd_project(args: argparse.Namespace) -> int:
             print("Cancelled.")
             return EXIT_OK
         print(f"Parked {target} (archive: {result.archive})")
+        return EXIT_OK
+    if args.project_command == "reopen":
+        try:
+            dest = projects.reopen(
+                args.key,
+                dest=args.to,
+                on_progress=lambda msg: print(msg),
+            )
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(str(exc), file=sys.stderr)
+            return EXIT_ERROR
+        print(f"Reopened {args.key} at {dest}")
         return EXIT_OK
     return EXIT_USAGE
 
