@@ -284,6 +284,9 @@ class ParkProjectScreen(ModalScreen[bool]):
     def _finished(self, result: projects_mod.ParkResult) -> None:
         if result.parked:
             self._finalized = True
+            if result.destination is not None and self._platform != "darwin":
+                self.app.notify(f"Parked, but part of the folder could not be deleted: "
+                                f"{result.destination}", severity="warning", timeout=20)
             self.dismiss(True)
             return
         # Only a wrong name can be tried again; anything else needs a fresh check.

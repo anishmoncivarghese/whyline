@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -630,6 +631,37 @@ def _move_to_trash(root: Path, trash_dir: Path) -> Path:
     return dest
 
 
+def _delete_folder(root: Path) -> Path | None:
+    """Delete `root` for good; returns where a part that could not be deleted is left.
+
+    Renamed first: that works completely or changes nothing, so a folder another
+    program holds open on Windows is refused whole instead of half deleted.
+    """
+    doomed = root.with_name(f"{root.name}.parked-{os.getpid()}")
+    here = Path.cwd()
+    if here == root or root in here.parents:
+        os.chdir(root.parent)  # Windows can't rename the folder this program is in
+    try:
+        os.rename(root, doomed)
+    except OSError:
+        if here.exists():
+            os.chdir(here)
+        raise
+
+    def writable_then_again(func, path, _why) -> None:
+        os.chmod(path, stat.S_IWRITE)  # git's own files are read-only, which Windows refuses
+        func(path)
+
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(doomed, onexc=writable_then_again)
+        else:
+            shutil.rmtree(doomed, onerror=writable_then_again)
+    except OSError:
+        return doomed
+    return None
+
+
 def _mark_parked(
     *,
     key: str,
@@ -777,7 +809,7 @@ def finish_park(
         if plan.platform == "darwin":
             destination = _move_to_trash(plan.resolved, trash_dir or (Path.home() / ".Trash"))
         else:
-            shutil.rmtree(plan.resolved)
+            destination = _delete_folder(plan.resolved)
     except OSError as exc:
         return ParkResult(parked=False, archive=plan.archive,
                           error=f"Could not remove {plan.resolved}: {exc}")

@@ -752,6 +752,8 @@ def cmd_project(args: argparse.Namespace) -> int:
             print("Cancelled.")
             return EXIT_OK
         print(f"Parked {target} (archive: {result.archive})")
+        if result.destination is not None and sys.platform != "darwin":
+            print(f"Part of the folder could not be deleted: {result.destination}", file=sys.stderr)
         return EXIT_OK
     if args.project_command == "reopen":
         try:

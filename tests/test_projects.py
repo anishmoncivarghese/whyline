@@ -812,3 +812,33 @@ def test_reopen_checks_the_archive_before_cloning_and_says_when_it_is_gone(
     projects.reopen(entry.key, dest=dest, on_warning=warnings.append)
     assert (dest / "README.md").is_file()
     assert len(warnings) == 1 and "were not restored" in warnings[0]
+
+
+def test_a_folder_in_use_is_refused_whole_and_a_leftover_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+    with monkeypatch.context() as patch:
+        def busy(*_a):
+            raise PermissionError(13, "in use by another program")
+        patch.setattr(projects.os, "rename", busy)
+        result = projects.park(repo, confirm=lambda _s: "app", run=_gh_run(), platform="linux")
+    assert result.parked is False and "in use" in result.error
+    assert (repo / "README.md").is_file() and (repo / ".git").is_dir()
+
+    with monkeypatch.context() as patch:
+        def stuck(*_a, **_k):
+            raise PermissionError(13, "locked")
+        patch.setattr(projects.shutil, "rmtree", stuck)
+        result = projects.park(repo, confirm=lambda _s: "app", run=_gh_run(), platform="linux")
+    assert result.parked is True
+    assert not repo.exists()
+    assert result.destination is not None and result.destination.is_dir()
+
+
+def test_park_works_from_inside_the_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, _ = _init_repo_with_bare_origin(tmp_path)
+    monkeypatch.chdir(repo)
+    result = projects.park(repo, confirm=lambda _s: "app", run=_gh_run(), platform="linux")
+    assert result.parked is True and result.destination is None
+    assert not repo.exists()

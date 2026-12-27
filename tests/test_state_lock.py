@@ -79,9 +79,11 @@ def test_a_lock_file_being_deleted_on_windows_counts_as_busy(tmp_path, monkeypat
         return real_open(path, flags, *args)
 
     monkeypatch.setattr(state, "_WINDOWS", True)
-    monkeypatch.setattr(state.os, "open", pending_delete_once)
-    with state.file_lock(tmp_path / "x.json"):
-        pass
+    # Undone at once: pytest itself uses os.open to clear the test's folder.
+    with monkeypatch.context() as patch:
+        patch.setattr(state.os, "open", pending_delete_once)
+        with state.file_lock(tmp_path / "x.json"):
+            pass
     assert len(attempts) == 2
 
 
@@ -96,10 +98,11 @@ def test_permission_errors_elsewhere_are_still_errors(tmp_path, monkeypatch):
         raise PermissionError(13, "Permission denied", path)
 
     monkeypatch.setattr(state, "_WINDOWS", False)
-    monkeypatch.setattr(state.os, "open", denied)
-    with pytest.raises(PermissionError):
-        with state.file_lock(tmp_path / "x.json"):
-            pass
+    with monkeypatch.context() as patch:
+        patch.setattr(state.os, "open", denied)
+        with pytest.raises(PermissionError):
+            with state.file_lock(tmp_path / "x.json"):
+                pass
 
 
 def _flaky_replace(monkeypatch, failures: int) -> list[int]:

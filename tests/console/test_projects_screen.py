@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from textual.app import App
-from textual.widgets import Button, Static
+from textual.widgets import Button, Static, Input
 
 from whyline import paths, projects
 from whyline.console.projects_screen import (
@@ -163,9 +163,15 @@ async def test_projects_screen_park_shows_blockers(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
 async def test_projects_screen_park_summary_and_confirm(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
 ) -> None:
+    from types import SimpleNamespace
+
+    from whyline.console import projects_screen
+
+    monkeypatch.setattr(projects_screen, "sys", SimpleNamespace(platform=platform))
     repo = _init_repo(tmp_path / "clean-ui", remote="https://github.com/acme/clean-ui.git")
     (repo / ".gitignore").write_text(".whyline/local.log\n.whyline/cache.json\n", encoding="utf-8")
     subprocess.run(["git", "add", ".gitignore"], cwd=repo, check=True)
@@ -211,6 +217,18 @@ async def test_projects_screen_park_summary_and_confirm(
         assert "2 local files" in body
         assert "(0 B, 0 local files)" not in body
 
+        if platform != "darwin":  # no Trash there, so the name must be typed first
+            await pilot.click("#park-confirm")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert "Type clean-ui" in str(app.screen.query_one("#park-error", Static).render())
+            assert repo.exists()
+            app.screen.query_one("#park-confirm-input", Input).value = "clean-ui"
+            confirm = app.screen.query_one("#park-confirm", Button)
+            for _ in range(40):  # a button ignores clicks while it still shows the last one
+                if not confirm.has_class("-active"):
+                    break
+                await pilot.pause(0.05)
         await pilot.click("#park-confirm")
         await app.workers.wait_for_complete()
         await pilot.pause()
@@ -218,7 +236,7 @@ async def test_projects_screen_park_summary_and_confirm(
         assert isinstance(app.screen, ProjectsScreen)
         assert archive_path.is_file()
         assert not repo.exists()
-        assert (trash_dir / "clean-ui").is_dir()
+        assert (trash_dir / "clean-ui").is_dir() is (platform == "darwin")
         assert screen.query_one("#project-park-0", Button).disabled is True
         updated = projects.get(item.key)
         assert updated is not None and updated.parked is True
