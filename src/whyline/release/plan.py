@@ -310,16 +310,8 @@ def build(
                                      relay_running=relay_running))
 
     bring_step: list[Step] = []
-    if cfg.bring_in_main:
-        # HEAD is read on its own: a failed fetch or rev-list must not hide the step
-        try:
-            head = source_mod._out(root, run, "rev-parse", "--abbrev-ref", "HEAD")
-        except RuntimeError as error:
-            if "not a git repository" not in str(error):
-                raise  # cannot tell where HEAD is: stop rather than skip the merge
-            head = cfg.branch  # no repository at all: nothing to bring in
-        if head != cfg.branch:
-            bring_step.append(Step("bring-in-main", "Bring in main", True, bring_done, bring))
+    if source_mod.should_bring_in_main(root, cfg, run=run):
+        bring_step.append(Step("bring-in-main", "Bring in main", True, bring_done, bring))
 
     steps = [
         *bring_step,

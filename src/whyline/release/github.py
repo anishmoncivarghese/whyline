@@ -9,8 +9,8 @@ import time
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
-from whyline import worktrees
-from whyline.release import config as release_config
+from whyline import delivery, worktrees
+from whyline.release import config as release_config, pullrequest, setup_github
 from whyline.release.ci_failure import Failure, diagnose
 from whyline.release.config import ReleaseConfig
 from whyline.release.engine import Step
@@ -205,11 +205,22 @@ def build_steps(
     sleep: Sleep = time.sleep,
     now: Now = time.monotonic,
     on_progress: OnProgress | None = None,
+    protected: bool | None = None,
+    who_merges: str | None = None,
 ) -> list[Step]:
     tag = f"v{version}"
     message = f"chore: release {tag}"
     branch = cfg.branch
+    release_branch = f"release/{tag}"
     detail = on_progress or (lambda text: None)
+    if protected is None:
+        repo = setup_github.owner_repo(setup_github._origin(root, run))
+        rule = setup_github.branch_protection(repo, branch, run=run) if repo else None
+        is_protected = isinstance(rule, dict)
+    else:
+        is_protected = bool(protected)
+    who = who_merges if who_merges is not None else delivery.run_who_merges(root)
+    pr_state: dict[str, object] = {}
 
     def release_paths() -> list[str]:
         paths = [*changed_files(), *([notes_path] if notes_path else []),
@@ -356,6 +367,128 @@ def build_steps(
             detail(f"{finished} of {len(runs)} checks" if runs else "Waiting for CI to start")
             sleep(POLL_SECONDS)
 
+    def _find_pr(*, state: str = "all") -> dict | None:
+        proc = run(
+            [
+                "gh", "pr", "list",
+                "--head", release_branch,
+                "--base", branch,
+                "--state", state,
+                "--json", "number,url,state,mergeCommit",
+            ],
+            cwd=root,
+        )
+        if not _ok(proc):
+            return None
+        try:
+            items = json.loads(_out(proc) or "[]")
+        except ValueError:
+            return None
+        if not isinstance(items, list) or not items:
+            return None
+        return items[0]
+
+    def _pr_number() -> int | None:
+        if "number" in pr_state:
+            return int(pr_state["number"])  # type: ignore[arg-type]
+        item = _find_pr(state="open") or _find_pr(state="all")
+        if item is not None and item.get("number") is not None:
+            pr_state["number"] = int(item["number"])
+            return int(item["number"])
+        return None
+
+    def branch_pushed() -> bool:
+        proc = _git(root, run, "ls-remote", "origin", f"refs/heads/{release_branch}",
+                    timeout=NETWORK_TIMEOUT)
+        if _ok(proc) and _out(proc) and _out(proc).split()[0] == _head(root, run):
+            return True
+        return _find_pr(state="merged") is not None
+
+    def push_branch(cancel: threading.Event) -> None:
+        proc = _git(root, run, "push", "origin", f"HEAD:refs/heads/{release_branch}",
+                    timeout=NETWORK_TIMEOUT)
+        if not _ok(proc):
+            raise StepError(f"git push of {release_branch} failed: {_fail_text(proc)}")
+
+    def pr_opened() -> bool:
+        item = _find_pr(state="all")
+        if item is None:
+            return False
+        if str(item.get("state", "")).lower() in ("open", "merged"):
+            pr_state["number"] = int(item["number"])
+            commit_obj = item.get("mergeCommit")
+            if isinstance(commit_obj, dict):
+                sha = str(commit_obj.get("oid") or commit_obj.get("sha") or "").strip()
+                if sha:
+                    pr_state["merge_sha"] = sha
+            return True
+        return False
+
+    def open_pr_step(cancel: threading.Event) -> None:
+        pr_body = f"Release {tag}"
+        if notes_path is not None:
+            full = notes_path if notes_path.is_absolute() else root / notes_path
+            if full.is_file():
+                pr_body = full.read_text(encoding="utf-8")
+        try:
+            pr = pullrequest.ensure(
+                root, release_branch, branch, f"Release {tag}", pr_body, run=run
+            )
+        except pullrequest.PullRequestError as exc:
+            raise StepError(str(exc)) from exc
+        pr_state["number"] = pr.number
+
+    def pr_merged() -> bool:
+        if pr_state.get("merge_sha"):
+            return True
+        item = _find_pr(state="merged")
+        if item is None:
+            return False
+        commit_obj = item.get("mergeCommit")
+        if isinstance(commit_obj, dict):
+            sha = str(commit_obj.get("oid") or commit_obj.get("sha") or "").strip()
+            if sha:
+                pr_state["merge_sha"] = sha
+        return True
+
+    def ci_pr(cancel: threading.Event) -> bool | None:
+        number = _pr_number()
+        if number is None:
+            raise StepError(f"No pull request found for {release_branch}")
+        started = now()
+        while True:
+            if cancel.is_set():
+                return False
+            try:
+                res = pullrequest.checks(root, number, run=run)
+            except pullrequest.PullRequestError as exc:
+                raise StepError(str(exc)) from exc
+            if res.state == "passing":
+                detail("Checks passed")
+                return None
+            if res.state == "failing":
+                failed = f": {', '.join(res.failed)}" if res.failed else ""
+                raise StepError(f"Pull request #{number} checks failed{failed}")
+            elapsed = now() - started
+            if res.state == "none" and elapsed >= NO_CI_SECONDS:
+                detail("no CI configured")
+                return None
+            if elapsed >= CI_TIMEOUT_SECONDS:
+                raise _ci_timeout(_head(root, run), "")
+            detail("Waiting for pull request checks")
+            sleep(POLL_SECONDS)
+
+    def merge_pr(cancel: threading.Event) -> None:
+        number = _pr_number()
+        if number is None:
+            raise StepError(f"No pull request found for {release_branch}")
+        try:
+            sha = pullrequest.merge(root, number, run=run)
+        except pullrequest.PullRequestError as exc:
+            raise StepError(str(exc)) from exc
+        pr_state["merge_sha"] = sha
+        _git(root, run, "fetch", "origin", branch, timeout=NETWORK_TIMEOUT)
+
     def tag_pushed() -> bool:
         proc = _git(root, run, "ls-remote", "--tags", "origin", f"refs/tags/{tag}",
                     timeout=NETWORK_TIMEOUT)
@@ -363,7 +496,16 @@ def build_steps(
 
     def make_tag(cancel: threading.Event) -> None:
         if not _ok(_git(root, run, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}")):
-            proc = _git(root, run, "tag", "-a", tag, "-m", tag)
+            tag_args = ["tag", "-a", tag, "-m", tag]
+            if is_protected:
+                target_sha = str(pr_state.get("merge_sha") or "")
+                if not target_sha:
+                    pr_merged()
+                    target_sha = str(pr_state.get("merge_sha") or "")
+                if not target_sha:
+                    raise StepError(f"No merge commit sha found for {release_branch}")
+                tag_args.append(target_sha)
+            proc = _git(root, run, *tag_args)
             if not _ok(proc):
                 raise StepError(f"git tag failed: {_fail_text(proc)}")
         proc = _git(root, run, "push", "origin", f"refs/tags/{tag}", timeout=NETWORK_TIMEOUT)
@@ -385,6 +527,26 @@ def build_steps(
             kind = "release-exists" if "already exists" in text else ""
             raise StepError(f"gh release create failed: {_fail_text(proc)}", kind=kind,
                             data={"tag": tag} if kind else None)
+
+    if is_protected:
+        user_merges = who == "you"
+        return [
+            Step("commit", "Commit the release", False, committed, commit),
+            Step("checks", "Run checks", False, lambda: False, checks),
+            Step("push_branch", f"Push {release_branch}", True, branch_pushed, push_branch),
+            Step("open_pr", f"Open pull request for {tag}", True, pr_opened, open_pr_step),
+            Step("ci", "Wait for CI", False, pr_merged, ci_pr),
+            Step(
+                "merge",
+                f"Merge pull request for {tag}",
+                user_merges,
+                pr_merged,
+                merge_pr,
+                always_confirm=user_merges,
+            ),
+            Step("tag", f"Tag {tag}", True, tag_pushed, make_tag),
+            Step("github_release", f"Create GitHub release {tag}", True, released, release),
+        ]
 
     return [
         Step("commit", "Commit the release", False, committed, commit),

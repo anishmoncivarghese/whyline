@@ -296,5 +296,8 @@ def test_an_unticked_target_has_no_steps_and_runs_nothing(env):
     assert not any("release-npm.yml" in a or "release-docker.yml" in a
                    for args in fakes.calls for a in args)
     assert not any(c in ("announce-tool", "check-announce") for c in fakes.shell_calls)
-    assert not any("api" in args[:2] for args in fakes.calls)
+    assert not any(
+        "api" in args[:2] and "/protection" not in " ".join(args)
+        for args in fakes.calls
+    )
     assert git(env.tap, "log", "--format=%s") == "formula"

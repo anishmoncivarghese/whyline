@@ -107,6 +107,25 @@ def merge_main(root: Path, cfg: ReleaseConfig, message: str, *, run: Run, fetch:
     return src.behind
 
 
+def should_bring_in_main(root: Path, cfg: ReleaseConfig, *, run: Run) -> bool:
+    """Whether the release should include a Bring in main step."""
+    from whyline import delivery, gitflow
+
+    if not cfg.bring_in_main:
+        return False
+    try:
+        head = _out(root, run, "rev-parse", "--abbrev-ref", "HEAD")
+    except RuntimeError as error:
+        if "not a git repository" not in str(error):
+            raise
+        return False
+    if head == cfg.branch:
+        return False
+    if delivery.deliver_as(root, run=run) == "pr" and head == gitflow.default_branch(root, run=run):
+        return False
+    return True
+
+
 def bring_in_main(
     root: Path,
     cfg: ReleaseConfig,
@@ -117,9 +136,14 @@ def bring_in_main(
     relay_running: Callable[[Path], bool] = _relay_running,
 ) -> str:
     """Merge main into the release branch and archive finished plans; returns a summary."""
+    from whyline import delivery, gitflow
     from whyline.release.github import StepError
 
     root = Path(root)
+    if delivery.deliver_as(root, run=run) == "pr":
+        head = _out(root, run, "rev-parse", "--abbrev-ref", "HEAD")
+        if head in (cfg.branch, gitflow.default_branch(root, run=run)):
+            return f"on {head}; skipped bring in main"
     if relay_running(root):
         raise StepError("A relay is running here; release when it finishes")
     raaid_store.commit_log(root)

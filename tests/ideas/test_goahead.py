@@ -104,7 +104,13 @@ def test_stop_gives_false_on_either_card(conn):
 
 
 @pytest.mark.parametrize("step_id,verb", [
-    ("push", "push"), ("tag", "tag"), ("github_release", "release"), ("pypi", "publish"),
+    ("push", "push"),
+    ("push_branch", "push the branch"),
+    ("open_pr", "open the pull request"),
+    ("merge", "merge"),
+    ("tag", "tag"),
+    ("github_release", "release"),
+    ("pypi", "publish"),
 ])
 def test_short_verb_comes_from_the_step_id(conn, step_id, verb):
     step = SimpleNamespace(id=step_id, title="Do it")

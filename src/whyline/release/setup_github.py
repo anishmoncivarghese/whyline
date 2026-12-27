@@ -103,6 +103,33 @@ def _error_text(proc: object | None) -> str:
     return _out(proc, "stderr") or _out(proc) or "no output"
 
 
+def branch_protection(
+    owner_repo: str,
+    branch: str,
+    *,
+    run: Run = default_run,
+) -> dict | str | None:
+    """Return the branch protection rule, None on 404, or UNAVAILABLE when GitHub refuses."""
+    if not owner_repo:
+        return None
+    proc = _try(
+        run,
+        ["gh", "api", f"repos/{owner_repo}/branches/{branch}/protection"],
+        timeout=NETWORK_TIMEOUT,
+    )
+    if proc is None:
+        return UNAVAILABLE
+    if _ok(proc):
+        try:
+            data = json.loads(_out(proc) or "null")
+        except ValueError:
+            return UNAVAILABLE
+        return data if isinstance(data, dict) else None
+    if "404" in _error_text(proc):
+        return None
+    return UNAVAILABLE
+
+
 def protection_status(owner_repo: str, *, run: Run = default_run) -> dict[str, str]:
     """Secret scanning, push protection and Dependabot alerts as on, off or unavailable."""
     states = {key: UNAVAILABLE for key in PROTECTIONS}

@@ -272,3 +272,19 @@ def test_enable_protection_unavailable_message(code):
 def test_enable_protection_gh_missing_does_not_crash():
     run = Runner({("gh",): FileNotFoundError()})
     assert "could not turn on" in sg.enable_protection("o/r", "dependabot_alerts", run=run)
+
+
+def test_branch_protection_three_answers():
+    rule = {"required_status_checks": {"strict": True}}
+    ok_run = Runner({("gh", "api"): Result(0, '{"required_status_checks": {"strict": true}}', "")})
+    assert sg.branch_protection("o/r", "main", run=ok_run) == rule
+    assert ok_run.calls == [["gh", "api", "repos/o/r/branches/main/protection"]]
+
+    not_found = Runner({("gh", "api"): Result(1, "", "gh: Branch not protected (HTTP 404)")})
+    assert sg.branch_protection("o/r", "main", run=not_found) is None
+
+    refused = Runner({("gh", "api"): Result(1, "", "gh: Forbidden (HTTP 403)")})
+    assert sg.branch_protection("o/r", "main", run=refused) == sg.UNAVAILABLE
+
+    missing = Runner({("gh", "api"): FileNotFoundError()})
+    assert sg.branch_protection("o/r", "main", run=missing) == sg.UNAVAILABLE

@@ -56320,3 +56320,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: b03c1196592e401490d8d7d951509b91 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T00:36:42.323Z"} -->
+
+## 2026-12-27 — Add always_confirm to release Step so protected-main merge waits in Auto mode when Who merges is You
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** GIT-10
+
+**Because:** engine._drive skips confirmation in auto mode and after the first irreversible step in ask mode; an explicit always_confirm flag on Step ensures merge waits for user confirmation in every mode when Who merges is You without affecting other steps
+
+**Rejected:**
+
+- Checking step.id == 'merge' in engine._drive — couples the generic step engine to a specific GitHub step id
+
+**Files:** src/whyline/release/engine.py, src/whyline/release/github.py
+
+<!-- whyline-event: 7bc730f2528f441181b9df5c1931fb7e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T01:05:14.005Z"} -->
+
+## 2026-12-27 — GIT-10 passes testing: all eight suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** GIT-10
+
+**Because:** Full suite run in the eight prescribed parts, no failures; release/setup_github/source/github/goahead tests included
+
+**Files:** src/whyline/release/github.py
+
+<!-- whyline-event: 2427cee41a8d4ffb9fa8dd316485a3c8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T01:38:13.773Z"} -->
+
+## 2026-12-27 — GIT-10 approved: protected-main release via release branch and PR, always_confirm merge
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** GIT-10
+
+**Because:** Diff matches the task: branch_protection three answers, Bring in main skipped on default branch with PR delivery, unprotected steps unchanged, protected steps push_branch/open_pr/ci/merge/tag with tag on merge sha, merge waits in every mode when Who merges is You, goahead verbs added; all eight suite parts pass
+
+**Files:** src/whyline/release/github.py
+
+<!-- whyline-event: a855fcc6c2774a489837183e8b11edb8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T02:11:32.092Z"} -->

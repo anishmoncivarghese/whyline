@@ -603,3 +603,137 @@ def test_check_failed_keeps_forty_lines_in_data_and_twenty_in_the_message(repo):
         steps(repo, FakeGh(), cfg)["checks"].run(EVENT)
     assert exc.value.data["tail"].splitlines() == [str(i) for i in range(11, 51)]
     assert str(exc.value).splitlines()[1:] == [str(i) for i in range(31, 51)]
+
+
+def test_unprotected_gives_todays_step_ids(repo, monkeypatch):
+    from whyline.release import setup_github
+
+    monkeypatch.setattr(setup_github, "_origin", lambda r, run: "https://github.com/o/r.git")
+    monkeypatch.setattr(setup_github, "branch_protection", lambda o, b, *, run: None)
+    s = steps(repo, FakeGh())
+    assert list(s) == ["commit", "checks", "push", "ci", "tag", "github_release"]
+
+
+def test_protected_step_order_and_merge_waits_in_auto_with_you(repo, monkeypatch):
+    from whyline.release import engine, setup_github
+
+    monkeypatch.setattr(setup_github, "_origin", lambda r, run: "https://github.com/o/r.git")
+    monkeypatch.setattr(setup_github, "branch_protection", lambda o, b, *, run: {"strict": True})
+    built = github.build_steps(repo, ReleaseConfig(), "1.2.3", run=FakeGh(), who_merges="you")
+    ids = [s.id for s in built]
+    assert ids == [
+        "commit", "checks", "push_branch", "open_pr", "ci", "merge", "tag", "github_release"
+    ]
+    by_id = {s.id: s for s in built}
+    assert by_id["merge"].irreversible is True
+    assert by_id["merge"].always_confirm is True
+
+    # Auto mode still waits for user's yes at merge when Who merges is You.
+    asked = []
+    plan = engine.Plan("1.2.3", [
+        engine.Step("open_pr", "Open pull request", True, lambda: False, lambda c: None),
+        by_id["merge"],
+    ])
+    res = engine.run(
+        repo,
+        plan,
+        mode="auto",
+        confirm=lambda step: (asked.append(step.id), False)[1],
+    )
+    assert res.status == engine.PAUSED
+    assert asked == ["merge"]
+
+
+def test_protected_release_tags_merge_commit_and_resumes_skipping_done(repo):
+    from whyline.release import engine
+
+    (repo / "pyproject.toml").write_text("1.2.3")
+    notes = repo / "notes.md"
+    notes.write_text("Release notes body\n")
+    merge_sha = None
+    pr_state = {"open": False, "merged": False, "merge_sha": ""}
+
+    def run(args, cwd=None, **kw):
+        nonlocal merge_sha
+        if args[0] == "gh":
+            if args[1:3] == ["pr", "list"]:
+                state_idx = args.index("--state") + 1 if "--state" in args else -1
+                wanted = args[state_idx] if state_idx > 0 else "open"
+                if pr_state["merged"] and wanted in ("merged", "all"):
+                    data = [{
+                        "number": 7,
+                        "url": "https://github.com/o/r/pull/7",
+                        "state": "MERGED",
+                        "mergeCommit": {"oid": pr_state["merge_sha"]},
+                    }]
+                elif pr_state["open"] and not pr_state["merged"] and wanted in ("open", "all"):
+                    data = [{
+                        "number": 7,
+                        "url": "https://github.com/o/r/pull/7",
+                        "state": "OPEN",
+                        "mergeCommit": None,
+                    }]
+                else:
+                    data = []
+                return SimpleNamespace(returncode=0, stdout=json.dumps(data), stderr="")
+            if args[1:3] == ["pr", "create"]:
+                pr_state["open"] = True
+                return SimpleNamespace(returncode=0, stdout="https://github.com/o/r/pull/7\n", stderr="")
+            if args[1:3] == ["pr", "checks"]:
+                data = [{"name": "ci", "state": "SUCCESS", "bucket": "pass"}]
+                return SimpleNamespace(returncode=0, stdout=json.dumps(data), stderr="")
+            if args[1:3] == ["pr", "merge"]:
+                # Simulate GitHub creating a merge commit on origin/main
+                other = repo.parent / "merge_clone"
+                subprocess.run(["git", "clone", str(repo.parent / "origin.git"), str(other)],
+                               check=True, capture_output=True)
+                git(other, "config", "user.email", "m@example.com")
+                git(other, "config", "user.name", "M")
+                git(other, "fetch", "origin", "release/v1.2.3")
+                git(other, "merge", "--no-ff", "FETCH_HEAD", "-m", "Merge pull request #7")
+                git(other, "push", "origin", "main")
+                merge_sha = git(other, "rev-parse", "HEAD")
+                pr_state["merged"] = True
+                pr_state["merge_sha"] = merge_sha
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if args[1:3] == ["pr", "view"]:
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout=json.dumps({"mergeCommit": {"oid": pr_state["merge_sha"]}}),
+                    stderr="",
+                )
+            if args[1:3] == ["release", "view"]:
+                return SimpleNamespace(returncode=1, stdout="", stderr="not found")
+            if args[1:3] == ["release", "create"]:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+        p = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+        return SimpleNamespace(returncode=p.returncode, stdout=p.stdout, stderr=p.stderr)
+
+    built = github.build_steps(
+        repo, ReleaseConfig(), "1.2.3",
+        changed_files=lambda: [repo / "pyproject.toml"],
+        notes_path=notes,
+        run=run,
+        protected=True,
+        who_merges="you",
+    )
+    plan = engine.Plan("1.2.3", built)
+    # First run pauses at merge in Auto mode
+    paused = engine.run(repo, plan, mode="auto", confirm=lambda step: False)
+    assert paused.status == engine.PAUSED
+
+    # Resume approves merge; finished steps (commit, push_branch, open_pr) are skipped.
+    built2 = github.build_steps(
+        repo, ReleaseConfig(), "1.2.3",
+        changed_files=lambda: [repo / "pyproject.toml"],
+        notes_path=notes,
+        run=run,
+        protected=True,
+        who_merges="you",
+    )
+    resumed = engine.resume(
+        repo, {s.id: s for s in built2}, version="1.2.3", mode="auto", confirm=lambda step: True
+    )
+    assert resumed.status == engine.DONE
+    assert merge_sha is not None
+    assert git(repo, "rev-list", "-n", "1", "v1.2.3") == merge_sha

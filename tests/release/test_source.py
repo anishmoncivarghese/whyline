@@ -343,3 +343,17 @@ def test_a_branch_behind_main_starts_from_main_version(tmp_path):
     push_to_main(tmp_path, "pyproject.toml", '[project]\nname = "p"\nversion = "0.1.4"\n')
     git(root, "fetch", "origin")
     assert starting(root, ReleaseConfig(), run=default_run) == "0.1.4"
+
+
+def test_bring_in_main_skipped_on_default_branch_with_pr_delivery(tmp_path, monkeypatch):
+    from whyline import delivery
+    from whyline.release.source import should_bring_in_main
+
+    root = make_repo(tmp_path)
+    monkeypatch.setattr(delivery, "deliver_as", lambda r, *, run=default_run: "pr")
+    cfg = ReleaseConfig(bring_in_main=True)
+    assert should_bring_in_main(root, cfg, run=default_run) is False
+    plan = release_plan.build(root, cfg, "1.2.3", run=default_run, fetch=no_fetch)
+    assert "bring-in-main" not in [s.id for s in plan.steps]
+    summary = bring_in_main(root, cfg, "1.2.3", run=default_run, fetch=no_fetch, relay_running=IDLE)
+    assert "skipped" in summary

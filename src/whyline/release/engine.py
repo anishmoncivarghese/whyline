@@ -38,6 +38,7 @@ class Step:
     irreversible: bool
     done_check: Callable[[], bool]
     run: Callable[[threading.Event], bool | None]
+    always_confirm: bool = False
 
 
 @dataclass(frozen=True)
@@ -291,12 +292,14 @@ def _drive(
             state.done.append(step.id)
             release_state.save(root, state)
             continue
-        if step.irreversible and (
-            state.mode == "step" or (state.mode == "ask" and not confirmed)
+        if step.always_confirm or (
+            step.irreversible
+            and (state.mode == "step" or (state.mode == "ask" and not confirmed))
         ):
             if not confirm(step):
                 return stop(PAUSED, f"You stopped before {step.title}.")
-            confirmed = True
+            if not step.always_confirm:
+                confirmed = True
         report(step.title, "Running", step_started)
         try:
             outcome = step.run(cancel)

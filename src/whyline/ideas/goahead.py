@@ -22,7 +22,14 @@ OUT_OF_DATE = "This card is out of date."
 STOPPED = "Stopped."
 _TAP_NAMES = ("go", "yes", "approve", "stop")
 _LABELS = {"go": "Go on", "approve": "Approve notes", "stop": "Stop"}
-_VERBS = {"push": "push", "tag": "tag", "github_release": "release"}
+_VERBS = {
+    "push": "push",
+    "push_branch": "push the branch",
+    "open_pr": "open the pull request",
+    "merge": "merge",
+    "tag": "tag",
+    "github_release": "release",
+}
 _POLL_SECONDS = 2.0
 
 
@@ -193,7 +200,7 @@ def confirm_step(
     try:
         repo = Path(root).name
         text = f"{repo} v{version} is ready to: {step.title}."
-        if step.id == "push":
+        if step.id in ("push", "push_branch"):
             count = _commits_ahead(Path(root))
             if count is not None:
                 text = f"{text[:-1]} ({count} commits)."
