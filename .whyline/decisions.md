@@ -57308,3 +57308,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 7d37100cb2a94c15b032c8132e306a7e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T15:57:06.185Z"} -->
+
+## 2026-12-28 — Pass EVD-5 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** EVD-5
+
+**Because:** Only README.md and docs/sdlc.md changed; docs cover Checks:/Test: lines, result evaluation, tester said passed flag, manual checks, Demo line and approval, evidence location; claims match src/whyline/sdlc (accept.py, demo.py, evidence.py). All nine suite parts exit 0.
+
+**Files:** docs/sdlc.md, README.md
+
+<!-- whyline-event: 8f5a927a20154ccb86f69e91c9d9f229 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T16:45:46.320Z"} -->
+
+## 2026-12-28 — Approve EVD-5 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** EVD-5
+
+**Because:** Diff limited to README.md and docs/sdlc.md; covers Checks:/Test: lines, result decision, tester said passed flag, manual checks, Demo line and approval, evidence location; claims verified by tester against src; docs-only so full-suite exemption applies, tests/sdlc passes.
+
+**Files:** docs/sdlc.md, README.md
+
+<!-- whyline-event: 6ef79a20a238458b880fe9321c454278 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T16:46:30.551Z"} -->

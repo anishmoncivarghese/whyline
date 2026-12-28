@@ -39,7 +39,7 @@ it never affected a chat brainstorm.
 ```text
 docs/sdlc/<slug>/
   index.md  brainstorm.md  prd.md  spec.md  design.md
-  decisions.md  build-record.md  review-log.md  history/  reviews/  docset.json
+  decisions.md  build-record.md  review-log.md  history/  reviews/  evidence/  docset.json
 ```
 
 The plan and test plan stay at `plans/<slug>.plan.md` and
@@ -123,6 +123,8 @@ whyline docs review | findings <slug> <doc>
 whyline docs prd [--history]
 whyline docs trace | export | close | pr <slug>
 whyline docs accept <slug> [--accept | --follow-up "<text>" | --send-back <id> --reason "<why>"]
+whyline docs check <slug>
+whyline docs demo <slug> [--yes]
 whyline docs backlog list | add | set | move | drop | groom
 whyline docs names | home | github <slug>
 whyline docs done | retro <slug>
@@ -188,12 +190,12 @@ It never edits `backlog.md` on its own: you review the proposal and press
 
 Once the build record is approved, sets with acceptance criteria enter the
 **Accept** step in **Docs** (or `whyline docs accept <slug>`). It shows a
-criteria evidence table—each criterion, its requirement, the covering test
-scenarios with their state (`passed`, `failed`, `open manual check`, or
-`not run`), and the covering plan tasks. You can also ask the Product owner
-agent for a read-only reading of the table, build record and diff stat: it
-marks each criterion `met`, `not met`, or `can't tell` with a one-line reason.
-The agent never accepts on its own; you choose one of three outcomes:
+criteria evidence table—each criterion, its requirement, the covering checks
+and their result (`passed`, `failed`, `manual`, `uncovered`, or `not run`),
+any mismatch flag, and the covering plan tasks. You can also ask the Product
+owner agent for a read-only reading of the table, build record and diff stat:
+it marks each criterion `met`, `not met`, or `can't tell` with a one-line
+reason. The agent never accepts on its own; you choose one of three outcomes:
 
 - **Accept** (`--accept`) marks the set accepted, writes the `## Acceptance`
   section in the build record, and records a `whyline note`.
@@ -210,6 +212,57 @@ The agent never accepts on its own; you choose one of three outcomes:
 **Close** refuses to close an unaccepted set that has acceptance criteria
 (`Accept it first, or close with --unaccepted`). Closing with `--unaccepted`
 records `Closed unaccepted on <date>.` in the build record.
+
+### Checks, evidence and demos
+
+Test scenarios in `plans/<slug>.tests.md` link to acceptance criteria and
+runnable tests with two detail lines:
+
+```markdown
+- [ ] T1: [R1] Sign in with valid credentials
+  Checks: R1.A1
+  Test: tests/test_auth.py::test_valid_sign_in
+```
+
+`Checks:` lists the criterion IDs (`R<n>.A<m>`) the scenario verifies, and
+`Test:` lists one or more pytest node IDs inside the repository. Manual
+scenarios (`Kind: manual`) omit `Test:`.
+
+- **How whyline decides each result.** Opening **Accept** (or running
+  `whyline docs check <slug>`) runs the named pytest tests directly using the
+  repository's configured pytest command (from release checks, defaulting to
+  `uv run pytest`) with `--junitxml`, parses the JUnit XML, and evaluates each
+  criterion: `passed` when every automated check for it has runnable tests that
+  all passed; `failed` when any test failed, was skipped, was missing from the
+  JUnit report, had an invalid or missing test path, or the run errored or
+  timed out; `manual` when only manual scenarios cover it; `uncovered` when no
+  scenario names it in `Checks:`; and `not run` before checks have been run.
+  If `HEAD` has moved since the last run, results are treated as stale and
+  rerun automatically when you open **Accept**.
+- **The `tester said passed` flag.** If whyline's own check result for a
+  criterion is `failed` while a relay handoff in the ledger claimed a pass for
+  a covering task, the Accept table, build record and pull request body flag
+  that row with `tester said passed`, and whyline records a RAAID issue (when
+  RAAID is installed) so the mismatch is not missed.
+- **Manual checks.** Scenarios with `Kind: manual` are never run by pytest. In
+  **Accept**, you mark each manual check passed or failed directly, which
+  updates `plans/<slug>.tests.md`. A manual-only criterion becomes `passed`
+  once all of its manual scenarios are marked passed, or `failed` if any is
+  marked failed.
+- **Demo line and approval.** A plan's header (before the first `##` heading or
+  task) may declare `Demo: <command>` and/or `Demo screen: <screen>` (one of
+  `mode-relay`, `mode-agents`, `assistant`, `docs`, `release`). Demo commands
+  never run automatically and never run through a shell. You must approve the
+  exact command in **Accept** or with `whyline docs demo <slug>` (`--yes` in
+  scripts); the approved command is stored in `docset.json` (`demo_command`),
+  so editing the command requires fresh approval. Command output is capped to
+  1 MB, redacted for secrets, and saved to `evidence/demo.txt`. A declared
+  `Demo screen:` saves an SVG screenshot of that console screen to
+  `evidence/demo.svg`.
+- **Where evidence is kept.** All evidence for a set lives in
+  `docs/sdlc/<slug>/evidence/`: `results.json` (per-test and per-criterion
+  results, command, exit code, timestamp and commit), `results.xml` (JUnit
+  XML), `demo.txt` (redacted command output) and `demo.svg` (screen capture).
 
 ### Older sets
 

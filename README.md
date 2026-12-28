@@ -76,10 +76,13 @@ idea → brainstorm → spec and plan → implement → test → review → veri
   Each set has a **Done** checklist that warns and never blocks (Release shows
   it too), acceptance criteria (`Given … when … then …`) checked at an
   **Accept** step (accept, accept with follow-ups, or send back to untick the
-  covering tasks), a product **Backlog** with read-only **Groom**, task
-  estimates against actual rounds in the build record, a retrospective whose
-  proposed rules join the plan rules only when you add them, and a warning when
-  one agent both writes and reviews.
+  covering tasks) where whyline runs the test plan's named `Checks:`/`Test:`
+  pytest checks itself (flagging `tester said passed` on a mismatch), lets you
+  mark manual checks passed or failed, captures an approved `Demo:` command or
+  console screen, and keeps evidence in `docs/sdlc/<slug>/evidence/`, a product
+  **Backlog** with read-only **Groom**, task estimates against actual rounds in
+  the build record, a retrospective whose proposed rules join the plan rules
+  only when you add them, and a warning when one agent both writes and reviews.
 - **Auto** runs the same pipeline from a one-line request without the review
   stops: it researches, drafts the documents, runs a full preflight check, and
   launches the run. It still stops for a stuck agent, a question it can't
