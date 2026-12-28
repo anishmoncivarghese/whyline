@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 COMMAND = "whyline security scan --staged --hook"
 MARKER = "# whyline security pre-commit hook"
@@ -15,6 +18,7 @@ SCRIPT = (
     f"{COMMAND}\n"
 )
 STOP_LINE = "Commit stopped by whyline security. Review: whyline security scan --staged"
+LAST_FILE = "whyline-security-last.json"
 
 
 class HookError(RuntimeError):
@@ -101,6 +105,78 @@ def set_installed(root: Path | str, on: bool) -> str:
         return "Commit check removed." if uninstall(root) else ""
     except HookError as exc:
         return str(exc)
+
+
+def last_path(root: Path | str) -> Path:
+    """`.git/whyline-security-last.json`, following `git rev-parse --git-path` for worktrees."""
+    root = Path(root)
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "--git-path", LAST_FILE],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        out = done.stdout.strip() if done.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    if out:
+        path = Path(out)
+        return path if path.is_absolute() else root / path
+    return root / ".git" / LAST_FILE
+
+
+def is_allowable_rule(rule: str) -> bool:
+    """Denied-file rules (such as `.env` -> `deny-env`) cannot be covered by the allowlist."""
+    return not str(rule or "").startswith("deny-")
+
+
+def write_last(root: Path | str, findings: Iterable[Any]) -> Path | None:
+    """Write staged blocking findings (rule, file, line, fingerprint; no value) to `.git/whyline-security-last.json`."""
+    path = last_path(root)
+    if not path.parent.is_dir():
+        return None
+    items = [
+        {
+            "rule": str(getattr(f, "rule", "") or ""),
+            "file": str(getattr(f, "path", "") or ""),
+            "line": int(getattr(f, "line", 0) or 0),
+            "fingerprint": str(getattr(f, "fingerprint", "") or ""),
+        }
+        for f in findings
+    ]
+    try:
+        path.write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        return None
+    return path
+
+
+def read_last(root: Path | str) -> list[dict[str, Any]]:
+    """Read staged findings from `.git/whyline-security-last.json` (never includes secret values)."""
+    path = last_path(root)
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return []
+    if not isinstance(data, list):
+        return []
+    items: list[dict[str, Any]] = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        items.append(
+            {
+                "rule": str(entry.get("rule") or ""),
+                "file": str(entry.get("file") or ""),
+                "line": int(entry.get("line") or 0),
+                "fingerprint": str(entry.get("fingerprint") or ""),
+            }
+        )
+    return items
 
 
 def ready_item(root: Path | str):

@@ -1467,6 +1467,14 @@ class LoginRequest:
     agent: str
 
 
+@dataclass(frozen=True)
+class OpenFileRequest:
+    """A file the console must open in the Files pane."""
+
+    path: Path
+    line: int = 1
+
+
 _HUMAN_KINDS = frozenset({
     "auth",
     "blocked",
@@ -3670,7 +3678,13 @@ def _with_ask_agent(root_path: Path, problem: Problem) -> Problem:
     lead = picked is None or _applied_this_pause(root_path, picked.id)
     if picked is not None and lead:
         fixes = [replace(o, recommended=False) for o in fixes]
-    ask = Option("ask-agent", "Ask agent", _ASK_AGENT_DETAIL, recommended=lead, confirm=False)
+    if problem.id == "hook-stopped":
+        ask_label = "Ask an agent to remove it"
+        ask_detail = problem.summary
+    else:
+        ask_label = "Ask agent"
+        ask_detail = _ASK_AGENT_DETAIL
+    ask = Option("ask-agent", ask_label, ask_detail, recommended=lead, confirm=False)
     new_prob = replace(problem, root=root_path, task_id=eff_task, options=[*fixes, ask, *rest])
 
     reason = getattr(problem, "pause_reason", "") or problem.summary
@@ -4595,6 +4609,11 @@ def _rule_problems(
             )
         )
 
+    # 8c. hook-stopped: pre-commit security hook stopped the relay's commit
+    hook_prob = _hook_stopped_problem(root_path, reason, fails, saved_task_id)
+    if hook_prob is not None:
+        problems.insert(0, hook_prob)
+
     # 9. unknown fallback
     if not problems and (reason or fails):
         opts = [
@@ -4620,12 +4639,126 @@ def _rule_problems(
     return problems
 
 
+def _latest_log_tail(root_path: Path, task_id: str = "", max_bytes: int = 16384) -> str:
+    """Return the tail of the latest relay log file for this task (or repo)."""
+    target: Path | None = None
+    if task_id:
+        logs = _task_logs(root_path, task_id)
+        if logs:
+            target = logs[-1][3]
+    if target is None:
+        logs_dir = root_path / ".whyline" / "relay" / "logs"
+        if logs_dir.is_dir():
+            candidates = sorted(
+                (p for p in logs_dir.glob("*.log") if p.is_file()),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            if candidates:
+                target = candidates[0]
+    if target is None or not target.is_file():
+        return ""
+    try:
+        with target.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - max_bytes))
+            return fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _format_hook_finding_loc(finding: dict[str, Any]) -> str:
+    file_path = str(finding.get("file") or "")
+    line = int(finding.get("line") or 0)
+    if file_path and line:
+        return f"{file_path}:{line}"
+    return file_path or "staged changes"
+
+
+def _hook_stopped_problem(
+    root_path: Path,
+    reason: str,
+    fails: list[str],
+    task_id: str,
+) -> Problem | None:
+    from whyline.security import hook as security_hook
+
+    marker = security_hook.STOP_LINE
+    detected = (
+        marker in reason
+        or any(marker in line for line in fails)
+        or marker in _latest_log_tail(root_path, task_id)
+    )
+    if not detected:
+        return None
+
+    findings = security_hook.read_last(root_path)
+    if findings:
+        first = findings[0]
+        rule = str(first.get("rule") or "unknown")
+        loc = _format_hook_finding_loc(first)
+        if len(findings) == 1:
+            summary = f"The secret check stopped the commit: {rule} in {loc}"
+        else:
+            extra = len(findings) - 1
+            summary = f"The secret check stopped the commit: {rule} in {loc} and {extra} more"
+    else:
+        summary = "The secret check stopped the commit"
+
+    evidence: list[str] = [marker]
+    for item in findings:
+        r = str(item.get("rule") or "unknown")
+        loc = _format_hook_finding_loc(item)
+        fp = str(item.get("fingerprint") or "")
+        entry_line = f"{r} in {loc}"
+        if fp:
+            entry_line = f"{entry_line} (fingerprint {fp})"
+        evidence.append(entry_line)
+
+    open_detail = (
+        f"open {_format_hook_finding_loc(findings[0])} in the Files pane"
+        if findings
+        else "open the file in the Files pane"
+    )
+    opts = [
+        Option(
+            "allow-secret",
+            "Allow this",
+            "add allowlist entry with a reason and resume the relay",
+            recommended=False,
+            confirm=False,
+        ),
+        Option(
+            "open-file",
+            "Open the file",
+            open_detail,
+            recommended=True,
+            confirm=False,
+        ),
+        Option("cancel", "Cancel", "cancel resolve", recommended=False, confirm=False),
+    ]
+    return Problem(
+        id="hook-stopped",
+        summary=summary,
+        evidence=evidence,
+        options=opts,
+        task_id=task_id,
+        root=root_path,
+        pause_reason=marker,
+    )
+
+
 def apply(
     root: Path | str,
     problem: Problem,
     option_id: str,
     launch: Callable[[list[str]], None] | None = None,
-) -> str | LoginRequest:
+    *,
+    reason: str | None = None,
+    ask_reason: Callable[[str], str | None] | None = None,
+    open_file: Callable[[Path, int], Any] | None = None,
+) -> str | LoginRequest | OpenFileRequest:
     root_path = Path(root).resolve()
     launch = launch if launch is not None else (lambda args: None)
     if not any(opt.id == option_id for opt in problem.options):
@@ -4920,6 +5053,56 @@ def apply(
         task_id = (st.task_id if st and st.task_id else "") or str(st_dict.get("task_id") or "")
         plan_name = (st.plan if st and st.plan else "") or str(st_dict.get("plan") or "")
         return _split_task_screen(root_path, task_id, _saved_task_text(root_path, plan_name, task_id))
+
+    if option_id == "allow-secret":
+        from whyline.security import hook as security_hook
+        from whyline.security import settings as security_settings
+        from whyline.security.findings import Finding
+
+        findings = security_hook.read_last(root_path)
+        if not findings:
+            return "No staged security findings found to allow."
+        for item in findings:
+            rule = str(item.get("rule") or "")
+            if not security_hook.is_allowable_rule(rule):
+                file_path = str(item.get("file") or "")
+                return (
+                    f"Cannot allow {rule} in {file_path}: denied files such as "
+                    f"{file_path or rule} cannot be added to the allowlist; remove the file instead."
+                )
+        allow_reason = reason
+        if allow_reason is None and ask_reason is not None:
+            allow_reason = ask_reason("Reason for allowing this finding:")
+        if not allow_reason or not allow_reason.strip():
+            return "Allow cancelled: a reason is required."
+        for item in findings:
+            finding = Finding(
+                kind="secret",
+                rule=str(item.get("rule") or ""),
+                title=str(item.get("rule") or ""),
+                severity="high",
+                path=str(item.get("file") or ""),
+                line=int(item.get("line") or 0),
+                fingerprint=str(item.get("fingerprint") or ""),
+            )
+            security_settings.allow(root_path, finding, allow_reason.strip())
+        launch(["resume"])
+        return f"Allowed {len(findings)} finding(s) and resumed the relay."
+
+    if option_id == "open-file":
+        from whyline.security import hook as security_hook
+
+        findings = security_hook.read_last(root_path)
+        if not findings:
+            return "No staged security finding file to open."
+        first = findings[0]
+        file_path = str(first.get("file") or "")
+        line = int(first.get("line") or 1) or 1
+        target = root_path / file_path
+        if open_file is not None:
+            open_file(target, line)
+            return f"Opened {file_path}:{line} in the Files pane."
+        return OpenFileRequest(path=target, line=line)
 
     if option_id == "ask-agent":
         return "Asked agent for recommendation."

@@ -7443,3 +7443,127 @@ def test_send_back_is_in_the_ask_agent_catalog_and_auto_safe(
     root = _misread_repo(tmp_path, monkeypatch)
     assert "send-back" in recovery.CATALOG_ACTIONS
     assert recovery._is_step_auto_safe(root, {"action": "send-back"}, "PZ-10") == (True, "")
+
+
+def _hook_stopped_repo(tmp_path: Path, findings: list[dict[str, object]]) -> Path:
+    import json
+    import subprocess
+
+    from whyline.security import hook
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
+    (repo / "a.txt").write_text("ok\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True)
+    last_file = repo / ".git" / hook.LAST_FILE
+    last_file.write_text(json.dumps(findings, indent=2) + "\n", encoding="utf-8")
+    return repo
+
+
+def test_hook_stopped_detected_from_pause_reason_single_finding(tmp_path: Path) -> None:
+    from whyline.security import hook
+
+    secret_val = "AKIA" + "QYLPMN5HHQKB3XZT"
+    repo = _hook_stopped_repo(
+        tmp_path,
+        [{"rule": "aws-access-token", "file": "cfg.py", "line": 7, "fingerprint": "fp-1"}],
+    )
+    problems = recovery.diagnose(repo, pause_reason=f"commit failed: {hook.STOP_LINE}")
+    assert problems
+    prob = problems[0]
+    assert prob.id == "hook-stopped"
+    assert prob.summary == "The secret check stopped the commit: aws-access-token in cfg.py:7"
+    opt_ids = [o.id for o in prob.options]
+    assert opt_ids == ["allow-secret", "open-file", "ask-agent", "cancel"]
+    ask_opt = next(o for o in prob.options if o.id == "ask-agent")
+    assert ask_opt.label == "Ask an agent to remove it"
+    assert secret_val not in prob.summary
+    assert all(secret_val not in line for line in prob.evidence)
+    assert all(secret_val not in o.detail for o in prob.options)
+
+
+def test_hook_stopped_detected_from_log_tail_and_several_findings(tmp_path: Path) -> None:
+    from whyline.security import hook
+
+    repo = _hook_stopped_repo(
+        tmp_path,
+        [
+            {"rule": "aws-access-token", "file": "cfg.py", "line": 3, "fingerprint": "fp-1"},
+            {"rule": "github-pat", "file": "auth.py", "line": 12, "fingerprint": "fp-2"},
+            {"rule": "generic-api-key", "file": "net.py", "line": 5, "fingerprint": "fp-3"},
+        ],
+    )
+    logs_dir = repo / ".whyline" / "relay" / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    (logs_dir / "T-1-r1-antigravity-draft.log").write_text(
+        f"running git commit\n{hook.STOP_LINE}\n", encoding="utf-8"
+    )
+    problems = recovery.diagnose(repo, pause_reason="commit failed")
+    assert problems
+    prob = problems[0]
+    assert prob.id == "hook-stopped"
+    assert prob.summary == "The secret check stopped the commit: aws-access-token in cfg.py:3 and 2 more"
+
+
+def test_hook_stopped_allow_writes_entries_with_reason_and_resumes(tmp_path: Path) -> None:
+    from whyline.security import hook, settings as sec_settings
+
+    repo = _hook_stopped_repo(
+        tmp_path,
+        [
+            {"rule": "aws-access-token", "file": "cfg.py", "line": 3, "fingerprint": "fp-1"},
+            {"rule": "github-pat", "file": "auth.py", "line": 12, "fingerprint": "fp-2"},
+        ],
+    )
+    prob = recovery.diagnose(repo, pause_reason=hook.STOP_LINE)[0]
+    launched: list[list[str]] = []
+    asked: list[str] = []
+
+    def ask_reason(prompt: str) -> str:
+        asked.append(prompt)
+        return "test fixture key"
+
+    msg = recovery.apply(repo, prob, "allow-secret", launch=launched.append, ask_reason=ask_reason)
+    assert asked
+    assert launched == [["resume"]]
+    assert "Allowed 2" in msg
+    entries = sec_settings._read_allow(repo)
+    assert {e["fingerprint"] for e in entries} == {"fp-1", "fp-2"}
+    assert all(e["reason"] == "test fixture key" for e in entries)
+
+
+def test_hook_stopped_allow_refused_for_denied_file(tmp_path: Path) -> None:
+    from whyline.security import hook, settings as sec_settings
+
+    repo = _hook_stopped_repo(
+        tmp_path,
+        [{"rule": "deny-env", "file": ".env", "line": 0, "fingerprint": "fp-env"}],
+    )
+    prob = recovery.diagnose(repo, pause_reason=hook.STOP_LINE)[0]
+    launched: list[list[str]] = []
+    msg = recovery.apply(repo, prob, "allow-secret", launch=launched.append, reason="want it")
+    assert "Cannot allow" in msg and ".env" in msg
+    assert launched == []
+    assert sec_settings._read_allow(repo) == []
+
+
+def test_hook_stopped_open_file_opens_at_line(tmp_path: Path) -> None:
+    from whyline.security import hook
+
+    repo = _hook_stopped_repo(
+        tmp_path,
+        [{"rule": "aws-access-token", "file": "cfg.py", "line": 9, "fingerprint": "fp-1"}],
+    )
+    prob = recovery.diagnose(repo, pause_reason=hook.STOP_LINE)[0]
+    opened: list[tuple[Path, int]] = []
+    msg = recovery.apply(repo, prob, "open-file", open_file=lambda p, l: opened.append((p, l)))
+    assert opened == [(repo.resolve() / "cfg.py", 9)]
+    assert "cfg.py:9" in msg
+
+    req = recovery.apply(repo, prob, "open-file")
+    assert isinstance(req, recovery.OpenFileRequest)
+    assert req == recovery.OpenFileRequest(path=repo.resolve() / "cfg.py", line=9)

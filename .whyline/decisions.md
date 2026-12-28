@@ -57493,3 +57493,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ad6ed2abf6f94d8d9803bdc728c8d933 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:01:35.697Z"} -->
+
+## 2026-12-28 — Write .git/whyline-security-last.json on staged scan and detect hook-stopped in recovery
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SEA-2
+
+**Because:** cli._hook_scan calls scan.run(root, 'staged', ...), so writing .git/whyline-security-last.json in scan.run for scope=='staged' ensures both CLI --hook runs and real git hooks record findings (rule, file, line, fingerprint; no value) without touching cli.py; recovery detects hook.STOP_LINE from pause reason or log tail and refuses allow-secret on deny-* rules
+
+**Rejected:**
+
+- Only write last.json when a new hook=True kwarg is passed — cli.py is outside the allowed files for SEA-2 and would not pass it
+
+**Files:** src/whyline/security/hook.py, src/whyline/security/scan.py, src/whyline/console/recovery.py
+
+<!-- whyline-event: 2330510da4524dfebdd3a6a1757bd2f6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:10:00.114Z"} -->
+
+## 2026-12-28 — SEA-2 tested: passes; real tmp-repo run OK
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-2
+
+**Because:** All nine suite parts exit 0. Real git repo under tmp_path: hook scan wrote last.json without the value, hook-stopped summary 'and 1 more', Allow wrote entries and resumed, open-file returned path:line, deny-env refused.
+
+**Files:** src/whyline/console/recovery.py
+
+<!-- whyline-event: b768b5da8cb74f068f5242b5a15056f7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:31:56.741Z"} -->
+
+## 2026-12-28 — SEA-2 approved: hook-stopped problem, last.json written on staged scan, Allow/Open file options
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SEA-2
+
+**Because:** All nine suite parts exit 0. Diff matches the task: last.json holds rule/file/line/fingerprint only, summary has 'and n more', Allow needs a reason and refuses deny-* rules, tests cover detection from reason and log tail, no secret value in problem text.
+
+**Files:** src/whyline/console/recovery.py
+
+<!-- whyline-event: ea82886a94ff463392d81cfe47d4990d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:49:02.468Z"} -->

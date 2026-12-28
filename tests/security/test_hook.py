@@ -227,3 +227,30 @@ def test_ready_item_warns_when_off_and_never_blocks(repo):
     item_foreign = hook.ready_item(repo)
     assert item_foreign.ok is True
     assert hook.COMMAND in item_foreign.text
+
+
+def test_hook_scan_writes_last_json_without_secret_value(repo, monkeypatch, capsys):
+    import argparse
+    import json
+
+    monkeypatch.chdir(repo)
+    (repo / "cfg.py").write_text(f'V = "{KEY}"\n')
+    git(repo, "add", ".")
+    parser = argparse.ArgumentParser()
+    cli.add_parser(parser.add_subparsers())
+    code = cli.run(parser.parse_args(["security", "scan", "--staged", "--hook"]))
+    assert code == 1
+    capsys.readouterr()
+
+    last_file = repo / ".git" / hook.LAST_FILE
+    assert last_file.is_file()
+    raw = last_file.read_text(encoding="utf-8")
+    assert KEY not in raw
+    data = json.loads(raw)
+    assert len(data) == 1
+    entry = data[0]
+    assert set(entry.keys()) == {"rule", "file", "line", "fingerprint"}
+    assert entry["file"] == "cfg.py"
+    assert entry["line"] == 1
+    assert entry["rule"]
+    assert entry["fingerprint"]

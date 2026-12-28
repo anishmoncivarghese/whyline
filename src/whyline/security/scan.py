@@ -20,6 +20,7 @@ from pathlib import Path
 
 from whyline.gitdir import release_dir
 from whyline.security import audit, contents, deps, external, lockfiles, secrets
+from whyline.security import hook as security_hook
 from whyline.security import settings as st
 from whyline.security.findings import Finding
 from whyline.security.settings import Decision, SecuritySettings
@@ -102,6 +103,8 @@ def run(
         return report
     if scope in ("history", "all") and want_secrets and not report.cancelled:
         _save_history(root, settings, now(), report)
+    if scope == "staged" and not report.cancelled:
+        security_hook.write_last(root, report.decision.blocking)
     return report
 
 
