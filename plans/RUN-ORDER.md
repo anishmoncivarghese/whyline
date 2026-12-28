@@ -29,7 +29,8 @@ On 2026-12-25 seventeen small plans were merged into eight, so there are fewer r
 | 3 | Done | `done/raaid-fix.plan.md` | RFX-1..16 | released as whyline 0.3.88, ahead of raaid-log, which it needs before it can be used |
 | 3 | Done | `done/sdlc-done.plan.md` | DONE-1..6 | released as whyline 0.3.90 on 2026-12-25, ahead of the plans it reads from; its RAAID, Criteria and Accepted lines start working once those are built |
 | 3 | Done | `done/raaid-log.plan.md` | RAAID-1..14 | released as whyline 0.3.91 on 2026-12-26 |
-| 3 | Process | `sdlc-owner-evidence.plan.md` | PO-1..6, EVD-1..5 (11) | sdlc-git-flow (shipped in 0.3.92) |
+| 3 | Done | `done/sdlc-git-flow.plan.md` | GIT-1..16 | released as whyline 0.3.92 on 2026-12-27 |
+| 3 | Done | `done/sdlc-owner-evidence.plan.md` | PO-1..6, EVD-1..5 (11) | released as whyline 0.3.93 |
 | 3b | Release hardening | `release-hardening.plan.md` | SEA-1..6, SAF-1..6, SUP-1..6 (18) | |
 | 4 | Agents | `agent-builder.plan.md` | PRF-1..5, DRF-1..6, CAL-1..5 (16) | |
 | 5 | Assistant extras | `assistant-extras.plan.md` | MEM-1..6, TRG-1..5 (11) | |
@@ -38,7 +39,7 @@ On 2026-12-25 seventeen small plans were merged into eight, so there are fewer r
 | 8 | Job search | `job-search-5-setup.plan.md` | CMP-1..2, CVT-1..7, SRCH-1..6, CHK-1..3 (18) | |
 | 8 | | `job-search-6-results-apply.plan.md` | JRUN-1..5, PACK-1..2, ASF-1, JSD-1, JAA-1..10 (19) | job-search-5-setup |
 | 9 | Self-improvement | `self-improvement-1-find.plan.md` | IMP-2..12, IMP-18, IMP-19, IMP-38..43 (19) | raaid-log (findings go to the log) |
-| 9 | | `self-improvement-2-report-console.plan.md` | IMP-24..26, IMP-28..37, IMP-44..46 (16) | part 1, sdlc-owner-evidence (the backlog) |
+| 9 | | `self-improvement-2-report-console.plan.md` | IMP-24..26, IMP-28..37, IMP-44..46 (16) | part 1 (the backlog it needs shipped in 0.3.93) |
 | 10 | Trading desk | `trading-desk.plan.md` | TRD-1..15 | |
 | Any time | Done | `done/claude-connector.plan.md` | CNX-1..9 | released as whyline 0.3.89 on 2026-12-22 |
 | Any time | Done | `done/windows-release-gate.plan.md` | WIN-1 | done 2026-11-23: three green CI runs on 30c6fa8 with Windows gating; release.yml tests Windows; released as whyline 0.3.82 |

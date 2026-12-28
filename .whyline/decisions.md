@@ -57334,3 +57334,89 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 6ef79a20a238458b880fe9321c454278 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T16:46:30.551Z"} -->
+
+## 2026-12-28 — Commit whyline's own backlog, evidence and acceptance files right before a relay start or a release
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** sdlc-owner-evidence
+
+**Because:** The relay and the preflight refuse a tree with changes, so Plan this followed by an automatic build, or any backlog edit, blocked the next start. Same place as the RAAID log. Only on start, because a resumed task's base commit must not move.
+
+**Rejected:**
+
+- Commit on every backlog edit — one commit per Up or Down press
+- Commit inside accept.decide — in pull request mode the reopened plan would no longer be carried to the new worktree
+
+**Files:** src/whyline/sdlc/pending.py
+
+<!-- whyline-event: 12cf0f7769204048a1f38f8040f57ad0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T17:01:34.128Z"} -->
+
+## 2026-12-28 — Delete the raw pytest report after reading it; results.json keeps what matters
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** sdlc-owner-evidence
+
+**Because:** The evidence folder is committed, and JUnit XML holds the computer's name and unredacted test output
+
+**Rejected:**
+
+- Redact the XML — the host name isn't a pattern redaction knows, and nothing reads the file again
+
+**Files:** src/whyline/sdlc/evidence.py
+
+<!-- whyline-event: 3ab0bfe2454b4782968cbfec1c875189 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T17:01:34.325Z"} -->
+
+## 2026-12-28 — Drop the test ids pytest reports as not found and rerun the rest
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** sdlc-owner-evidence
+
+**Because:** pytest runs nothing when one named test doesn't exist, so a single unwritten test failed every criterion
+
+**Rejected:**
+
+- One pytest run per test — much slower
+
+**Files:** src/whyline/sdlc/evidence.py
+
+<!-- whyline-event: a33676aea6c4485d8f9968a60dfec0b6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T17:01:34.527Z"} -->
+
+## 2026-12-28 — Draw demo screens in a separate process with the repository's code and an empty home folder
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** sdlc-owner-evidence
+
+**Because:** The running console can be an older installed version, and a screenshot of the user's own chats would be committed
+
+**Rejected:**
+
+- In-process capture — also imported a class that doesn't exist, so it never worked
+
+**Files:** src/whyline/sdlc/demo.py
+
+<!-- whyline-event: a52958a262bf4fe8adb92c22e84effdd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T17:01:34.714Z"} -->
+
+## 2026-12-28 — The Done checklist reads accepted_at, accepted_by and accept.table
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** sdlc-owner-evidence
+
+**Because:** It was built before Accept and looked for names that never came to exist, so Accepted and manual criteria could never be done
+
+**Rejected:**
+
+- Add the old names to DocSet and Results — two sources for one fact
+
+**Files:** src/whyline/sdlc/done.py
+
+<!-- whyline-event: 58ad5986b85d4fa8820fed2378e59023 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T17:01:34.890Z"} -->
