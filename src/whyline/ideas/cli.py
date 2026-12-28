@@ -1087,10 +1087,11 @@ def cmd_telegram(args: argparse.Namespace) -> int:
             )
         if action == "list":
             chats = telegram.known_chats()
+            allowed = telegram_in.allowed_chats(conn)
+            chats = {**{cid: "Unknown chat" for cid in allowed}, **chats}
             if not chats:
                 print("No Telegram chats yet. Run: whyline agents telegram setup")
                 return EXIT_OK
-            allowed = set(telegram_in.allowed_chats(conn))
             for cid, label in chats.items():
                 mark = "  allowed" if cid in allowed else ""
                 print(f"{label}  ({cid}){mark}")

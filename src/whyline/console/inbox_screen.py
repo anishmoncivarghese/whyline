@@ -263,6 +263,9 @@ class IdeaInboxScreen(ModalScreen):
         mail_btn.disabled = not mail_ok
         self._token = telegram.token_get()
         self._private = telegram_in.private_chats(telegram.known_chats())
+        # An allowed chat the bot no longer knows is listed too, or it can't be removed here.
+        listed = {cid for cid, _label in self._private}
+        self._private += [(cid, "Unknown chat") for cid in saved.allowed if cid not in listed]
         self._offered = _offered()
         names = list(self._offered)
         for extra in (saved.assistant, saved.backup):

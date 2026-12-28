@@ -1,5 +1,5 @@
 # whyline-relay configuration. Every key is optional.
-plan = "plans/sdlc-owner-evidence.plan.md"
+plan = "plans/release-hardening.plan.md"
 max_rounds = 24
 timeout_minutes = 0
 branch_prefix = "relay/"

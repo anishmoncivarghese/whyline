@@ -220,6 +220,25 @@ async def test_toggling_a_chat_saves_only_that_chat(ideas_home, monkeypatch):
         conn.close()
 
 
+async def test_an_unknown_allowed_chat_can_be_removed(ideas_home, monkeypatch):
+    _saved_screen_chats(monkeypatch)
+    _seed({"telegram_allow": "[123, 11]"})
+    app = tui.WhylineConsoleApp(root=ideas_home.parent)
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await _open(pilot, app)
+        box = screen.query_one("#ib-chat-123", tui.Checkbox)
+        assert box.value is True
+        assert "Unknown chat" in str(box.label)
+        box.value = False
+        await pilot.click("#ib-save")
+        await pilot.pause()
+    conn = store.connect()
+    try:
+        assert telegram_in.allowed_chats(conn) == [11]
+    finally:
+        conn.close()
+
+
 async def test_reordering_agents_stores_the_new_default(ideas_home, monkeypatch):
     _seed({"default_agents": json.dumps(["claude", "grok"])})
     app = tui.WhylineConsoleApp(root=ideas_home.parent)

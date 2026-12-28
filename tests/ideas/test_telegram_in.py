@@ -580,3 +580,14 @@ def test_a_reaction_error_keeps_the_row_and_the_poll_succeeds(conn, token):
     assert conn.execute(
         "SELECT 1 FROM kv WHERE key = ?", (telegram_in.LAST_ERROR_KEY,)
     ).fetchone() is None
+
+
+def test_cli_list_shows_an_allowed_chat_the_bot_does_not_know(ideas_home, monkeypatch, capsys):
+    monkeypatch.setattr(telegram, "known_chats", lambda: {11: "Anish V (private)"})
+    conn = store.connect()
+    telegram_in._save_allowed(conn, [123])
+    conn.close()
+    code, out, _err = invoke(["idea", "telegram", "list"], capsys)
+    assert code == 0
+    assert "Unknown chat  (123)  allowed" in out
+    assert "Anish V (private)  (11)" in out
