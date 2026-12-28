@@ -126,6 +126,7 @@ whyline docs accept <slug> [--accept | --follow-up "<text>" | --send-back <id> -
 whyline docs check <slug>
 whyline docs demo <slug> [--yes]
 whyline docs backlog list | add | set | move | drop | groom
+whyline docs owner [<agent> | --clear]
 whyline docs names | home | github <slug>
 whyline docs done | retro <slug>
 whyline docs rules list | add "<text>" | remove <n>
@@ -173,7 +174,7 @@ Items enter the backlog from four sources:
 
 - Typed directly in **Docs → Backlog** or with `whyline docs backlog add`.
 - Promoted from the **Idea Inbox** with **To backlog** (`idea <id>`).
-- Promoted from the **RAAID** tab with **To backlog** (`raaid <id>`).
+- Promoted from the **RAAID** tab with **To backlog** (`RAAID <id>`).
 - Created as follow-ups during the **Accept** step (`follow-up <slug>`).
 
 Pressing **Plan this** on an open row opens **Relay → Plan** prefilled with its
@@ -184,7 +185,14 @@ set is created.
 read-only Product owner turn over the open `Now` and `Next` items against the
 product PRD's goals and proposes a new order with a one-line reason per item.
 It never edits `backlog.md` on its own: you review the proposal and press
-**Apply** (or pass `--yes` in scripts) to save the new order.
+**Use this order** (or pass `--yes` in scripts) to save the new order.
+
+The product owner is the writer unless you choose another agent with **Product
+owner…** in **Docs → Backlog**, or `whyline docs owner <agent>` (`--clear` goes
+back to the writer).
+
+whyline commits its own backlog and acceptance files when a relay or a release
+starts, so they never block one.
 
 ## The Accept step
 
@@ -237,7 +245,7 @@ scenarios (`Kind: manual`) omit `Test:`.
   JUnit report, had an invalid or missing test path, or the run errored or
   timed out; `manual` when only manual scenarios cover it; `uncovered` when no
   scenario names it in `Checks:`; and `not run` before checks have been run.
-  If `HEAD` has moved since the last run, results are treated as stale and
+  If code was committed since the last run, results are treated as stale and
   rerun automatically when you open **Accept**.
 - **The `tester said passed` flag.** If whyline's own check result for a
   criterion is `failed` while a relay handoff in the ledger claimed a pass for
@@ -258,11 +266,11 @@ scenarios (`Kind: manual`) omit `Test:`.
   so editing the command requires fresh approval. Command output is capped to
   1 MB, redacted for secrets, and saved to `evidence/demo.txt`. A declared
   `Demo screen:` saves an SVG screenshot of that console screen to
-  `evidence/demo.svg`.
+  `evidence/demo.svg`. It is drawn by the repository's own code with an empty
+  home folder, so your own chats and settings are never in it.
 - **Where evidence is kept.** All evidence for a set lives in
   `docs/sdlc/<slug>/evidence/`: `results.json` (per-test and per-criterion
-  results, command, exit code, timestamp and commit), `results.xml` (JUnit
-  XML), `demo.txt` (redacted command output) and `demo.svg` (screen capture).
+  results, command, exit code, timestamp and commit), `demo.txt` (redacted command output) and `demo.svg` (screen capture).
 
 ### Older sets
 

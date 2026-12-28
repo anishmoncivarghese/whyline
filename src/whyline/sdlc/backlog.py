@@ -183,8 +183,9 @@ def _write(docs: Path, before: list[str], items: list[Row], after: list[str]) ->
     path.write_text("\n".join(parts) + "\n", encoding="utf-8")
 
 
-def _next_id(items: list[Row]) -> str:
-    highest = 0
+def _next_id(items: list[Row], other: list[str] = ()) -> str:
+    """The next free id. `other` is the text around the table: a row edited by hand can end up there."""
+    highest = max((int(n) for line in other for n in re.findall(r"^\s*\|\s*B(\d+)\s*\|", line)), default=0)
     for item in items:
         match = _ID_RE.match(item.id)
         if match:
@@ -243,7 +244,7 @@ def add(
                 return existing
 
     created = Row(
-        id=_next_id(items),
+        id=_next_id(items, [*before, *after]),
         title=clean_title,
         outcome=clean_outcome,
         priority=clean_priority,

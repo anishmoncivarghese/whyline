@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 from whyline.release import config as release_config
@@ -209,6 +210,8 @@ def test_command_chosen_from_release_config(tmp_path):
         "-q",
         "-x",
         "tests/test_auth.py::test_login",
+        "--maxfail=0",  # the check's own -x would leave later criteria without a result
+        "--continue-on-collection-errors",
         f"--junitxml={expected_xml}",
     ]
     assert res.command == calls[0]["cmd"]
@@ -319,3 +322,62 @@ def test_stale_detects_head_movement(tmp_path):
     subprocess.run(["git", "commit", "-q", "-m", "second"], cwd=tmp_path, check=True)
 
     assert evidence.stale(tmp_path, res) is True
+
+
+def test_document_commits_do_not_make_results_stale(tmp_path):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    _write_test_file(tmp_path)
+    git("add", ".")
+    git("commit", "-qm", "initial")
+    res = evidence.Results(commit=evidence._git_head(tmp_path))
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    (tmp_path / "docs" / "note.md").write_text("accepted\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "docs")
+    assert evidence.stale(tmp_path, res) is False
+    (tmp_path / "code.py").write_text("x = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "code")
+    assert evidence.stale(tmp_path, res) is True
+
+
+def test_the_raw_report_is_not_kept(tmp_path):
+    """JUnit XML names the computer and holds unredacted output; this folder is committed."""
+    _write_test_file(tmp_path)
+    made = _make_docset(tmp_path, """# Test plan
+
+- [ ] S-1: [R1] Login works
+  Checks: R1.A1
+  Test: tests/test_auth.py::test_login
+""")
+    runner, _ = _fake_runner("""<testsuites><testsuite name="pytest" hostname="my-mac">
+      <testcase classname="tests.test_auth" name="test_login" time="0.01" />
+    </testsuite></testsuites>""", returncode=0)
+    res = evidence.run_checks(tmp_path, tmp_path, made, run=runner)
+    assert res.per_criterion["R1.A1"] == "passed"
+    assert [p.name for p in evidence.folder(tmp_path, made.slug).iterdir()] == ["results.json"]
+
+
+def test_one_missing_test_does_not_fail_the_others(tmp_path, monkeypatch):
+    """Real pytest: it runs nothing at all when one named test doesn't exist."""
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_a.py").write_text("def test_bad(): assert 0\n\ndef test_ok(): pass\n", encoding="utf-8")
+    (tests / "test_b.py").write_text("import nothing_like_this\n", encoding="utf-8")
+    names = ("test_a.py::test_ok", "test_a.py::test_bad", "test_a.py::test_gone", "test_b.py::test_x")
+    plan = "# Tests\n\n" + "".join(
+        f"- [ ] S-{n}: [R1] x\n  Checks: R1.A{n}\n  Test: tests/{name}\n" for n, name in enumerate(names, 1))
+    made = _make_docset(tmp_path, plan)
+    monkeypatch.setattr(evidence, "_base_command",
+                        lambda root: [sys.executable, "-m", "pytest", "-x", "-p", "no:cacheprovider"])
+    res = evidence.run_checks(tmp_path, tmp_path, made)
+    assert res.per_test == {
+        "tests/test_a.py::test_ok": "passed", "tests/test_a.py::test_bad": "failed",
+        "tests/test_a.py::test_gone": "missing", "tests/test_b.py::test_x": "missing",
+    }
+    assert [res.per_criterion[f"R1.A{n}"] for n in range(1, 5)] == ["passed", "failed", "failed", "failed"]

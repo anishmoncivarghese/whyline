@@ -94,7 +94,10 @@ def body(root: Path | str, *, plan_path: Path | str, docset: DocSet | None = Non
         from whyline.sdlc import accept as sdlc_accept, demo as sdlc_demo
 
         docs = workspace.docs_root(root_path)
-        lines = sdlc_accept.table(root_path, docs, docset)
+        try:
+            lines = sdlc_accept.table(root_path, docs, docset)
+        except Exception:  # information only: it never stops the pull request
+            lines = []
         if lines:
             parts.extend(["", "## Acceptance", "", sdlc_accept.format_evidence_table(lines)])
         ev_files = sdlc_demo.evidence_files(docs, docset.slug)

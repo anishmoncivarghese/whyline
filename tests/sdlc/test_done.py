@@ -70,15 +70,20 @@ def test_documents_name_the_first_not_approved(made):
     assert line.state == done.NOT_DONE and "out of date" in line.detail.lower()
 
 
-def fake_evidence(monkeypatch, per, *, stale=False, manual_passed=()):
-    results = SimpleNamespace(per_criterion=per, manual_passed=set(manual_passed))
+def fake_evidence(monkeypatch, per, *, stale=False, marked=None):
+    """`marked` is what the test plan says about the manual criteria."""
+    from whyline.sdlc import accept
+
+    results = SimpleNamespace(per_criterion=per)
+    monkeypatch.setattr(accept, "table", lambda *a, **k: [
+        SimpleNamespace(criterion_id=key, result=value) for key, value in (marked or {}).items()])
     monkeypatch.setitem(sys.modules, "whyline.sdlc.evidence", SimpleNamespace(
         load=lambda docs, slug: results, stale=lambda root, r: stale))
 
 
 def test_criteria_done_not_done_and_stale(made, monkeypatch):
     root, found = made
-    fake_evidence(monkeypatch, {"R1.A1": "passed", "R1.A2": "manual"}, manual_passed={"R1.A2"})
+    fake_evidence(monkeypatch, {"R1.A1": "passed", "R1.A2": "manual"}, marked={"R1.A2": "passed"})
     line = done.checklist(root, root, found, run=runner())[1]
     assert (line.state, line.detail) == (done.DONE, "2 of 2 passing")
     fake_evidence(monkeypatch, {"R1.A1": "passed", "R1.A2": "failed", "R1.A3": "manual"}, stale=True)
@@ -121,9 +126,12 @@ def test_ci_states(made):
 
 def test_accepted_follows_the_decision(made, monkeypatch):
     root, found = made
-    monkeypatch.setattr(done.importlib.util, "find_spec", lambda name: object())
+    from whyline.sdlc import accept
+
+    assert done.checklist(root, root, found, run=runner())[5].state == done.NOT_APPLICABLE
+    monkeypatch.setattr(accept, "has_criteria", lambda docs, docset: True)
     assert done.checklist(root, root, found, run=runner())[5].state == done.NOT_DONE
-    found.accepted = {"by": "anish"}
+    found.accepted_at, found.accepted_by = "2026-12-28T10:00:00+00:00", "anish"
     line = done.checklist(root, root, found, run=runner())[5]
     assert (line.state, line.detail) == (done.DONE, "Accepted by anish.")
 

@@ -55,6 +55,7 @@ _BACKLOG_ACTIONS = (
     ("docs-bl-drop", "Drop"),
     ("docs-bl-groom", "Groom"),
     ("docs-bl-plan", "Plan this"),
+    ("docs-bl-owner", "Product owner…"),
 )
 _ACCEPT_ACTIONS = (
     ("docs-accept-checks", "Run checks"),
@@ -883,7 +884,7 @@ class ConfirmForm(ModalScreen):
 
     def compose(self) -> ComposeResult:
         yield Vertical(
-            Static(self._question, id="confirm-question"),
+            Static(self._question, id="confirm-question", markup=False),
             Horizontal(Button("Yes", id="confirm-yes"), Button("No", id="confirm-no")),
             id="confirm-box",
         )
@@ -1048,7 +1049,7 @@ class BacklogDropForm(ModalScreen):
 
     def compose(self) -> ComposeResult:
         yield Vertical(
-            Static(f"Drop {self._row_id}: {self._title}"),
+            Static(f"Drop {self._row_id}: {self._title}", markup=False),
             Input(placeholder="Reason for dropping", id="bl-drop-reason"),
             Static("", id="bl-drop-error"),
             Horizontal(
@@ -1069,6 +1070,41 @@ class BacklogDropForm(ModalScreen):
                 self.query_one("#bl-drop-error", Static).update("Reason cannot be empty.")
                 return
             self.dismiss(reason)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ProductOwnerForm(ModalScreen):
+    """Choose this repository's product owner. Dismisses with an agent, "" for the writer, or None."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    ProductOwnerForm { align: center middle; }
+    #po-box { width: 70; height: auto; border: round $accent; background: $surface; padding: 1 2; }
+    #po-box Horizontal { height: auto; }
+    """
+
+    def __init__(self, agents: list[str], current: str) -> None:
+        super().__init__()
+        self._agents = agents if not current or current in agents else [*agents, current]
+        self._current = current
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(
+            Static("Product owner: orders the backlog and reads the evidence at Accept"),
+            Select([("Same as the writer", ""), *((name, name) for name in self._agents)],
+                   value=self._current, allow_blank=False, id="po-agent"),
+            Horizontal(
+                Button("Save", id="po-save", variant="primary"),
+                Button("Cancel", id="po-cancel"),
+            ),
+            id="po-box",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(str(self.query_one("#po-agent", Select).value) if event.button.id == "po-save" else None)
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -1119,6 +1155,11 @@ class DemoApproveForm(ModalScreen[bool]):
     """Confirm and approve a declared demo command before running it."""
 
     BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    DemoApproveForm { align: center middle; }
+    #demo-approve-dialog { width: 80; height: auto; border: round $accent; background: $surface; padding: 1 2; }
+    #demo-approve-buttons { height: auto; }
+    """
 
     def __init__(self, command: str) -> None:
         super().__init__()
@@ -1133,6 +1174,7 @@ class DemoApproveForm(ModalScreen[bool]):
                 yield Button("Cancel", id="demo-approve-cancel")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
         self.dismiss(event.button.id == "demo-approve-ok")
 
     def action_cancel(self) -> None:
@@ -1195,7 +1237,7 @@ class SendBackForm(ModalScreen):
         self._lines = list(lines)
 
     def compose(self) -> ComposeResult:
-        options = [(f"{line.criterion_id}: {line.text}", line.criterion_id, False) for line in self._lines]
+        options = [(Text(f"{line.criterion_id}: {line.text}"), line.criterion_id, False) for line in self._lines]
         yield Vertical(
             Static("Send back: tick the criteria and type the reason"),
             SelectionList(*options, id="sb-criteria"),
@@ -1252,7 +1294,7 @@ class ManualFailForm(ModalScreen):
 
     def compose(self) -> ComposeResult:
         yield Vertical(
-            Static(f"Mark {self._scenario_id} failed", id="mf-title"),
+            Static(f"Mark {self._scenario_id} failed", id="mf-title", markup=False),
             Input(placeholder="Failure note (required)", id="mf-note"),
             Static("", id="mf-error"),
             Horizontal(
@@ -1392,7 +1434,7 @@ class DocsScreen(ModalScreen):
         yield Vertical(
             Static("Docs", id="docs-title"),
             Static("", id="docs-location"),
-            Static("", id="docs-reason"),
+            Static("", id="docs-reason", markup=False),
             Horizontal(
                 OptionList(id="docs-left"),
                 OptionList(id="docs-middle"),
@@ -1400,14 +1442,14 @@ class DocsScreen(ModalScreen):
                     OptionList(id="docs-versions"),
                     Markdown("", id="docs-text"),
                     Vertical(id="docs-manual-checks"),
-                    Static("", id="docs-findings"),
+                    Static("", id="docs-findings", markup=False),
                     id="docs-right",
                 ),
                 id="docs-columns",
             ),
-            Static("", id="docs-status"),
-            Static("", id="docs-also"),
-            Static("", id="docs-done"),
+            Static("", id="docs-status", markup=False),
+            Static("", id="docs-also", markup=False),
+            Static("", id="docs-done", markup=False),
             Horizontal(*[Button(label, id=bid) for bid, label in _REVIEW], id="docs-review"),
             Horizontal(*[Button(label, id=bid) for bid, label in _BACKLOG_ACTIONS], id="docs-backlog"),
             Horizontal(*[Button(label, id=bid) for bid, label in _ACCEPT_ACTIONS], id="docs-accept"),
@@ -1488,7 +1530,7 @@ class DocsScreen(ModalScreen):
         for button_id, _ in _BACKLOG_ACTIONS:
             btn = self.query_one(f"#{button_id}", Button)
             btn.display = show_bl
-            needs_row = button_id not in ("docs-bl-add", "docs-bl-groom")
+            needs_row = button_id not in ("docs-bl-add", "docs-bl-groom", "docs-bl-owner")
             btn.disabled = (not show_bl) or (needs_row and not self.key)
         show_acc = (
             self.entry.startswith(SET_PREFIX)
@@ -1823,12 +1865,7 @@ class DocsScreen(ModalScreen):
             self.finish_editing()
 
     def _owner_agent(self, found: object | None = None) -> str:
-        roles = getattr(found, "roles", None) or {}
-        if roles.get("reviewer"):
-            return str(roles["reviewer"])
-        if roles.get("writer"):
-            return str(roles["writer"])
-        return str(getattr(getattr(self.app, "session", None), "agent", None) or "claude")
+        return owner_mod.agent_for(self.docs, found)
 
     def _backlog_row(self, row_id: str) -> object | None:
         return next((r for r in self._backlog.rows(self.docs) if r.id == row_id), None)
@@ -1853,6 +1890,21 @@ class DocsScreen(ModalScreen):
                 self.select_entry(BACKLOG, created.id)
 
             self.app.push_screen(BacklogItemForm(heading="Add backlog item"), added)
+            return
+
+        if button_id == "docs-bl-owner":
+            from whyline.relaychat import agent_choice
+
+            def chosen(agent: str | None) -> None:
+                if agent is None:
+                    return
+                docset.set_default_product_owner(self.docs, agent)
+                status.update(f"Product owner: {agent or 'same as the writer'}.")
+
+            self.app.push_screen(
+                ProductOwnerForm(agent_choice.choices(self.docs), docset.default_product_owner(self.docs)),
+                chosen,
+            )
             return
 
         if button_id == "docs-bl-groom":
@@ -2081,13 +2133,20 @@ class DocsScreen(ModalScreen):
                 if not result:
                     return
                 criteria, reason = result
-                self._work(
-                    "Sending back…",
-                    lambda progress: self._accept.decide(
+
+                def send_call(progress) -> object:
+                    outcome = self._accept.decide(
                         root, docs, found, "send_back", by=self._approver,
                         criteria=criteria, reason=reason, readings=readings,
-                    ),
-                )
+                    )
+                    reopened = ", ".join(getattr(outcome, "reopened_tasks", ()) or ())
+                    return SimpleNamespace(state="sent back", message=(
+                        f"Sent back. Reopened {reopened}." if reopened else
+                        "Sent back, but no ticked task in the plan covers these criteria. "
+                        "Add one, or the relay has nothing to redo."
+                    ))
+
+                self._work("Sending back…", send_call)
 
             self.app.push_screen(SendBackForm(lines), sent_back)
 

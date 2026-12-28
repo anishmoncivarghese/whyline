@@ -465,6 +465,9 @@ def _launch_build(root: Path, docs: Path, found: DocSet, *, progress, launcher) 
         workspace.copy_plan_to(root, docs, found.slug)
     plan = root / "plans" / f"{found.slug}.plan.md"
     current = {"name": found.slug, "plan": {"path": str(plan)}}
+    from whyline.sdlc import pending
+
+    pending.commit(root)  # Plan this marks the backlog row, and the preflight refuses changes
     current = auto_run._preflight_phase(root, current, progress=progress)
     if "pause" in current:
         return RunOutcome("paused", "implement", message=current["pause"]["reason"])

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from types import SimpleNamespace
 
@@ -493,3 +494,68 @@ def test_build_record_acceptance_section_has_criterion_check_result(repo):
     assert "| Result |" in record_text
     assert "passed" in record_text
     assert "failed" in record_text
+
+
+def test_done_checklist_reads_the_real_decision_and_manual_marks(repo):
+    """The checklist was built before Accept; both must use the same names."""
+    from whyline.sdlc import done, evidence
+
+    root, found = repo, docset.load(repo, "login")
+    evidence.folder(root, found.slug).mkdir(parents=True, exist_ok=True)
+    tests = root / "plans" / f"{found.slug}.tests.md"
+    tests.write_text(
+        "# Tests\n\n- [ ] S-1: [R1] Look at it\n  kind: manual\n  Checks: R1.A1, R1.A2, R2.A1\n", encoding="utf-8")
+    results = evidence.Results(per_criterion={"R1.A1": "manual", "R1.A2": "manual", "R2.A1": "manual"})
+    (evidence.folder(root, found.slug) / "results.json").write_text(
+        json.dumps(results.to_dict()), encoding="utf-8")
+
+    lines = {line.key: line for line in done.checklist(root, root, found)}
+    assert lines["criteria"].state == done.NOT_DONE
+    assert lines["accepted"].state == done.NOT_DONE
+
+    accept.mark_manual(root, root, found, "S-1", passed=True)
+    accept.decide(root, root, found, "accept", by="Alice")
+    lines = {line.key: line for line in done.checklist(root, root, docset.load(root, found.slug))}
+    assert (lines["criteria"].state, lines["criteria"].detail[:14]) == (done.DONE, "3 of 3 passing")
+    assert (lines["accepted"].state, lines["accepted"].detail) == (done.DONE, "Accepted by Alice.")
+
+
+def test_send_back_refuses_an_unknown_criterion(repo):
+    root, found = repo, docset.load(repo, "login")
+    plan = root / "plans" / f"{found.slug}.plan.md"
+    before = plan.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="No such criterion: R9.A1"):
+        accept.decide(root, root, found, "send_back", by="Alice", criteria=["R9.A1"], reason="typo")
+    assert plan.read_text(encoding="utf-8") == before
+
+
+def test_no_decision_while_a_relay_runs(repo, monkeypatch):
+    root, found = repo, docset.load(repo, "login")
+    monkeypatch.setattr(guard, "check", lambda root: "A relay is running.")
+    with pytest.raises(docset.DocSetError, match="relay is running"):
+        accept.decide(root, root, found, "accept", by="Alice")
+    assert not docset.load(root, found.slug).accepted_at
+
+
+def test_a_test_added_to_the_plan_later_is_not_passed(repo):
+    from whyline.sdlc import evidence, trace
+
+    results = evidence.Results(per_test={"tests/a.py::one": "passed"}, per_criterion={"R1.A1": "passed"})
+    old = [trace.Check("S-1", "auto", ("tests/a.py::one",))]
+    new = [trace.Check("S-1", "auto", ("tests/a.py::one", "tests/a.py::two"))]
+    assert accept._criterion_result("R1.A1", old, {}, results) == "passed"
+    assert accept._criterion_result("R1.A1", new, {}, results) == "not run"
+
+
+def test_product_owner_command_and_fallback(repo, monkeypatch, capsys):
+    from whyline.relaychat import agent_choice
+
+    root, found = repo, docset.load(repo, "login")
+    monkeypatch.setattr(agent_choice, "choices", lambda repo: ["claude", "codex"])
+    call = lambda **kw: docs_cli._owner(root, SimpleNamespace(**{"agent": None, "clear": False, **kw}))  # noqa: E731
+    assert call(agent="nobody") != 0
+    assert call(agent="codex") == 0
+    assert owner.agent_for(root) == "codex"
+    assert "Product owner: codex" in capsys.readouterr().out
+    assert call(clear=True) == 0
+    assert docset.default_product_owner(root) == ""

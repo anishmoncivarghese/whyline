@@ -157,11 +157,6 @@ def test_cli_demo_yes_approves_and_runs(tmp_path: Path, monkeypatch, capsys):
     root, created = _make_set(tmp_path, plan_text=plan)
     monkeypatch.setattr("whyline.sdlc.cli._root", lambda: root)
     monkeypatch.setattr("whyline.sdlc.cli._docs", lambda _r: root)
-    monkeypatch.setattr(
-        demo,
-        "_default_run",
-        lambda argv, *, cwd, timeout: SimpleNamespace(returncode=0, stdout="hi\n", stderr=""),
-    )
 
     code = root_cli.main(["docs", "demo", created.slug, "--yes"])
     assert code == 0
@@ -250,3 +245,40 @@ async def test_docs_screen_accept_demo_no_demo_declared(tmp_path: Path):
         await pilot.pause()
         status = screen.query_one("#docs-status", Static)
         assert "No demo for this feature." in str(status.render())
+
+
+def test_a_secret_on_the_cut_line_or_in_the_command_is_redacted(tmp_path: Path):
+    root, created = _make_set(tmp_path)
+    secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz1234567890"
+    cmd = f"tool --token={secret}"
+    demo.approve(root, created.slug, cmd)
+    filler = "x " * (demo.MAX_OUTPUT_BYTES // 2 - 20)
+
+    def fake_run(argv, *, cwd, timeout):
+        return SimpleNamespace(returncode=0, stdout=filler + secret + " end\n" + "y " * 100, stderr="")
+
+    text = demo.capture_command(root, root, created.slug, cmd, run=fake_run).read_text(encoding="utf-8")
+    assert "sk-ant" not in text
+
+
+@pytest.mark.asyncio
+async def test_every_allowed_screen_can_be_drawn(tmp_path: Path):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    for screen in demo.ALLOWED_SCREENS:
+        assert "<svg" in await demo._export_whyline_screen(tmp_path, screen), screen
+
+
+def test_screen_is_drawn_by_the_repositorys_code_with_an_empty_home(tmp_path: Path, monkeypatch):
+    seen = {}
+
+    def fake_run(argv, *, cwd, timeout):
+        seen.update(argv=argv, cwd=cwd)
+        Path(argv[-1]).write_text("<svg/>", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(demo.proc, "run", fake_run)
+    assert demo._drive_console(tmp_path, "docs") == "<svg/>"
+    assert seen["argv"][:4] == ["uv", "run", "python", "-c"] and seen["cwd"] == tmp_path
+    assert "HOME=home" in seen["argv"][4]

@@ -83,7 +83,7 @@ def test_body_includes_acceptance_table_when_docset_has_criteria(tmp_path, monke
     docset.save(tmp_path, ds)
     ev_dir = evidence.folder(tmp_path, ds.slug)
     ev_dir.mkdir(parents=True, exist_ok=True)
-    res = evidence.Results(per_criterion={"R1.A1": "passed"}, ran_at="2026-01-01T00:00:00+00:00")
+    res = evidence.Results(per_test={"tests/test_login.py::test_ok": "passed"}, per_criterion={"R1.A1": "passed"}, ran_at="2026-01-01T00:00:00+00:00")
     (ev_dir / evidence.RESULTS_FILE).write_text(json.dumps(res.to_dict()), encoding="utf-8")
 
     rendered = pullrequest.body(tmp_path, plan_path=plan, docset=ds)

@@ -368,3 +368,41 @@ async def test_ideas_and_raaid_to_backlog_buttons(tmp_path, monkeypatch):
     assert len(calls_raaid) == 1
     assert calls_raaid[0][1].id == "A-1"
     assert "B2" in statuses[-1]
+
+
+async def test_square_brackets_never_crash_the_forms(tmp_path):
+    """Criteria, titles and errors are the user's text, not markup."""
+    from whyline.console.docs_screen import BacklogDropForm, ConfirmForm, SendBackForm
+
+    text = "Given [x] and [/foo] and [a...] then"
+    line = SimpleNamespace(criterion_id="R1.A1", text=text)
+    for form in (SendBackForm([line]), BacklogDropForm("B1", text), ConfirmForm(text)):
+        app = Host(form, tmp_path)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.screen is form
+    screen = DocsScreen(tmp_path, docs=tmp_path, check=lambda root: None)
+    async with Host(screen, tmp_path).run_test() as pilot:
+        for name in ("docs-status", "docs-also", "docs-reason", "docs-done", "docs-findings"):
+            screen.query_one(f"#{name}", Static).update(text)
+        await pilot.pause()
+
+
+async def test_product_owner_is_chosen_in_the_console(tmp_path, monkeypatch):
+    from whyline.console.docs_screen import ProductOwnerForm
+    from whyline.relaychat import agent_choice
+
+    monkeypatch.setattr(agent_choice, "choices", lambda repo: ["claude", "codex"])
+    screen = DocsScreen(tmp_path, docs=tmp_path, check=lambda root: None)
+    app = Host(screen, tmp_path)
+    async with app.run_test() as pilot:
+        screen.select_entry(BACKLOG)
+        await pilot.pause()
+        for choice in ("codex", ""):
+            screen.query_one("#docs-bl-owner", Button).press()
+            await pilot.pause()
+            assert isinstance(app.screen, ProductOwnerForm)
+            app.screen.query_one("#po-agent", Select).value = choice
+            app.screen.query_one("#po-save", Button).press()
+            await pilot.pause()
+            assert docset.default_product_owner(tmp_path) == choice

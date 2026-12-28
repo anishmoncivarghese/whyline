@@ -163,6 +163,9 @@ def bring_in_main(
     if relay_running(root):
         raise StepError("A relay is running here; release when it finishes")
     raaid_store.commit_log(root)
+    from whyline.sdlc import pending
+
+    pending.commit(root)
     # Not _out: its strip() would cut the first path's leading status column.
     res = _git(run, root, "status", "--porcelain")
     if getattr(res, "returncode", 1) != 0:

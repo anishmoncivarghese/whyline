@@ -316,6 +316,10 @@ class RelayProcess:
             from whyline.raaid import store as raaid_store
 
             raaid_store.commit_log(self.root)
+            if self.args[0] == "start":  # a resumed task's base commit must not move
+                from whyline.sdlc import pending
+
+                pending.commit(self.root)
         path = log_path(self.root)
         path.parent.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "PYTHONUNBUFFERED": "1"}

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -13,12 +15,15 @@ from typing import Callable
 
 from whyline.release import config as release_config
 from whyline.sdlc import docset as docset_mod
-from whyline.sdlc import trace
+from whyline.sdlc import proc, trace
 from whyline.sdlc.docset import DocSet
 from whyline.state import atomic_write_json
 
 RESULTS_FILE = "results.json"
 JUNIT_FILE = "results.xml"
+_USAGE_ERROR = 4  # pytest's exit code when a named test doesn't exist
+_NOT_FOUND = re.compile(r"^ERROR: (?:not found:|found no collectors for) (.+?)\s*$", re.MULTILINE)
+_NOT_CODE = ("docs/", "plans/", ".whyline/")
 
 
 @dataclass
@@ -93,6 +98,13 @@ def _base_command(root: Path) -> list[str]:
         if tokens[:3] == ["uv", "run", "pytest"] or tokens[:1] == ["pytest"]:
             return tokens
     return ["uv", "run", "pytest"]
+
+
+def _not_found(completed: object, wanted: list[str]) -> set[str]:
+    """The ids pytest says don't exist. It names them by full path."""
+    text = "\n".join(str(getattr(completed, name, "") or "") for name in ("stdout", "stderr"))
+    named = [match.replace("\\", "/") for match in _NOT_FOUND.findall(text)]
+    return {tid for tid in wanted if any(name == tid or name.endswith("/" + tid) for name in named)}
 
 
 def _testcase_status(elem: ET.Element) -> str:
@@ -220,7 +232,7 @@ def run_checks(
     docs: Path,
     docset: DocSet,
     *,
-    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    run: Callable[..., subprocess.CompletedProcess] = proc.run,
     timeout_minutes: int | float = 20,
 ) -> Results:
     """Run the runnable test ids from `trace.checks`, parse JUnit XML, and save `results.json`."""
@@ -254,18 +266,27 @@ def run_checks(
     per_test: dict[str, str] = {}
 
     if runnable_ids:
-        cmd = [*_base_command(root), *runnable_ids, f"--junitxml={xml_path}"]
-        xml_path.unlink(missing_ok=True)
+        base = _base_command(root)
+        deadline = time.monotonic() + timeout_minutes * 60
+        wanted = list(runnable_ids)
         try:
-            completed = run(
-                cmd,
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=timeout_minutes * 60,
-                check=False,
-            )
-            exit_code = completed.returncode
+            while True:
+                cmd = [*base, *wanted, "--maxfail=0", "--continue-on-collection-errors", f"--junitxml={xml_path}"]
+                xml_path.unlink(missing_ok=True)
+                completed = run(
+                    cmd,
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=max(1.0, deadline - time.monotonic()),
+                    check=False,
+                )
+                exit_code = completed.returncode
+                absent = _not_found(completed, wanted) if exit_code == _USAGE_ERROR else set()
+                left = [tid for tid in wanted if tid not in absent]
+                if not absent or not left:
+                    break
+                wanted = left  # pytest runs nothing when one named test doesn't exist
         except subprocess.TimeoutExpired:
             run_error = f"timed out after {timeout_minutes} minutes"
             per_test = {tid: "missing" for tid in runnable_ids}
@@ -274,6 +295,8 @@ def run_checks(
             per_test = {tid: "missing" for tid in runnable_ids}
         else:
             per_test = _parse_junit(xml_path, runnable_ids)
+        # Read, then removed: it holds the computer's name and raw, unredacted test output.
+        xml_path.unlink(missing_ok=True)
 
     per_criterion, reasons = _evaluate_criteria(criteria_ids, by_check, per_test, run_error)
     results = Results(
@@ -305,10 +328,26 @@ def load(docs: Path, slug: str) -> Results | None:
 
 
 def stale(root: Path, results: Results) -> bool:
-    """Return True if git HEAD has moved since `results.commit`."""
+    """Return True if code was committed since `results.commit`.
+
+    Commits that only touch documents, plans or whyline's own files, such as the one
+    that records the acceptance, don't make the results older than the code.
+    """
     current = _git_head(Path(root))
     if not current:
         return False
     if not results.commit:
         return True
-    return current != results.commit
+    if current == results.commit:
+        return False
+    try:
+        listed = subprocess.run(
+            ["git", "diff", "--name-only", "-z", results.commit, current],
+            cwd=Path(root), capture_output=True, text=True, encoding="utf-8",
+            errors="replace", check=False,
+        )
+    except OSError:
+        return True
+    if listed.returncode != 0:
+        return True
+    return any(name and not name.startswith(_NOT_CODE) for name in listed.stdout.split("\0"))

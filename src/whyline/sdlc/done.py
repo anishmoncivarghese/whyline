@@ -7,7 +7,6 @@ a failure. Nothing here blocks anything: callers show the list and the user deci
 from __future__ import annotations
 
 import importlib
-import importlib.util
 import json
 import re
 import subprocess
@@ -79,11 +78,14 @@ def _criteria(root: Path, docs: Path, found) -> Line:
     per = dict(getattr(results, "per_criterion", None) or {}) if results is not None else {}
     if not per:
         return _line("criteria", label, NOT_APPLICABLE, "No criteria results yet.")
-    manual_passed = set(getattr(results, "manual_passed", None) or ())
-    passing = sum(
-        1 for key, value in per.items()
-        if value == "passed" or (value == "manual" and key in manual_passed)
-    )
+    if "manual" in per.values():
+        from whyline.sdlc import accept
+
+        # The run can't know these: the user marks them in the test plan.
+        shown = {line.criterion_id: line.result
+                 for line in accept.table(root, docs, found, results=results, report=False)}
+        per = {key: shown.get(key, value) if value == "manual" else value for key, value in per.items()}
+    passing = sum(1 for value in per.values() if value == "passed")
     detail = f"{passing} of {len(per)} passing"
     try:
         stale = bool(module.stale(root, results))
@@ -171,14 +173,15 @@ def _ci(root: Path, run) -> Line:
     return _line("ci", label, NOT_DONE, f"The latest run {latest.get('conclusion') or 'did not pass'}.")
 
 
-def _accepted(found) -> Line:
+def _accepted(docs: Path, found) -> Line:
+    from whyline.sdlc import accept
+
     label = "Accepted"
-    if importlib.util.find_spec("whyline.sdlc.accept") is None:
-        return _line("accepted", label, NOT_APPLICABLE, "This set has no Accept step.")
-    decision = getattr(found, "accepted", None)
-    if decision:
-        who = decision.get("by", "") if isinstance(decision, dict) else ""
+    if found.accepted_at:
+        who = found.accepted_by
         return _line("accepted", label, DONE, f"Accepted by {who}." if who else "Accepted.")
+    if not accept.has_criteria(docs, found):
+        return _line("accepted", label, NOT_APPLICABLE, "This set has no acceptance criteria.")
     return _line("accepted", label, NOT_DONE, "Nobody has accepted it yet.")
 
 
@@ -220,7 +223,7 @@ def checklist(root, docs, docset, *, run=subprocess.run) -> list[Line]:
         _findings(root, docset),
         _raaid(root, docset),
         _ci(root, run),
-        _accepted(docset),
+        _accepted(docs, docset),
         _record(root, docs, docset, run),
     ]
 

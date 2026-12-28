@@ -138,6 +138,10 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     export.add_argument("slug")
     export.add_argument("--out", default=None, metavar="DIR", help="Folder (default: ~/Downloads)")
 
+    owner_cmd = sub.add_parser("owner", help="Show or choose this repository's product owner agent")
+    owner_cmd.add_argument("agent", nargs="?", default=None)
+    owner_cmd.add_argument("--clear", action="store_true", help="Go back to the writer")
+
     backlog = sub.add_parser("backlog", help="The product backlog")
     backlog_sub = backlog.add_subparsers(dest="backlog_command")
     backlog_sub.add_parser("list", help="List backlog items")
@@ -423,7 +427,7 @@ def _accept(root: Path, args) -> int:
         if not lines:
             print("No acceptance criteria.")
             return EXIT_OK
-        agent = args.agent or docset.product_owner(found, docs) or "claude"
+        agent = args.agent or owner.agent_for(docs, found)
         readings = owner.read(root, docs, found, agent=agent)
         print(accept.format_table(lines, readings=readings))
         return EXIT_OK
@@ -440,6 +444,8 @@ def _accept(root: Path, args) -> int:
     outcome = accept.decide(root, docs, found, "send_back", by=by, criteria=send_back, reason=args.reason)
     reopened = ", ".join(outcome.reopened_tasks) or "none"
     print(f"Sent back {args.slug}: reopened {reopened}")
+    if not outcome.reopened_tasks:
+        print("No ticked task in the plan covers these criteria. Add one, or the relay has nothing to redo.")
     return EXIT_OK
 
 
@@ -534,6 +540,23 @@ def _rules(root: Path, args) -> int:
     return EXIT_USAGE
 
 
+def _owner(root: Path, args) -> int:
+    from whyline.relaychat import agent_choice
+    from whyline.sdlc import docset, owner
+
+    docs = _docs(root)
+    if args.clear:
+        docset.set_default_product_owner(docs, None)
+    elif args.agent:
+        usable = agent_choice.choices(docs)
+        if args.agent not in usable:
+            return _fail(f"{args.agent} can't be the product owner; choose one of: {', '.join(usable) or 'none'}")
+        docset.set_default_product_owner(docs, args.agent)
+    chosen = docset.default_product_owner(docs)
+    print(f"Product owner: {chosen}" if chosen else f"Product owner: {owner.agent_for(docs)} (the writer)")
+    return EXIT_OK
+
+
 def _backlog(root: Path, args) -> int:
     from whyline.sdlc import backlog
 
@@ -570,16 +593,9 @@ def _backlog(root: Path, args) -> int:
         print(f"Dropped {row.id}")
         return EXIT_OK
     if command == "groom":
-        from whyline.console import relay_ops
-        from whyline.sdlc import docset, owner
+        from whyline.sdlc import owner
 
-        agent = (
-            args.agent
-            or docset.default_product_owner(docs)
-            or relay_ops.current_roles(docs).get("writer")
-            or relay_ops.current_roles(docs).get("implementer")
-            or "claude"
-        )
+        agent = args.agent or owner.agent_for(docs)
         proposal = owner.groom(docs, agent=agent)
         if proposal is None:
             print("No grooming proposal.")
@@ -706,7 +722,7 @@ _COMMANDS = {
     "list": _list, "show": _show, "start": _start, "prd": _prd, "resume": _resume,
     "approve": _approve, "change": _change, "redo": _redo, "answer": _answer,
     "close": _close, "accept": _accept, "check": _check, "demo": _demo, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
-    "backlog": _backlog,
+    "backlog": _backlog, "owner": _owner,
     "mode": _mode, "review": _review, "findings": _findings, "export": _export,
 }
 

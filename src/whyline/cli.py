@@ -2596,6 +2596,10 @@ def _commit_raaid_log(argv: list[str]) -> None:
     from whyline.raaid import store as raaid_store
 
     raaid_store.commit_log(_relay_repo_root(argv))
+    if argv[:1] == ["start"]:  # a resumed task's base commit must not move
+        from whyline.sdlc import pending
+
+        pending.commit(_relay_repo_root(argv))
 
 
 def _relay_rounds(rest: list[str]) -> int:

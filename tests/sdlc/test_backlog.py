@@ -222,3 +222,11 @@ def test_cli_commands_call_backlog_functions(env, capsys, monkeypatch):
     assert calls[2][1] == (env, "B1") and calls[2][2] == {"priority": "Next"}
     assert calls[3][1] == (env, "B1", "B2")
     assert calls[4][1] == (env, "B1", "Duplicate")
+
+
+def test_a_row_broken_by_hand_never_shares_its_id(tmp_path):
+    backlog.add(tmp_path, title="One", outcome="a")
+    path = backlog.path_for(tmp_path)
+    path.write_text(path.read_text(encoding="utf-8") + "| B7 | a | title | with | too | many | bars | here |\n",
+                    encoding="utf-8")
+    assert backlog.add(tmp_path, title="Two", outcome="b").id == "B8"

@@ -329,6 +329,9 @@ def build(
 
     def check_ready(cancel: threading.Event) -> None:
         raaid_store.commit_log(root)
+        from whyline.sdlc import pending
+
+        pending.commit(root)
         items = ready_check() if ready_check else release_ready.check(root, cfg, version)
         for target in chosen:
             items = [*items, *target.ready_items(root, cfg, version, run=run, fetch=fetch)]

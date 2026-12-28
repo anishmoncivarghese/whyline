@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 import shlex
 import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from whyline import ledgerops
 from whyline.sdlc import docset as docset_mod
-from whyline.sdlc import evidence
+from whyline.sdlc import evidence, proc
 
 DEMO_TEXT_FILE = "demo.txt"
 DEMO_SCREEN_FILE = "demo.svg"
 MAX_OUTPUT_BYTES = 1024 * 1024
+SCREEN_TIMEOUT = 120
 NO_DEMO_MESSAGE = "No demo for this feature."
 
 ALLOWED_SCREENS: tuple[str, ...] = (
@@ -97,17 +98,6 @@ def _truncate_bytes(text: str, limit: int = MAX_OUTPUT_BYTES) -> str:
     return trimmed + suffix
 
 
-def _default_run(argv: list[str], *, cwd: Path, timeout: int) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        argv,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
-
-
 def _decode_stream(value: str | bytes | None) -> str:
     if value is None:
         return ""
@@ -122,7 +112,7 @@ def capture_command(
     slug: str,
     command: str,
     *,
-    run: Callable[..., object] = _default_run,
+    run: Callable[..., object] = proc.run,
     timeout_seconds: int = 120,
 ) -> Path:
     """Run an approved demo command without a shell, redact and cap output to 1 MB, and write evidence/demo.txt."""
@@ -160,14 +150,14 @@ def capture_command(
     if timed_out:
         combined_parts.append(f"Timed out after {timeout_seconds}s.")
     combined = "\n".join(combined_parts)
-    capped = _truncate_bytes(combined, MAX_OUTPUT_BYTES)
-    redacted = ledgerops.redact(capped)
+    # Redact before the final cut, so a secret on the cut line isn't left half there.
+    redacted = ledgerops.redact(_truncate_bytes(combined, 2 * MAX_OUTPUT_BYTES))
     capped = _truncate_bytes(redacted, MAX_OUTPUT_BYTES)
 
     out_dir = evidence.folder(Path(docs), slug)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / DEMO_TEXT_FILE
-    content = f"Command: {command}\nExit code: {exit_code}\n\n{capped}"
+    content = f"Command: {ledgerops.redact(command)}\nExit code: {exit_code}\n\n{capped}"
     if not content.endswith("\n"):
         content += "\n"
     out_path.write_text(content, encoding="utf-8")
@@ -179,9 +169,9 @@ def _is_whyline_repo(root: Path) -> bool:
 
 
 async def _export_whyline_screen(root: Path, screen: str) -> str:
-    from whyline.console.tui import WhylineConsole
+    from whyline.console.tui import WhylineConsoleApp
 
-    app = WhylineConsole(root=Path(root))
+    app = WhylineConsoleApp(root=Path(root))
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         if screen in ("mode-relay", "mode-agents"):
@@ -200,6 +190,38 @@ async def _export_whyline_screen(root: Path, screen: str) -> str:
                 app._open_release()
             await pilot.pause()
         return app.export_screenshot()
+
+
+_SCREEN_SCRIPT = """
+import asyncio, os, pathlib, shutil, sys, tempfile
+home = tempfile.mkdtemp(prefix="whyline-demo-")
+os.environ.update(HOME=home, USERPROFILE=home)
+os.environ.pop("WHYLINE_HOME", None)
+try:
+    from whyline.sdlc import demo
+    svg = asyncio.run(demo._export_whyline_screen(pathlib.Path(sys.argv[1]), sys.argv[2]))
+    pathlib.Path(sys.argv[3]).write_text(svg, encoding="utf-8")
+finally:
+    shutil.rmtree(home, ignore_errors=True)
+"""
+
+
+def _drive_console(root: Path, screen: str) -> str:
+    """The screen drawn by the repository's own code, in a process with an empty home folder.
+
+    The console that is asking may be an older installed version, and the user's own
+    chats and settings must not end up in a file that is committed.
+    """
+    with tempfile.TemporaryDirectory(prefix="whyline-demo-") as tmp:
+        out = Path(tmp) / "screen.svg"
+        done = proc.run(
+            ["uv", "run", "python", "-c", _SCREEN_SCRIPT, str(root), screen, str(out)],
+            cwd=root, timeout=SCREEN_TIMEOUT,
+        )
+        if not out.is_file():
+            lines = [line for line in (done.stderr or "").splitlines() if line.strip()]
+            raise RuntimeError(lines[-1].strip() if lines else f"exit code {done.returncode}")
+        return out.read_text(encoding="utf-8")
 
 
 def capture_screen(
@@ -226,11 +248,13 @@ def capture_screen(
         if driver is not None:
             svg = driver(root_path, screen)
         else:
-            svg = asyncio.run(_export_whyline_screen(root_path, screen))
+            svg = _drive_console(root_path, screen)
     except Exception as error:
         return f"Cannot capture screen {screen!r}: {error}"
     if not svg or not str(svg).strip():
         return f"Cannot capture screen {screen!r}: empty screenshot."
+    if len(str(svg).encode("utf-8")) > MAX_OUTPUT_BYTES:
+        return f"Cannot capture screen {screen!r}: the screenshot is over 1 MB."
     out_dir = evidence.folder(Path(docs), slug)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / DEMO_SCREEN_FILE
@@ -245,7 +269,7 @@ def evidence_files(docs: Path, slug: str) -> list[str]:
     if not folder.is_dir():
         return []
     found: list[str] = []
-    for name in (evidence.RESULTS_FILE, evidence.JUNIT_FILE, DEMO_TEXT_FILE, DEMO_SCREEN_FILE):
+    for name in (evidence.RESULTS_FILE, DEMO_TEXT_FILE, DEMO_SCREEN_FILE):
         path = folder / name
         if path.is_file():
             found.append(path.relative_to(docs_path).as_posix())

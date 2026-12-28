@@ -142,6 +142,19 @@ def _ask(docs: Path, agent: str, argv: list[str], prompt: str, run_fn: Callable)
         return ask.extract(docs, agent, out, answer_file).strip()
 
 
+def agent_for(docs: Path, found=None) -> str:
+    """The agent for a product owner turn: the set's, the repository's, else the writer."""
+    from whyline.console import relay_ops
+    from whyline.sdlc import docset as docset_mod
+
+    if found is not None and (chosen := docset_mod.product_owner(found, docs)):
+        return chosen
+    if chosen := docset_mod.default_product_owner(docs):
+        return chosen
+    roles = relay_ops.current_roles(docs)
+    return str(roles.get("writer") or roles.get("implementer") or "claude")
+
+
 def groom(docs: Path, *, agent: str, run_fn: Callable | None = None) -> Proposal | None:
     """One read-only turn given open Now and Next rows and the product PRD's goals."""
     from whyline.relaychat import agent_choice, ask

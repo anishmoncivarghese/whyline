@@ -9,7 +9,7 @@ import re
 from typing import Iterable
 
 from whyline import decisions, events, handoff, ledger, paths
-from whyline.sdlc import backlog, docset as docset_mod, evidence, record, trace
+from whyline.sdlc import backlog, docset as docset_mod, evidence, guard, record, trace
 from whyline.sdlc.docset import DocSet
 
 DECISIONS = ("accept", "follow_ups", "send_back")
@@ -150,8 +150,11 @@ def _criterion_result(
 ) -> str:
     if results is not None and cid in results.per_criterion:
         raw = results.per_criterion[cid]
-        if raw != "manual":
-            return raw
+        named = {test for entry in entries if entry.kind != "manual" for test in entry.tests}
+        if raw == "passed" and not named <= set(results.per_test):
+            return "not run"  # the test plan names a test these results don't have
+        if raw not in ("manual", "uncovered") or not entries:
+            return "uncovered" if raw == "manual" else raw
     if not entries:
         return "uncovered"
     auto_entries = [e for e in entries if e.kind != "manual"]
@@ -171,8 +174,11 @@ def table(
     docset: DocSet,
     *,
     results: evidence.Results | None = None,
+    report: bool = True,
 ) -> list[Line]:
-    """One line per criterion with its requirement, covering scenarios + state, checks, result, and tasks."""
+    """One line per criterion with its requirement, covering scenarios + state, checks, result, and tasks.
+
+    `report=False` only reads: it raises no RAAID issue for a mismatch."""
     from whyline_relay import plan, testplan
 
     root, docs = Path(root), Path(docs)
@@ -226,7 +232,8 @@ def table(
             flag = ""
             if crit_result == "failed" and any(t in passed_tasks for t in tasks):
                 flag = "tester said passed"
-                _add_mismatch_raaid_issue(root, docset.slug, crit.id, tasks)
+                if report:
+                    _add_mismatch_raaid_issue(root, docset.slug, crit.id, tasks)
             lines.append(
                 Line(
                     criterion_id=crit.id,
@@ -496,6 +503,9 @@ def decide(
     root, docs = Path(root), Path(docs)
     if decision not in DECISIONS:
         raise ValueError(f"Unknown decision {decision!r}; expected one of: {', '.join(DECISIONS)}.")
+    refusal = guard.check(root)
+    if refusal:
+        raise docset_mod.DocSetError(refusal)
     actor = str(by or "").strip() or "user"
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     today = now[:10]
@@ -570,6 +580,10 @@ def decide(
         raise ValueError("send_back requires at least one criterion.")
     if not cleaned_reason:
         raise ValueError("send_back requires a reason.")
+    known = {line.criterion_id for line in table(root, docs, docset, report=False)}
+    unknown = [crit for crit in cleaned_criteria if crit not in known]
+    if unknown:
+        raise ValueError(f"No such criterion: {', '.join(unknown)}.")
 
     target_reqs = {crit.split(".", 1)[0] for crit in cleaned_criteria}
     plan_paths: list[Path] = []
