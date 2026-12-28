@@ -57235,3 +57235,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: c725f1844286467c8ac8485e5b7777eb -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T10:45:17.159Z"} -->
+
+## 2026-12-28 — Store approved demo command in docset.json manifest as demo_command and subclass DemoError from ValueError
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** EVD-4
+
+**Because:** Storing the exact approved command in docset.json ensures any command change requires re-approval, and subclassing ValueError lets sdlc/cli.py's existing error handler format refusals cleanly
+
+**Rejected:**
+
+- Separate approval file in evidence/ — duplicates manifest state and could drift from docset.json
+
+**Files:** src/whyline/sdlc/demo.py
+
+<!-- whyline-event: 94a2d91f0d974fcf9fa214d1b700d6df -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T14:47:37.687Z"} -->
+
+## 2026-12-28 — EVD-4 fails testing: capture_command redacts the whole output before capping, and ledgerops.redact is quadratic
+
+**Actor:** claude
+**Role:** tester
+**Task:** EVD-4
+
+**Because:** redact of 20 KB takes 1.5 s, so 1 MB takes about an hour; test_demo_output_capped_to_1_mb hung for 10+ minutes. A real demo with large output would hang.
+
+**Files:** src/whyline/sdlc/demo.py
+
+<!-- whyline-event: 8876a304ca694a54a51e470c06d7f3d5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T14:58:25.601Z"} -->
+
+## 2026-12-28 — Anchor ledgerops email regex with negative lookbehind and cap demo output before redacting
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** EVD-4
+
+**Because:** Unanchored [\w.+\-]+@... caused O(N^2) backtracking on large non-email strings (1 MB took ~1 hour); negative lookbehind (?<![\w.+\-]) makes it O(N) without chunk-boundary secret-splitting issues, and capping raw output to 1 MB before redacting (plus re-capping after) bounds work on huge outputs
+
+**Rejected:**
+
+- Chunked redaction with overlap — more complex and still leaves ledgerops.redact quadratic for other callers
+
+**Files:** src/whyline/ledgerops.py, src/whyline/sdlc/demo.py
+
+<!-- whyline-event: 5f7f291d7c374b6e86671b2386a51535 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T15:28:04.845Z"} -->
+
+## 2026-12-28 — EVD-4 passes testing: demo tests and all nine suite parts green; the re-check of the redact quadratic fix holds
+
+**Actor:** claude
+**Role:** tester
+**Task:** EVD-4
+
+**Because:** test_demo.py 13 passed quickly (no 1 MB hang); parts 1-8 exit 0; part 9 only failed tests/test_perf.py timing ceilings while another part ran concurrently, and they pass alone
+
+**Files:** src/whyline/sdlc/demo.py
+
+<!-- whyline-event: 0e092b683314479ebe48eab944d44833 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T15:45:18.572Z"} -->
+
+## 2026-12-28 — EVD-4 approved: demo capture meets the task; approval gate, no-shell run, capped and redacted output, screen allow-list all in place
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** EVD-4
+
+**Because:** Reviewed the diff; test_demo.py (13), the sdlc/release part and the console d-o part pass; the tester already ran all nine parts on this same tree
+
+**Files:** src/whyline/sdlc/demo.py
+
+<!-- whyline-event: 7d37100cb2a94c15b032c8132e306a7e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T15:57:06.185Z"} -->

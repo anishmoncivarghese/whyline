@@ -79,7 +79,7 @@ _SECRET_PATTERNS = (
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"xox[abprs]-[A-Za-z0-9\-]{10,}"),
     re.compile(r"eyJ[\w\-]+\.[\w\-]+\.[\w\-]+"),
-    re.compile(r"[\w.+\-]+@[\w\-]+\.[\w.\-]+"),
+    re.compile(r"(?<![\w.+\-])[\w.+\-]+@[\w\-]+\.[\w.\-]+"),
     re.compile(r"\b[0-9a-fA-F]{32,}\b"),
 )
 _ASSIGNMENT = re.compile(

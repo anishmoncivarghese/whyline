@@ -366,10 +366,18 @@ def acceptance_markdown(
     decision_line: str = "",
 ) -> str:
     """Render the `## Acceptance` section for the build record."""
+    from whyline.sdlc import demo as demo_mod
+
     lines = table(root, docs, docset)
-    if not lines and not decision_line:
+    ev_files = demo_mod.evidence_files(docs, docset.slug)
+    if not lines and not decision_line and not ev_files:
         return ""
-    parts = ["## Acceptance", "", format_table(lines, readings=readings)]
+    parts = ["## Acceptance"]
+    if lines:
+        parts += ["", format_table(lines, readings=readings)]
+    if ev_files:
+        parts += ["", "### Evidence", ""]
+        parts += [f"- [{Path(rel).name}]({rel})" for rel in ev_files]
     if decision_line:
         parts += ["", decision_line]
     elif docset.accepted_at:

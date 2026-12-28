@@ -108,6 +108,10 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     check = sub.add_parser("check", help="Run acceptance checks and print the results table")
     check.add_argument("slug")
 
+    demo_cmd = sub.add_parser("demo", help="Approve and run the feature's declared demo")
+    demo_cmd.add_argument("slug")
+    demo_cmd.add_argument("--yes", action="store_true", help="Approve this demo command without asking")
+
     pr = sub.add_parser("pr", help="Push the relay branch and open its pull request")
     pr.add_argument("slug")
     pr.add_argument("--yes", action="store_true", help="Do not ask for confirmation")
@@ -666,11 +670,42 @@ def _github(root: Path, args) -> int:
     return EXIT_OK
 
 
+def _demo(root: Path, args) -> int:
+    from whyline.sdlc import demo as demo_mod
+
+    docs = _docs(root)
+    spec = demo_mod.declared_for_set(docs, args.slug)
+    if spec is None:
+        print(demo_mod.NO_DEMO_MESSAGE)
+        return EXIT_OK
+    if spec.command:
+        print(f"Demo command: {spec.command}")
+        if demo_mod.approved(docs, args.slug) != spec.command:
+            if not args.yes:
+                try:
+                    answer = input("Approve and run this demo command? [y/N] ")
+                except EOFError:
+                    answer = ""
+                if answer.strip().lower() not in ("y", "yes"):
+                    print("Demo not run.")
+                    return EXIT_ERROR
+            demo_mod.approve(docs, args.slug, spec.command)
+        path = demo_mod.capture_command(root, docs, args.slug, spec.command)
+        print(path.read_text(encoding="utf-8"), end="")
+    if spec.screen:
+        result = demo_mod.capture_screen(root, docs, args.slug, spec.screen)
+        if isinstance(result, Path):
+            print(f"Screenshot saved: {result}")
+        else:
+            print(result)
+    return EXIT_OK
+
+
 _COMMANDS = {
     "names": _names, "home": _home, "github": _github,
     "list": _list, "show": _show, "start": _start, "prd": _prd, "resume": _resume,
     "approve": _approve, "change": _change, "redo": _redo, "answer": _answer,
-    "close": _close, "accept": _accept, "check": _check, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
+    "close": _close, "accept": _accept, "check": _check, "demo": _demo, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
     "backlog": _backlog,
     "mode": _mode, "review": _review, "findings": _findings, "export": _export,
 }

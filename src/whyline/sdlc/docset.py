@@ -133,6 +133,7 @@ class DocSet:
     pr_url: str = ""
     accepted_at: str = ""
     accepted_by: str = ""
+    demo_command: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -159,6 +160,7 @@ class DocSet:
                 ("state", self.state), ("version", self.version),
                 ("tag", self.tag), ("pr_url", self.pr_url),
                 ("accepted_at", self.accepted_at), ("accepted_by", self.accepted_by),
+                ("demo_command", self.demo_command),
             )
             if value
         }
@@ -312,6 +314,7 @@ def load(root: Path, slug: str) -> DocSet:
             pr_url=str(raw.get("pr_url") or ""),
             accepted_at=str(raw.get("accepted_at") or ""),
             accepted_by=str(raw.get("accepted_by") or ""),
+            demo_command=str(raw.get("demo_command") or ""),
         )
     except DocSetError:
         raise

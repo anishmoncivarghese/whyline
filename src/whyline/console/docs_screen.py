@@ -25,7 +25,7 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from whyline.sdlc import accept as accept_mod, backlog as backlog_mod, close as close_mod
-from whyline.sdlc import docset, done as done_mod, evidence as evidence_mod, export, github_repo, goldfish, guard, library, owner as owner_mod, stages, templates, trace, workspace
+from whyline.sdlc import demo as demo_mod, docset, done as done_mod, evidence as evidence_mod, export, github_repo, goldfish, guard, library, owner as owner_mod, stages, templates, trace, workspace
 from whyline.sdlc import home as home_mod
 from whyline.sdlc import record as record_mod
 from whyline.sdlc import product as prd
@@ -58,6 +58,7 @@ _BACKLOG_ACTIONS = (
 )
 _ACCEPT_ACTIONS = (
     ("docs-accept-checks", "Run checks"),
+    ("docs-accept-demo", "Demo"),
     ("docs-accept-read", "Read again"),
     ("docs-accept-ok", "Accept"),
     ("docs-accept-followups", "Accept with follow-ups…"),
@@ -1114,6 +1115,30 @@ class GroomProposalScreen(ModalScreen):
         self.dismiss(False)
 
 
+class DemoApproveForm(ModalScreen[bool]):
+    """Confirm and approve a declared demo command before running it."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, command: str) -> None:
+        super().__init__()
+        self._command = command
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="demo-approve-dialog"):
+            yield Static("Approve demo command", id="demo-approve-title")
+            yield Static(f"Demo command: {self._command}", id="demo-approve-cmd", markup=False)
+            with Horizontal(id="demo-approve-buttons"):
+                yield Button("Approve and run", id="demo-approve-ok", variant="primary")
+                yield Button("Cancel", id="demo-approve-cancel")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "demo-approve-ok")
+
+    def action_cancel(self) -> None:
+        self.dismiss(False)
+
+
 class FollowUpsForm(ModalScreen):
     """One follow-up per line. Dismisses with list[str] or None."""
 
@@ -1309,6 +1334,7 @@ class DocsScreen(ModalScreen):
         owner: object = owner_mod,
         accept: object = accept_mod,
         evidence: object = evidence_mod,
+        demo: object = demo_mod,
         readings: dict[str, dict] | None = None,
     ) -> None:
         super().__init__()
@@ -1316,6 +1342,8 @@ class DocsScreen(ModalScreen):
         self._owner = owner
         self._accept = accept
         self._evidence = evidence
+        self._demo = demo
+        self._demo_output: dict[str, str] = {}
         self._readings: dict[str, dict] = dict(readings or {})
         self._manual_scenarios: list = []
         self._manual_round = 0
@@ -1592,7 +1620,11 @@ class DocsScreen(ModalScreen):
             return str(error)
         lines = self._accept.table(self.root, self.docs, found)
         readings = self._readings.get(slug, {})
-        return "# Accept\n\n" + self._accept.format_table(lines, readings=readings)
+        text = "# Accept\n\n" + self._accept.format_table(lines, readings=readings)
+        demo_out = self._demo_output.get(slug, "")
+        if demo_out:
+            text += "\n\n## Demo\n\n" + demo_out
+        return text
 
     def _hide_history(self) -> None:
         self.history_picks = []
@@ -1962,6 +1994,41 @@ class DocsScreen(ModalScreen):
                 )
 
             self._work("Running checks…", checks_call)
+            return
+
+        if button_id == "docs-accept-demo":
+            spec = self._demo.declared_for_set(docs, slug)
+            if spec is None:
+                self.query_one("#docs-status", Static).update(demo_mod.NO_DEMO_MESSAGE)
+                return
+
+            def run_demo(approve_cmd: bool) -> None:
+                def demo_call(progress) -> object:
+                    parts: list[str] = []
+                    if spec.command:
+                        if approve_cmd:
+                            self._demo.approve(docs, slug, spec.command)
+                        path = self._demo.capture_command(root, docs, slug, spec.command)
+                        parts.append(path.read_text(encoding="utf-8").rstrip())
+                    if spec.screen:
+                        result = self._demo.capture_screen(root, docs, slug, spec.screen)
+                        if isinstance(result, Path):
+                            parts.append(f"Screenshot saved: {result}")
+                        else:
+                            parts.append(str(result))
+                    self._demo_output[slug] = "\n\n".join(parts)
+                    return SimpleNamespace(state="demo", message="Demo captured.")
+
+                self._work("Running demo…", demo_call)
+
+            if spec.command and self._demo.approved(docs, slug) != spec.command:
+                def on_approved(ok: bool | None) -> None:
+                    if ok:
+                        run_demo(True)
+
+                self.app.push_screen(DemoApproveForm(spec.command), on_approved)
+            else:
+                run_demo(False)
             return
 
         if button_id == "docs-accept-read":

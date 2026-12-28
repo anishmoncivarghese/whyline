@@ -91,12 +91,16 @@ def body(root: Path | str, *, plan_path: Path | str, docset: DocSet | None = Non
         parts.extend(["", *tasks])
 
     if docset is not None:
-        from whyline.sdlc import accept as sdlc_accept
+        from whyline.sdlc import accept as sdlc_accept, demo as sdlc_demo
 
         docs = workspace.docs_root(root_path)
         lines = sdlc_accept.table(root_path, docs, docset)
         if lines:
             parts.extend(["", "## Acceptance", "", sdlc_accept.format_evidence_table(lines)])
+        ev_files = sdlc_demo.evidence_files(docs, docset.slug)
+        if ev_files:
+            ev_links = [f"- [{Path(rel).name}]({rel})" for rel in ev_files]
+            parts.extend(["", "## Evidence", "", *ev_links])
         links = sdlc_close.document_links(docs, docset)
         if links:
             parts.extend(["", "## Documents", "", *links])
