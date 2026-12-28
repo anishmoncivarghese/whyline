@@ -306,6 +306,8 @@ def test_plan_stage_adds_plan_and_tests_versions(env, plan_env):
     assert plan_env.descriptions == [f"Let people log in.\n\n{runner.PLAN_COVERS_REQUEST}"]
     assert "covers: R<n>" in runner.PLAN_COVERS_REQUEST
     assert "covers: none (<reason>)" in runner.PLAN_COVERS_REQUEST
+    assert "Checks:" in runner.PLAN_COVERS_REQUEST
+    assert "Test:" in runner.PLAN_COVERS_REQUEST
     assert "Estimate: S" in runner.PLAN_COVERS_REQUEST
 
 

@@ -63,6 +63,34 @@ def _check_criteria(docs: Path, found: DocSet, doc: dict) -> None:
         raise DocSetError("; ".join(problems))
 
 
+def approve_warnings(root: Path, slug: str, kind: str) -> list[str]:
+    """Warnings shown before approving a document (never refuses approval)."""
+    if kind != "plan":
+        return []
+    from whyline.sdlc import trace
+
+    docs, found, _ = _load(root, slug, kind)
+    cov = trace.coverage(docs, found)
+    return [f"{crit} has no check in the test plan" for crit in cov.unchecked]
+
+
+def _log_unchecked(docs: Path, found: DocSet, kind: str, approver: str) -> None:
+    if kind != "plan":
+        return
+    from whyline.sdlc import trace
+
+    unchecked = trace.coverage(docs, found).unchecked
+    if unchecked:
+        docset_mod.log_review(
+            docs,
+            found,
+            kind,
+            actor=approver,
+            action="approved with unchecked criteria",
+            comment=", ".join(unchecked),
+        )
+
+
 def approve(root: Path, slug: str, kind: str, *, approver: str) -> Stage | None:
     """Approve a document, commit it, and return the stage that comes next."""
     _check(root)
@@ -74,6 +102,7 @@ def approve(root: Path, slug: str, kind: str, *, approver: str) -> Stage | None:
     if kind in ("spec", "design"):
         _check_criteria(docs, found, doc)
     _log_blockers(root, docs, found, kind, doc, approver)
+    _log_unchecked(docs, found, kind, approver)
     title = "PRD" if kind == "prd" else docset_mod._kind_title(kind)
     label = f"v{doc['version']}"
     if kind == "prd":

@@ -23,6 +23,9 @@ PLAN_COVERS_REQUEST = (
     "Give every task a `covers: R<n>, …` detail line naming the requirements it builds, "
     "or `covers: none (<reason>)`. Give every test case the same requirements in its "
     "title as `[R<n>]`, for example `TP-1: [R3] Login works`. "
+    "Give every acceptance criterion a test scenario with a `Checks: R<n>.A<m>, …` "
+    "detail line and, for automated ones, a `Test: tests/x/test_y.py::test_name` "
+    "detail line with the exact test id you expect the implementer to write. "
     "Give every task an `Estimate: S`, `Estimate: M` or `Estimate: L` detail line: "
     "S is one round expected, M up to three, L more."
 )

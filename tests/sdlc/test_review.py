@@ -245,3 +245,36 @@ def test_older_set_without_criteria_still_works(env):
     draft(env, made, "build-record", "# Build\n\nDone.\n")
     review.approve(env.root, made.slug, "build-record", approver="anish")
     assert docset.load(env.root, made.slug).document("build-record")["status"] == "approved"
+
+
+def test_plan_approve_warns_without_refusing_when_criteria_unchecked(env, monkeypatch):
+    made = make(env)
+    spec = (
+        "# Spec\n\n## Requirements covered\n\n- R1: Log in\n\n"
+        "## Acceptance criteria\n\n"
+        "- R1.A1: Given valid creds, when submitted, then signed in.\n"
+        "- R1.A2: Given bad creds, when submitted, then error shown.\n"
+    )
+    draft(env, made, "spec", spec)
+    review.approve(env.root, made.slug, "spec", approver="anish")
+    made = docset.load(env.root, made.slug)
+    draft(env, made, "plan", "# Plan\n\n- [ ] T-1: Login\n  covers: R1\n")
+    history = docset._history_path(env.root, made.slug, "plan", 1)
+    docset._write(
+        history.with_name("plan-v1.tests.md"),
+        "# Test plan\n\n- [ ] S-1: [R1] Login\n  covers: T-1\n  kind: auto\n  Checks: R1.A1\n",
+    )
+
+    warnings = review.approve_warnings(env.root, made.slug, "plan")
+    assert warnings == ["R1.A2 has no check in the test plan"]
+
+    monkeypatch.setattr(
+        runner,
+        "approve_plan",
+        lambda root, found, *, approver: docset.approve(env.root, found, "plan", approver=approver),
+    )
+    review.approve(env.root, made.slug, "plan", approver="anish")
+    assert docset.load(env.root, made.slug).document("plan")["status"] == "approved"
+    log = (env.root / "docs" / "sdlc" / made.slug / "review-log.md").read_text(encoding="utf-8")
+    assert "approved with unchecked criteria" in log
+    assert "R1.A2" in log

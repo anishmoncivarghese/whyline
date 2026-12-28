@@ -1602,7 +1602,25 @@ class DocsScreen(ModalScreen):
         slug, kind, root = self._slug(), self.key, self.root
         review = self._review
         if button_id == "docs-approve":
-            self._work("Approving…", lambda progress: self._approve(root, slug, kind, progress))
+            warn_fn = getattr(review, "approve_warnings", None)
+            warnings = warn_fn(root, slug, kind) if callable(warn_fn) else []
+            if warnings:
+                body = (
+                    "Some acceptance criteria have no check in the test plan:\n\n"
+                    + "\n".join(f"- {item}" for item in warnings)
+                    + "\n\nApprove anyway?"
+                )
+
+                def confirmed(ok: bool | None) -> None:
+                    if ok:
+                        self._work(
+                            "Approving…",
+                            lambda progress: self._approve(root, slug, kind, progress),
+                        )
+
+                self.app.push_screen(ConfirmForm(body), confirmed)
+            else:
+                self._work("Approving…", lambda progress: self._approve(root, slug, kind, progress))
         elif button_id in ("docs-diff", "docs-whole"):
             found = docset.load(self.docs, slug)
             view = "diff" if button_id == "docs-diff" else "whole"

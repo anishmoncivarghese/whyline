@@ -172,3 +172,119 @@ def test_coverage_tracks_criteria_and_no_criteria(tmp_path):
     assert found.no_criteria == ["R2"]
     assert "2 criteria" in found.line()
     assert "R2 has no criterion" in found.line()
+
+
+def test_checks_parses_several_tests_and_manual(tmp_path):
+    first = tmp_path / "tests" / "x" / "test_y.py"
+    second = tmp_path / "tests" / "x" / "test_z.py"
+    first.parent.mkdir(parents=True)
+    first.write_text("def test_one(): pass\ndef test_two(): pass\n")
+    second.write_text("def test_three(): pass\n")
+    tests_text = """# Test plan
+
+- [ ] S-1: [R1] Login works
+  covers: T-1
+  kind: auto
+  Checks: R1.A1, R1.A2
+  Test: tests/x/test_y.py::test_one, tests/x/test_y.py::test_two, tests/x/test_z.py::test_three
+  steps:
+    - Run it.
+  expected:
+    - Passes.
+- [ ] S-2: [R2] Visual check
+  covers: T-1
+  kind: manual
+  Checks: R2.A1
+  steps:
+    - Look at it.
+  expected:
+    - Looks good.
+"""
+    found = trace.checks(tests_text, tmp_path)
+    assert set(found.keys()) == {"R1.A1", "R1.A2", "R2.A1"}
+    expected_tests = (
+        "tests/x/test_y.py::test_one",
+        "tests/x/test_y.py::test_two",
+        "tests/x/test_z.py::test_three",
+    )
+    assert found["R1.A1"] == [
+        trace.Check(scenario="S-1", kind="auto", tests=expected_tests, problem="")
+    ]
+    assert found["R1.A2"] == [
+        trace.Check(scenario="S-1", kind="auto", tests=expected_tests, problem="")
+    ]
+    assert found["R2.A1"] == [
+        trace.Check(scenario="S-2", kind="manual", tests=(), problem="")
+    ]
+
+
+def test_bad_test_ids_are_refused(tmp_path):
+    good = tmp_path / "tests" / "test_ok.py"
+    good.parent.mkdir(parents=True)
+    good.write_text("def test_ok(): pass\n")
+    bad_ids = [
+        "tests/test_ok.py::test_ok; rm -rf /",
+        "tests/test_ok.py::$(whoami)",
+        "tests/test_ok.py::`id`",
+        "../outside/test_evil.py::test_x",
+        "/etc/passwd",
+        "tests/test_missing.py::test_missing",
+    ]
+    for bad in bad_ids:
+        text = f"""# Test plan
+
+- [ ] S-1: [R1] Bad
+  covers: T-1
+  kind: auto
+  Checks: R1.A1
+  Test: {bad}
+  steps:
+    - Run it.
+  expected:
+    - Passes.
+"""
+        found = trace.checks(text, tmp_path)
+        assert len(found["R1.A1"]) == 1
+        check = found["R1.A1"][0]
+        assert check.tests == ()
+        assert check.problem != ""
+
+
+def test_coverage_unchecked_and_manual_only(tmp_path):
+    spec = (
+        SPEC
+        + "\n## Acceptance criteria\n\n"
+        "- R1.A1: Given a, when b, then c.\n"
+        "- R1.A2: Given d, when e, then f.\n"
+        "- R2.A1: Given g, when h, then i.\n"
+    )
+    tests_text = """# Test plan
+
+- [ ] S-1: [R1] Auto check
+  covers: T-1
+  kind: auto
+  Checks: R1.A1
+  Test: tests/test_ok.py::test_ok
+  steps:
+    - Run it.
+  expected:
+    - Passes.
+- [ ] S-2: [R2] Manual check
+  covers: T-1
+  kind: manual
+  Checks: R2.A1
+  steps:
+    - Inspect it.
+  expected:
+    - Looks right.
+"""
+    made = docset.create(tmp_path, "Login", "small", "human", roles={"writer": "claude"})
+    docset.add_version(tmp_path, made, "spec", spec, author="claude", note="")
+    docset.approve(tmp_path, made, "spec", approver="anish")
+    docset.add_version(tmp_path, made, "plan", PLAN, author="claude", note="")
+    history = docset._history_path(tmp_path, made.slug, "plan", 1)
+    docset._write(history.with_name("plan-v1.tests.md"), tests_text)
+
+    found = trace.coverage(tmp_path, made)
+    assert found.unchecked == ["R1.A2"]
+    assert found.manual_only == ["R2.A1"]

@@ -294,6 +294,8 @@ def _approve(root: Path, args) -> int:
     from whyline.sdlc import record, review
 
     approver = record._git_user(root)
+    for warning in review.approve_warnings(root, args.slug, args.doc):
+        print(f"Warning: {warning}")
     following = review.approve(root, args.slug, args.doc, approver=approver)
     print(f"Approved {args.doc} for {args.slug}")
     print(f"Next: {following.label}" if following is not None else "Next: nothing")

@@ -57106,3 +57106,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 293861cf8a564538936a13859deba475 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T07:34:34.758Z"} -->
+
+## 2026-12-28 — Parse Checks/Test detail lines in trace.checks without modifying whyline_relay.testplan, and expose review.approve_warnings for plan approval dialogs
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** EVD-1
+
+**Because:** Keeping whyline_relay.testplan untouched avoids coupling the relay package to SDLC criteria, while review.approve_warnings lets both DocsScreen ConfirmForm and CLI warn on unchecked criteria without refusing approval or changing review.approve's Stage return type
+
+**Rejected:**
+
+- Changing review.approve return type to include warnings — breaks existing callers expecting Stage | None
+
+**Files:** src/whyline/sdlc/trace.py, src/whyline/sdlc/review.py, src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 4a4965621dd6425596605d4955f845f7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T08:08:15.639Z"} -->
+
+## 2026-12-28 — EVD-1 passes testing: all nine suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** EVD-1
+
+**Because:** Nine parts exit 0; new tests cover bad test ids, several tests, unchecked/manual_only, and approve warnings; code matches the spec
+
+**Files:** src/whyline/sdlc/trace.py
+
+<!-- whyline-event: 8c4ad2c0ad814b6c9d16a4b733be27c4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T08:25:22.640Z"} -->
+
+## 2026-12-28 — EVD-1 approved: trace.checks, Coverage.unchecked/manual_only, plan prompt, approve warnings
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** EVD-1
+
+**Because:** Diff matches spec; bad test ids (;, $(), backticks, .., absolute, missing) get a problem and are never runnable; approval warns without refusing and logs unchecked criteria; all nine suite parts exit 0 on my own run
+
+**Files:** src/whyline/sdlc/trace.py
+
+<!-- whyline-event: c61741724b5847c2859897d3362b91c8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T08:40:18.595Z"} -->

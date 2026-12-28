@@ -15,8 +15,13 @@ _CRITERION = re.compile(
     r"^\s*(?:[-*]\s+)?\W{0,4}(?P<id>(?P<req>R\d+)\.A\d+)\W{0,4}\s*:\s*(?P<text>.*)$"
 )
 _R_NUMBER = re.compile(r"\bR\d+\b")
+_CRITERION_ID = re.compile(r"\bR\d+\.A\d+\b")
 _TITLE_TAG = re.compile(r"\[(R\d+(?:\s*,\s*R\d+)*)\]")
 _REMOVED = re.compile(r"removed in v", re.IGNORECASE)
+_CHECKBOX = re.compile(r"^(?P<indent>\s*)- \[(?P<mark>[ xX])\]\s+(?P<body>.*)$")
+_TEST_ID = re.compile(
+    r"^(?P<path>[A-Za-z0-9_./-]+\.py)(?:::(?P<node>[A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)*))?$"
+)
 
 
 @dataclass
@@ -24,6 +29,14 @@ class Criterion:
     id: str
     requirement: str
     text: str
+
+
+@dataclass
+class Check:
+    scenario: str
+    kind: str
+    tests: tuple[str, ...] = ()
+    problem: str = ""
 
 
 @dataclass
@@ -35,6 +48,8 @@ class Coverage:
     uncovered_tasks: list[str] = field(default_factory=list)
     criteria: list[str] = field(default_factory=list)
     no_criteria: list[str] = field(default_factory=list)
+    unchecked: list[str] = field(default_factory=list)
+    manual_only: list[str] = field(default_factory=list)
 
     def line(self) -> str:
         gaps = set(self.unbuilt) | set(self.untested)
@@ -139,6 +154,90 @@ def test_covers(tests_text: str) -> dict[str, list[str]]:
     return result
 
 
+def _scenario_id(body: str) -> str:
+    head, separator, _ = body.partition(":")
+    if separator:
+        return head.strip()
+    parts = body.split()
+    return parts[0] if parts else ""
+
+
+def _validate_test_id(test_id: str, root: Path | None) -> str:
+    """Return an empty string when `test_id` is safe and exists under `root`, else a problem."""
+    match = _TEST_ID.match(test_id)
+    if not match:
+        return f"invalid test id {test_id!r}"
+    rel = match.group("path")
+    if rel.startswith("/") or ".." in Path(rel).parts:
+        return f"test path outside repository: {test_id!r}"
+    if root is not None:
+        base = Path(root).resolve()
+        candidate = (base / rel).resolve()
+        try:
+            candidate.relative_to(base)
+        except ValueError:
+            return f"test path outside repository: {test_id!r}"
+        if not candidate.is_file():
+            return f"missing test file: {rel}"
+    return ""
+
+
+def checks(tests_text: str, root: Path | None = None) -> dict[str, list[Check]]:
+    """Scenario checks keyed by criterion id, reading `Checks:` and `Test:` detail lines."""
+    lines = tests_text.splitlines()
+    result: dict[str, list[Check]] = {}
+    index = 0
+    while index < len(lines):
+        match = _CHECKBOX.match(lines[index])
+        if match is None:
+            index += 1
+            continue
+        scenario_id = _scenario_id(match.group("body").strip())
+        cursor = index + 1
+        kind = ""
+        crit_ids: list[str] = []
+        raw_tests: list[str] = []
+        while cursor < len(lines):
+            following = lines[cursor]
+            if _CHECKBOX.match(following) or (
+                following.strip() and not following.startswith((" ", "\t"))
+            ):
+                break
+            stripped = following.strip()
+            lower = stripped.lower()
+            if lower.startswith("kind:"):
+                kind = stripped.split(":", 1)[1].strip().lower()
+            elif lower.startswith("checks:"):
+                crit_ids += _CRITERION_ID.findall(stripped.split(":", 1)[1])
+            elif lower.startswith("test:"):
+                for part in stripped.split(":", 1)[1].split(","):
+                    item = part.strip()
+                    if item:
+                        raw_tests.append(item)
+            cursor += 1
+        index = cursor
+        if not crit_ids:
+            continue
+        runnable: list[str] = []
+        problems: list[str] = []
+        if kind != "manual":
+            for test_id in raw_tests:
+                problem = _validate_test_id(test_id, root)
+                if problem:
+                    problems.append(problem)
+                else:
+                    runnable.append(test_id)
+        entry = Check(
+            scenario=scenario_id,
+            kind=kind,
+            tests=tuple(runnable),
+            problem="; ".join(problems),
+        )
+        for crit_id in dict.fromkeys(crit_ids):
+            result.setdefault(crit_id, []).append(entry)
+    return result
+
+
 def _approved_text(docs: Path, docset: DocSet, kind: str) -> str | None:
     doc = docset.document(kind)
     if doc is None or doc["status"] != Status.APPROVED.value:
@@ -186,7 +285,9 @@ def coverage(docs: Path, docset: DocSet) -> Coverage:
 
     task_ids = [task.task_id for task in plan.parse(plan_text)] if plan_text else []
     by_task = plan_covers(plan_text) if plan_text else {}
-    by_test = test_covers(_tests_text(docs, docset))
+    tests_text = _tests_text(docs, docset)
+    by_test = test_covers(tests_text)
+    by_check = checks(tests_text, docs)
     built = {number for numbers in by_task.values() for number in numbers}
     tested = {number for numbers in by_test.values() for number in numbers}
     result = Coverage(total=len(wanted))
@@ -201,4 +302,10 @@ def coverage(docs: Path, docset: DocSet) -> Coverage:
     result.uncovered_tasks = [task for task in task_ids if task not in by_task]
     result.criteria = [crit.id for req in wanted for crit in by_req.get(req, [])]
     result.no_criteria = [number for number in wanted if not by_req.get(number)]
+    result.unchecked = [crit for crit in result.criteria if not by_check.get(crit)]
+    result.manual_only = [
+        crit
+        for crit in result.criteria
+        if by_check.get(crit) and all(c.kind == "manual" for c in by_check[crit])
+    ]
     return result
