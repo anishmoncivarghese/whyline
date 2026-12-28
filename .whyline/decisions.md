@@ -57080,3 +57080,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 9824820dbd4f433ca6b19f680f9f8598 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T06:09:34.078Z"} -->
+
+## 2026-12-28 — Pass PO-6 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** PO-6
+
+**Because:** Only README.md and docs/sdlc.md changed; docs cover criteria, backlog sources, Groom, Accept outcomes, Send back, older sets, and CLI flags/messages match src. All nine suite parts exit 0; two timing tests in tests/test_perf.py failed once under load and passed on isolated rerun.
+
+**Files:** docs/sdlc.md, README.md
+
+<!-- whyline-event: 37311728f8324734b15a3c09f46783e6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T07:27:03.600Z"} -->
+
+## 2026-12-28 — Approve PO-6 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PO-6
+
+**Because:** Diff limited to README.md and docs/sdlc.md; covers criteria, backlog sources, Groom, Accept outcomes, Send back, older sets; tester verified against CLI/source; tests/sdlc passes and docs-only change needs no further suite.
+
+**Files:** docs/sdlc.md, README.md
+
+<!-- whyline-event: 293861cf8a564538936a13859deba475 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T07:34:34.758Z"} -->

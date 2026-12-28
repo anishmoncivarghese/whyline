@@ -122,6 +122,8 @@ whyline docs approve | change | redo | answer | mode <slug> ...
 whyline docs review | findings <slug> <doc>
 whyline docs prd [--history]
 whyline docs trace | export | close | pr <slug>
+whyline docs accept <slug> [--accept | --follow-up "<text>" | --send-back <id> --reason "<why>"]
+whyline docs backlog list | add | set | move | drop | groom
 whyline docs names | home | github <slug>
 whyline docs done | retro <slug>
 whyline docs rules list | add "<text>" | remove <n>
@@ -143,6 +145,78 @@ Blocker.
 tested) and the build record's table. The build record has a Requirements,
 Tasks, Tests and Result table, and *Known gaps* lists every requirement that
 didn't pass.
+
+### Acceptance criteria
+
+The PRD, spec, short spec and design templates include an
+`## Acceptance criteria` section. Every requirement needs at least one
+criterion, numbered `R<n>.A<m>` and written in `Given … when … then …` form:
+
+```markdown
+- R1.A1: Given a signed-out user, when they submit valid credentials, then they land on the dashboard.
+```
+
+Approving a spec, short spec or design is refused if any in-scope requirement
+has no acceptance criterion.
+
+## Product backlog and Groom
+
+The repository's product backlog lives in `docs/product/backlog.md` as a
+Markdown table (`ID`, `Title`, `Outcome`, `Priority`, `Size`, `Source`,
+`Status`). Priorities are `Now`, `Next` and `Later`; sizes are `Small`,
+`Feature` and `Large`; statuses are `open`, `planned:<slug>`, `done` and
+`dropped`.
+
+Items enter the backlog from four sources:
+
+- Typed directly in **Docs → Backlog** or with `whyline docs backlog add`.
+- Promoted from the **Idea Inbox** with **To backlog** (`idea <id>`).
+- Promoted from the **RAAID** tab with **To backlog** (`raaid <id>`).
+- Created as follow-ups during the **Accept** step (`follow-up <slug>`).
+
+Pressing **Plan this** on an open row opens **Relay → Plan** prefilled with its
+title, outcome and size, and marks the row `planned:<slug>` once the document
+set is created.
+
+**Groom** (in **Docs → Backlog**, or `whyline docs backlog groom`) runs one
+read-only Product owner turn over the open `Now` and `Next` items against the
+product PRD's goals and proposes a new order with a one-line reason per item.
+It never edits `backlog.md` on its own: you review the proposal and press
+**Apply** (or pass `--yes` in scripts) to save the new order.
+
+## The Accept step
+
+Once the build record is approved, sets with acceptance criteria enter the
+**Accept** step in **Docs** (or `whyline docs accept <slug>`). It shows a
+criteria evidence table—each criterion, its requirement, the covering test
+scenarios with their state (`passed`, `failed`, `open manual check`, or
+`not run`), and the covering plan tasks. You can also ask the Product owner
+agent for a read-only reading of the table, build record and diff stat: it
+marks each criterion `met`, `not met`, or `can't tell` with a one-line reason.
+The agent never accepts on its own; you choose one of three outcomes:
+
+- **Accept** (`--accept`) marks the set accepted, writes the `## Acceptance`
+  section in the build record, and records a `whyline note`.
+- **Accept with follow-ups** (`--follow-up "<text>"`, repeatable) marks the set
+  accepted, adds each follow-up to `docs/product/backlog.md` (`Next`, `Small`,
+  source `follow-up <slug>`) and as a RAAID action when RAAID is installed,
+  updates the build record, and records a `whyline note`.
+- **Send back** (`--send-back <criterion> --reason "<why>"`) requires at least
+  one criterion and a reason. It unticks the plan tasks covering the affected
+  requirement(s) so the relay can rerun only those tasks, clears any prior
+  acceptance, writes `Sent back <date>: <criteria> — <reason>` into the build
+  record's `## Acceptance` section, and records a `whyline note`.
+
+**Close** refuses to close an unaccepted set that has acceptance criteria
+(`Accept it first, or close with --unaccepted`). Closing with `--unaccepted`
+records `Closed unaccepted on <date>.` in the build record.
+
+### Older sets
+
+Document sets created before acceptance criteria were introduced—with no
+criteria on their in-scope requirements—skip the Accept step automatically and
+can be closed without accepting. In the Done checklist, criteria, estimates and
+evidence lines for older sets appear as `not applicable (older set)`.
 
 ## Plan changes, closing, and pull requests
 

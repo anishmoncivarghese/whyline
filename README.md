@@ -74,9 +74,12 @@ idea → brainstorm → spec and plan → implement → test → review → veri
   for changes at each stop, and **Docs** shows every set, its history and an
   **Export pack** as Word and PDF. See [docs/sdlc.md](docs/sdlc.md).
   Each set has a **Done** checklist that warns and never blocks (Release shows
-  it too), task estimates against actual rounds in the build record, a
-  retrospective whose proposed rules join the plan rules only when you add
-  them, and a warning when one agent both writes and reviews.
+  it too), acceptance criteria (`Given … when … then …`) checked at an
+  **Accept** step (accept, accept with follow-ups, or send back to untick the
+  covering tasks), a product **Backlog** with read-only **Groom**, task
+  estimates against actual rounds in the build record, a retrospective whose
+  proposed rules join the plan rules only when you add them, and a warning when
+  one agent both writes and reviews.
 - **Auto** runs the same pipeline from a one-line request without the review
   stops: it researches, drafts the documents, runs a full preflight check, and
   launches the run. It still stops for a stuck agent, a question it can't
