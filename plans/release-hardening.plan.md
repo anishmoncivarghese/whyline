@@ -48,7 +48,7 @@ Rules every task keeps:
 - The changed-files audit never sends more than 60 files, and never a file outside the repository. SEA-4, `test_changed_audit_is_bounded`.
 - A dependency whose licence can't be read is `unknown`, never treated as fine. SEA-5, `test_unknown_licence_is_flagged`.
 
-- [ ] SEA-1: The commit hook on by default, and offered in Set up
+- [x] SEA-1: The commit hook on by default, and offered in Set up
   Edit `src/whyline/security/settings.py`, `src/whyline/security/hook.py`, `src/whyline/release/config.py`, `src/whyline/console/release_screens.py`, `src/whyline/security/cli.py` and their tests only.
   1. When a release config is written for the first time for a repository (no `[security]` table yet), `pre_commit` is True and the hook is installed (`hook.set_installed`). A config that already has the table is read as it is.
   2. A hook that exists and isn't whyline's (`hook.foreign`) is never replaced. Set up then shows `Another pre-commit hook is installed. Add this line to it: whyline security scan --staged --hook` with **Copy**.
