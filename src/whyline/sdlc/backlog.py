@@ -236,7 +236,10 @@ def add(
     before, items, after = _read(docs)
     if clean_source != "typed":
         for existing in items:
-            if existing.source == clean_source:
+            if clean_source.startswith("follow-up "):
+                if existing.source == clean_source and existing.title == clean_title:
+                    return existing
+            elif existing.source == clean_source:
                 return existing
 
     created = Row(

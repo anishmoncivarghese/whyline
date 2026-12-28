@@ -56947,3 +56947,93 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f6a7b3ebdbd34965b55ff269f73f2464 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T02:41:53.384Z"} -->
+
+## 2026-12-28 — Deduplicate follow-up backlog rows by (source, title) and gate accept stage on criteria presence
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PO-4
+
+**Because:** Multiple follow-ups for one slug share source 'follow-up <slug>', so keying on (source, title) keeps each follow-up distinct while staying idempotent; storing accepted_at/accepted_by on DocSet and checking criteria in next_stage/close lets older sets without criteria skip acceptance
+
+**Rejected:**
+
+- Unique per-item source suffix — would deviate from the required 'follow-up <slug>' source format
+
+**Files:** src/whyline/sdlc/accept.py, src/whyline/sdlc/backlog.py, src/whyline/sdlc/stages.py, src/whyline/sdlc/close.py
+
+<!-- whyline-event: fa3fcf7b9d714113b37a16bcc50cdd9e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T03:14:14.964Z"} -->
+
+## 2026-12-28 — PO-4 tester: passes, all nine suite parts exit 0
+
+**Actor:** claude
+**Role:** tester
+**Task:** PO-4
+
+**Because:** All nine parts exited 0 including tests/sdlc (accept, cli, close, stages)
+
+**Files:** src/whyline/sdlc/accept.py
+
+<!-- whyline-event: 3ce8aca086eb4615a3e91ed59bae5f37 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T04:04:44.530Z"} -->
+
+## 2026-12-28 — PO-4 rejected: accept stage unreachable outside tests
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PO-4
+
+**Because:** stages.next_stage only returns accept when docs is passed, but runner.py:566, review.py:101 and console/docs_screen.py:432 call next_stage(found) without docs, so the Accept stage never appears in the real flow; in auto mode runner.py close() now errors with 'Accept it first' and stalls
+
+**Rejected:**
+
+- approve as-is — test only passes docs explicitly, so spec item 4 is not met in practice
+
+**Files:** src/whyline/sdlc/stages.py
+
+<!-- whyline-event: 6557bbacf6f94021bf53ece2ff4b7784 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T04:15:00.911Z"} -->
+
+## 2026-12-28 — Wire accept stage into runner, review, and docs_screen and pause auto-mode runner at accept
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PO-4
+
+**Because:** Passing docs to next_stage at all three production callers makes the accept stage reachable in the real flow, gating on _approved(docset, 'build-record') prevents accept from firing while a build is still running, and returning waiting for kind=='accept' in runner.run ensures auto mode pauses for human acceptance instead of failing at close()
+
+**Rejected:**
+
+- Auto-accepting in runner.run — violates the rule that only the human decides acceptance
+
+**Files:** src/whyline/sdlc/stages.py, src/whyline/sdlc/runner.py, src/whyline/sdlc/review.py, src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 3e5060d93a514af8982be48b57538a46 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T04:17:16.692Z"} -->
+
+## 2026-12-28 — PO-4 tester: passes, all nine suite parts exit 0
+
+**Actor:** claude
+**Role:** tester
+**Task:** PO-4
+
+**Because:** All nine parts exited 0 including tests/sdlc (accept, cli, close, stages)
+
+**Files:** src/whyline/sdlc/accept.py
+
+<!-- whyline-event: 45082aa8f7d042af90c7e4008f43e44c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T04:33:22.755Z"} -->
+
+## 2026-12-28 — PO-4 approved: accept table, owner.read, decide, stage, close guard and CLI meet the spec
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PO-4
+
+**Because:** All nine suite parts exit 0 in my own run; tests cover never-accepts, send-back scope, follow-up dedupe, close refusal, older-set skip, note and Acceptance section. Accept stage sits after build-record approval rather than literally after release, judged acceptable since it still precedes close.
+
+**Files:** src/whyline/sdlc/accept.py
+
+<!-- whyline-event: 87388a37007a40b5ae105c854835ad6a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T04:55:59.551Z"} -->

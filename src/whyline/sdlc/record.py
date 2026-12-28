@@ -327,6 +327,16 @@ def _effort_markdown(root: Path, docs: Path, docset: DocSet) -> str:
         return ""
 
 
+def _acceptance_markdown(root: Path, docs: Path, docset: DocSet) -> str:
+    """The Acceptance section as markdown, or "" when there are no criteria."""
+    from whyline.sdlc import accept
+
+    try:
+        return accept.acceptance_markdown(root, docs, docset)
+    except Exception:
+        return ""
+
+
 def build_inputs(root: Path, docset: DocSet) -> Path:
     """Write `build-inputs.md` beside the set's documents and return its path."""
     root = Path(root)
@@ -365,6 +375,9 @@ def build_inputs(root: Path, docset: DocSet) -> Path:
     effort_text = _effort_markdown(root, docs, docset)
     if effort_text:
         parts += ["", effort_text]
+    acceptance_text = _acceptance_markdown(root, docs, docset)
+    if acceptance_text:
+        parts += ["", acceptance_text]
     tag = _release_tag(root, docset.build_base)
     if tag:
         parts += ["", "## Release", "", f"Tagged {tag}."]
@@ -525,6 +538,10 @@ def run_build_record(root: Path, slug: str, *, progress=None, cancel_event=None)
         effort_text = _effort_markdown(root, docs, found)
         if effort_text:
             text = text.rstrip() + "\n\n" + effort_text + "\n"
+    if "## Acceptance" not in text:
+        acceptance_text = _acceptance_markdown(root, docs, found)
+        if acceptance_text:
+            text = text.rstrip() + "\n\n" + acceptance_text + "\n"
     runner._finish(
         docs, found, "build-record", text, note=f"drafted by {runner._author(found)}"
     )

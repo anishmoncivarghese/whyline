@@ -131,6 +131,8 @@ class DocSet:
     version: str = ""
     tag: str = ""
     pr_url: str = ""
+    accepted_at: str = ""
+    accepted_by: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -156,6 +158,7 @@ class DocSet:
             for key, value in (
                 ("state", self.state), ("version", self.version),
                 ("tag", self.tag), ("pr_url", self.pr_url),
+                ("accepted_at", self.accepted_at), ("accepted_by", self.accepted_by),
             )
             if value
         }
@@ -307,6 +310,8 @@ def load(root: Path, slug: str) -> DocSet:
             version=str(raw.get("version") or ""),
             tag=str(raw.get("tag") or ""),
             pr_url=str(raw.get("pr_url") or ""),
+            accepted_at=str(raw.get("accepted_at") or ""),
+            accepted_by=str(raw.get("accepted_by") or ""),
         )
     except DocSetError:
         raise

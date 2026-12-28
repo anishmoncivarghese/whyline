@@ -563,7 +563,7 @@ def run(root: Path, slug: str, *, progress=None, cancel_event=None, launcher=Non
             return outcome("cancelled")
         found = docset_mod.load(docs, slug)
         found.design_reviewed = design_reviewed  # not stored: GFR-3 owns this marker
-        stage = next_stage(found)
+        stage = next_stage(found, docs)
         if stage is None:
             return outcome("done", plan_path=_built_plan(docs, found))
         kind = stage.kind
@@ -573,6 +573,8 @@ def run(root: Path, slug: str, *, progress=None, cancel_event=None, launcher=Non
             result = _launch_build(root, docs, found, progress=progress, launcher=launcher)
             result.reviews = tuple(reviews)
             return result
+        if kind == "accept":
+            return outcome("waiting", kind)  # only the user decides acceptance
         if kind == "done" and found.build_base and _record_approved(found):
             if found.mode != docset_mod.Mode.AUTO.value:
                 return outcome("waiting", kind)  # the user presses Close

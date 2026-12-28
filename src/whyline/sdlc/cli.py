@@ -95,6 +95,15 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
 
     close = sub.add_parser("close", help="Close a built feature: archive its plans, mark it released or built")
     close.add_argument("slug")
+    close.add_argument("--unaccepted", action="store_true", help="Close even though the set has not been accepted")
+
+    accept = sub.add_parser("accept", help="Review acceptance criteria evidence and record an acceptance decision")
+    accept.add_argument("slug")
+    accept.add_argument("--accept", dest="do_accept", action="store_true", help="Mark the set accepted")
+    accept.add_argument("--follow-up", dest="follow_ups", action="append", default=[], help="Accept with a follow-up item (repeatable)")
+    accept.add_argument("--send-back", dest="send_back", action="append", default=[], help="Send back a criterion (repeatable)")
+    accept.add_argument("--reason", default="", help="Reason for sending back or accepting")
+    accept.add_argument("--agent", default=None, help="Product owner agent for reading evidence")
 
     pr = sub.add_parser("pr", help="Push the relay branch and open its pull request")
     pr.add_argument("slug")
@@ -379,10 +388,48 @@ def _export(root: Path, args) -> int:
 def _close(root: Path, args) -> int:
     from whyline.sdlc import close
 
-    result = close.close(root, args.slug)
+    unaccepted = bool(getattr(args, "unaccepted", False))
+    result = close.close(root, args.slug, unaccepted=True) if unaccepted else close.close(root, args.slug)
     if result.error:
         return _fail(result.error)
     print(f"Closed {args.slug}: " + (f"released v{result.version}" if result.version else "built"))
+    return EXIT_OK
+
+
+def _accept(root: Path, args) -> int:
+    from whyline.sdlc import accept, docset, owner, record
+
+    docs = _docs(root)
+    found = docset.load(docs, args.slug)
+    do_accept = bool(getattr(args, "do_accept", False))
+    follow_ups = list(getattr(args, "follow_ups", None) or [])
+    send_back = list(getattr(args, "send_back", None) or [])
+    chosen_modes = sum([do_accept, bool(follow_ups), bool(send_back)])
+    if chosen_modes > 1:
+        return _fail("Choose only one of --accept, --follow-up, or --send-back.")
+
+    if chosen_modes == 0:
+        lines = accept.table(root, docs, found)
+        if not lines:
+            print("No acceptance criteria.")
+            return EXIT_OK
+        agent = args.agent or docset.product_owner(found, docs) or "claude"
+        readings = owner.read(root, docs, found, agent=agent)
+        print(accept.format_table(lines, readings=readings))
+        return EXIT_OK
+
+    by = record._git_user(root)
+    if do_accept:
+        outcome = accept.decide(root, docs, found, "accept", by=by, reason=args.reason)
+        print(f"Accepted {args.slug} ({outcome.accepted_at} by {outcome.accepted_by})")
+        return EXIT_OK
+    if follow_ups:
+        outcome = accept.decide(root, docs, found, "follow_ups", by=by, follow_ups=follow_ups, reason=args.reason)
+        print(f"Accepted {args.slug} with {len(outcome.backlog_rows)} follow-up(s)")
+        return EXIT_OK
+    outcome = accept.decide(root, docs, found, "send_back", by=by, criteria=send_back, reason=args.reason)
+    reopened = ", ".join(outcome.reopened_tasks) or "none"
+    print(f"Sent back {args.slug}: reopened {reopened}")
     return EXIT_OK
 
 
@@ -606,7 +653,7 @@ _COMMANDS = {
     "names": _names, "home": _home, "github": _github,
     "list": _list, "show": _show, "start": _start, "prd": _prd, "resume": _resume,
     "approve": _approve, "change": _change, "redo": _redo, "answer": _answer,
-    "close": _close, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
+    "close": _close, "accept": _accept, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
     "backlog": _backlog,
     "mode": _mode, "review": _review, "findings": _findings, "export": _export,
 }

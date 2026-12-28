@@ -98,7 +98,7 @@ def approve(root: Path, slug: str, kind: str, *, approver: str) -> Stage | None:
     record.write_decisions(root, docset_mod.load(docs, slug))
     docset_mod.commit(docs, found, message)
     docset_mod.refresh_out_of_date(docs, found)
-    return next_stage(found)
+    return next_stage(found, docs)
 
 
 def _revise(

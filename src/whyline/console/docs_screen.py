@@ -429,7 +429,7 @@ def available_actions(docs: Path, slug: str, kind: str, editing: bool = False) -
         return {"docs-finished"}
     shown: set[str] = set()
     in_review = doc["status"] == docset.Status.IN_REVIEW.value
-    upcoming = stages.next_stage(found)
+    upcoming = stages.next_stage(found, docs)
     out_of_date = doc["status"] == docset.Status.OUT_OF_DATE.value
     if in_review:
         shown |= {"docs-approve", "docs-changes", "docs-edit", "docs-review-again"}

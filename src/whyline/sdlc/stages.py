@@ -22,6 +22,7 @@ _LABELS = {
     "review": "Review",
     "release": "Release",
     "build-record": "Build record",
+    "accept": "Accept",
     "done": "Done",
 }
 _BUILD = ("implement", "test", "review", "release")
@@ -124,8 +125,10 @@ def _approved(docset: DocSet, kind: str) -> bool:
     return doc is not None and doc["status"] == Status.APPROVED.value
 
 
-def next_stage(docset: DocSet) -> Stage | None:
+def next_stage(docset: DocSet, docs=None) -> Stage | None:
     """The first stage that isn't skipped and isn't approved."""
+    from whyline.sdlc import accept
+
     stages = plan_stages(
         docset.size,
         "description",
@@ -139,6 +142,9 @@ def next_stage(docset: DocSet) -> Stage | None:
         has_document = document_kind in _HAS_DOCUMENT
         if stage.skipped or (has_document and docset.document(document_kind) is None):
             continue
+        if stage.kind == "done" and docs is not None and _approved(docset, "build-record"):
+            if accept.has_criteria(docs, docset) and not docset.accepted_at:
+                return Stage("accept", _LABELS["accept"])
         if not _approved(docset, stage.kind):
             return stage
     return None

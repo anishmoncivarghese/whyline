@@ -49,8 +49,11 @@ def _move(docs: Path, docset: DocSet) -> list[str]:
     return rels
 
 
-def close(root: Path, slug: str) -> CloseResult:
+def close(root: Path, slug: str, *, unaccepted: bool = False) -> CloseResult:
     """The done stage: archive the plans, mark the set released or built, commit in the docs checkout."""
+    from datetime import datetime, timezone
+    from whyline.sdlc import accept
+
     root = Path(root)
     refusal = guard.check(root)
     if refusal:
@@ -60,6 +63,13 @@ def close(root: Path, slug: str) -> CloseResult:
     built = found.document("build-record")
     if built is not None and built["status"] != Status.APPROVED.value:
         return CloseResult(error="Approve the build record before closing the feature.")
+    if accept.has_criteria(docs, found) and not found.accepted_at:
+        if not unaccepted:
+            return CloseResult(error="Accept it first, or close with --unaccepted")
+        today = datetime.now(timezone.utc).isoformat(timespec="seconds")[:10]
+        accept.update_build_record(
+            root, docs, found, decision_line=f"Closed unaccepted on {today}."
+        )
     tag = record._release_tag(root, found.build_base)
     found.state = "released" if tag else "built"
     found.tag = tag
