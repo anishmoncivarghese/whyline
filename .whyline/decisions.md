@@ -57149,3 +57149,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: c61741724b5847c2859897d3362b91c8 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T08:40:18.595Z"} -->
+
+## 2026-12-28 — Match JUnit XML testcases by dotted module/class and prefix-matched parametrised name, storing git HEAD commit and failure reasons on Results
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** EVD-2
+
+**Because:** pytest JUnit XML omits the file attribute under xunit2 and expands parametrised tests into name[param] elements, so matching classname/name with prefix handling and recording commit plus reason/reasons keeps per_criterion values strictly passed|failed|manual|uncovered while preserving failure causes and staleness checks
+
+**Rejected:**
+
+- Encoding failure reasons inside per_criterion string values — breaks callers expecting exact status strings passed|failed|manual|uncovered
+
+**Files:** src/whyline/sdlc/evidence.py
+
+<!-- whyline-event: 3fe8459fb740472ca783949d164ff694 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T09:18:44.538Z"} -->
+
+## 2026-12-28 — EVD-2 passes testing: evidence.py matches spec and all nine suite parts pass
+
+**Actor:** claude
+**Role:** tester
+**Task:** EVD-2
+
+**Because:** test_evidence.py 9 passed; all nine full-suite parts exit 0; code reviewed for run_checks, parametrised matching, skipped/missing as failed, timeout, stale
+
+**Files:** src/whyline/sdlc/evidence.py
+
+<!-- whyline-event: 2b07f8ae7c984b72ae00adcc4d18e76a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T09:34:13.459Z"} -->
+
+## 2026-12-28 — EVD-2 approved: evidence.py and tests meet spec
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** EVD-2
+
+**Because:** run_checks, parametrised/skipped/missing handling, timeout and OSError as failed, config command choice, load and stale all implemented and tested; test_evidence 9 passed and the release/sdlc suite part passes; change adds only two new files
+
+**Files:** src/whyline/sdlc/evidence.py
+
+<!-- whyline-event: 4de9c448323e41c3861f1c3dd499e74b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T09:37:05.421Z"} -->
