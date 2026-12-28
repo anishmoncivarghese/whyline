@@ -56887,3 +56887,63 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 4019029a67f04ec4b736b506ac2ecf22 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-27T20:11:51.673Z"} -->
+
+## 2026-12-27 — Store repo-level product_owner default in docs/product/product.json and apply groom order backwards via backlog.move
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PO-3
+
+**Because:** docs/product/product.json already holds product-level metadata without mutating docset roles when unset, and moving from second-to-last backwards through backlog.move guarantees the exact proposed order across Now and Next rows
+
+**Rejected:**
+
+- Mutating roles in docset.create when no repo default is set — would break existing docset role equality assertions
+
+**Files:** src/whyline/sdlc/owner.py, src/whyline/sdlc/docset.py, src/whyline/sdlc/stages.py
+
+<!-- whyline-event: 4dcaf944d9a942b8befdfcf81b24db0e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-27T20:51:56.487Z"} -->
+
+## 2026-12-28 — Tests drop an inherited WHYLINE_RELAY_IN_PLACE (tests/conftest.py); this belongs in PO-3's commit
+
+**Actor:** claude
+**Role:** lead
+**Task:** PO-3
+
+**Because:** This relay runs in the project folder with that setting on, its agents inherit it, and 8 tests in tests/console/test_relay_worktree.py failed for that reason only. It is an approved addition to PO-3, not scope creep. PO-3 tester: parts 1-4, 6 and 7 already passed; rerun part 5, then run parts 8 and 9.
+
+**Rejected:**
+
+- Commit it separately — the relay pauses on any mid-task commit that is not a plan or settings change
+
+**Files:** tests/conftest.py
+
+<!-- whyline-event: 726cee942f3246cf8664f98ca9360877 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T02:19:00.839Z"} -->
+
+## 2026-12-28 — PO-3 passes testing: all nine suite parts exit 0
+
+**Actor:** claude
+**Role:** tester
+**Task:** PO-3
+
+**Because:** Round 2: parts 1-9 all exited 0 including part 5, which failed in round 1 only on environmental WHYLINE_RELAY_IN_PLACE; the conftest fix resolved it
+
+**Files:** tests/conftest.py
+
+<!-- whyline-event: e4dac894ff2841d48e389add1eeb287d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T02:36:13.009Z"} -->
+
+## 2026-12-28 — PO-3 approved: groom proposes read-only, apply reorders via backlog.move, CLI asks before applying
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PO-3
+
+**Because:** Diff matches the task; tests cover propose-only, unknown rows dropped, unnamed kept, reason cut, apply, stages line, CLI; tests/sdlc and relay console parts pass here, tester ran all nine. No console counterpart for groom in this task, left to a later console task
+
+**Files:** src/whyline/sdlc/owner.py
+
+<!-- whyline-event: f6a7b3ebdbd34965b55ff269f73f2464 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T02:41:53.384Z"} -->

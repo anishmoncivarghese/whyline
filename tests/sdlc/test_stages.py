@@ -170,11 +170,16 @@ def test_stages_line_names_the_roles_in_order_for_each_size():
 
     full = (
         "Roles: Product owner (a) → Writer (b) → Reviewer (c) → Architect (d) → Test planner (e)"
-        " → Implementer (f) → Tester (g) → Code reviewer (h) → Release (i) → Accept (j)"
+        " → Implementer (f) → Tester (g) → Code reviewer (h) → Release (i) → Accept (j, you decide)"
     )
     assert roles_line("large") == full
     assert roles_line("feature") == full.replace(" → Architect (d)", "")
     assert roles_line("small") == full.replace(" → Architect (d)", "")
+
+
+def test_stages_line_defaults_product_owner_and_accept_from_writer():
+    roles_line = stages_line(stages("feature", build=True), {"writer": "claude"}, size="feature").splitlines()[1]
+    assert roles_line == "Roles: Product owner (claude) → Writer (claude) → Accept (claude, you decide)"
 
 
 def test_stages_line_without_size_is_unchanged():

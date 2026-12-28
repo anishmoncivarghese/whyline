@@ -170,6 +170,12 @@ def build_label(counts: tuple[int, int, int, int]) -> str:
     return f"Build ({total} tasks: {small} S, {medium} M, {large} L)"
 
 
+def _role_display(name: str, agent: str) -> str:
+    if name == "Accept" and "you decide" not in agent:
+        return f"{name} ({agent}, you decide)"
+    return f"{name} ({agent})"
+
+
 def stages_line(
     stages: list[Stage],
     roles: dict,
@@ -179,11 +185,11 @@ def stages_line(
     """`PRD (claude, reviewed by codex) → Spec (claude) → …`; skipped stages read `Label — (reason)`.
 
     With `build_counts` (once the plan is approved), Implement reads `Build (<n> tasks: …)`.
-    With `size`, a second `Roles: Product owner (…) → Writer (…) → … → Accept (…)` line follows.
+    With `size`, a second `Roles: Product owner (…) → Writer (…) → … → Accept (…, you decide)` line follows.
     """
     text = _stages_text(stages, roles, build_counts)
     if size is not None and (named := ordered_roles(size, roles)):
-        text += "\nRoles: " + " → ".join(f"{name} ({agent})" for name, agent in named)
+        text += "\nRoles: " + " → ".join(_role_display(name, agent) for name, agent in named)
     return text
 
 
@@ -220,14 +226,25 @@ _DOCUMENT_REVIEWERS = ("reviewer", "prd_reviewer", "spec_reviewer", "design_revi
                        "plan_reviewer", "architect_reviewer")
 
 
+def _role_agent(key: str, roles: dict) -> str:
+    if key == "product_owner":
+        return str(roles.get("product_owner") or roles.get("writer") or "")
+    if key == "accept":
+        return str(roles.get("accept") or roles.get("product_owner") or roles.get("writer") or "")
+    return str(roles.get(key) or "")
+
+
 def ordered_roles(size: Size | str, roles: dict) -> list[tuple[str, str]]:
     """`[(role name, agent), …]` for the roles that apply, in `ROLE_ORDER`."""
     large = Size(size) is Size.LARGE
-    return [
-        (name, str(roles[key]))
-        for key, name, only_large in ROLE_ORDER
-        if roles.get(key) and (large or not only_large)
-    ]
+    found: list[tuple[str, str]] = []
+    for key, name, only_large in ROLE_ORDER:
+        if only_large and not large:
+            continue
+        agent = _role_agent(key, roles)
+        if agent:
+            found.append((name, agent))
+    return found
 
 
 def role_conflicts(roles: dict) -> list[str]:

@@ -197,6 +197,37 @@ def _free_slug(root: Path, name: str) -> str:
     return slug
 
 
+def default_product_owner(root: Path, *, fallback: str = "") -> str:
+    """Repository default product_owner role from docs/product/product.json, else fallback."""
+    value = str(product._meta(Path(root)).get("product_owner") or "").strip()
+    return value or fallback
+
+
+def set_default_product_owner(root: Path, agent: str | None) -> str:
+    """Save (or clear when empty) the repository default product_owner role."""
+    root = Path(root)
+    meta = product._meta(root)
+    cleaned = str(agent or "").strip()
+    if cleaned:
+        meta["product_owner"] = cleaned
+    else:
+        meta.pop("product_owner", None)
+    product._save_meta(root, meta)
+    return cleaned
+
+
+def product_owner(docset: DocSet, root: Path | None = None) -> str:
+    """The product_owner role for a document set, falling back to repo default then writer."""
+    explicit = str(docset.roles.get("product_owner") or "").strip()
+    if explicit:
+        return explicit
+    if root is not None:
+        repo_default = default_product_owner(root)
+        if repo_default:
+            return repo_default
+    return str(docset.roles.get("writer") or "").strip()
+
+
 def create(
     root: Path,
     name: str,
@@ -219,6 +250,11 @@ def create(
     else:
         prd = PrdMode(prd_mode)
     slug = _free_slug(root, name)
+    resolved_roles = dict(roles)
+    if not resolved_roles.get("product_owner"):
+        repo_po = default_product_owner(root)
+        if repo_po:
+            resolved_roles["product_owner"] = repo_po
     docset = DocSet(
         name=name,
         slug=slug,
@@ -227,11 +263,11 @@ def create(
         prd_mode=prd.value,
         prd_major=prd_major,
         build=build,
-        roles=dict(roles),
+        roles=resolved_roles,
         created=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         documents=[
             _new_document(slug, k)
-            for k in documents_for(size, brainstorm_first, prd, bool(roles.get("research_depth")))
+            for k in documents_for(size, brainstorm_first, prd, bool(resolved_roles.get("research_depth")))
         ],
     )
     save(root, docset)

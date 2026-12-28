@@ -140,6 +140,9 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     backlog_drop = backlog_sub.add_parser("drop", help="Drop a backlog item")
     backlog_drop.add_argument("id")
     backlog_drop.add_argument("--reason", required=True, help="Why the item was dropped")
+    backlog_groom = backlog_sub.add_parser("groom", help="Propose a new order for open Now and Next items")
+    backlog_groom.add_argument("--yes", action="store_true", help="Apply the proposed order without asking")
+    backlog_groom.add_argument("--agent", default=None, help="Product owner agent (default: repository product owner or writer)")
 
 
 def _root() -> Path | None:
@@ -498,7 +501,40 @@ def _backlog(root: Path, args) -> int:
         row = backlog.drop(docs, args.id, args.reason)
         print(f"Dropped {row.id}")
         return EXIT_OK
-    print("usage: whyline docs backlog list|add|set|move|drop", file=sys.stderr)
+    if command == "groom":
+        from whyline.console import relay_ops
+        from whyline.sdlc import docset, owner
+
+        agent = (
+            args.agent
+            or docset.default_product_owner(docs)
+            or relay_ops.current_roles(docs).get("writer")
+            or relay_ops.current_roles(docs).get("implementer")
+            or "claude"
+        )
+        proposal = owner.groom(docs, agent=agent)
+        if proposal is None:
+            print("No grooming proposal.")
+            return EXIT_OK
+        by_id = {row.id: row for row in backlog.rows(docs)}
+        for pos, row_id in enumerate(proposal.order, 1):
+            row = by_id.get(row_id)
+            title = row.title if row else row_id
+            reason = proposal.reasons.get(row_id, "")
+            suffix = f" — {reason}" if reason else ""
+            print(f"{pos}. {row_id}: {title}{suffix}")
+        if not args.yes:
+            try:
+                answer = input("Use this order? [y/N] ")
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in ("y", "yes"):
+                print("Order unchanged.")
+                return EXIT_OK
+        owner.apply(docs, proposal)
+        print("Applied proposed order.")
+        return EXIT_OK
+    print("usage: whyline docs backlog list|add|set|move|drop|groom", file=sys.stderr)
     return EXIT_USAGE
 
 

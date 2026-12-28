@@ -186,6 +186,13 @@ def _back_to_the_start_folder():
 
 
 @pytest.fixture(autouse=True)
+def _no_inherited_in_place(monkeypatch):
+    """A relay working in the project folder passes this setting to its agents; tests
+    run by those agents must behave as they do in a plain shell."""
+    monkeypatch.delenv("WHYLINE_RELAY_IN_PLACE", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _no_worktree_of_this_repo(monkeypatch):
     """A test that starts a relay from the checkout must not add a worktree and branch to it."""
     from whyline import worktrees
