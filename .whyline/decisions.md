@@ -57420,3 +57420,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 58ad5986b85d4fa8820fed2378e59023 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T17:01:34.890Z"} -->
+
+## 2026-12-28 — Inbox and 'telegram list' show allowed chats the bot doesn't know
+
+**Actor:** claude
+**Role:** implementer
+**Task:** release-hardening
+
+**Because:** A placeholder chat 123 was allowed but invisible, so release messages went to it and it could only be removed by typing its id
+
+**Rejected:**
+
+- Drop unknown ids automatically — a chat can be missing from known chats for harmless reasons
+
+**Files:** src/whyline/console/inbox_screen.py
+
+<!-- whyline-event: 42ef51a683cf45bfa01d3c330aae429c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T20:31:02.658Z"} -->
