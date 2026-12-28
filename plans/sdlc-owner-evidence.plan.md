@@ -144,7 +144,7 @@ Rules every task keeps:
 - A secret in demo output is redacted before the file is written. EVD-4, `test_demo_output_is_redacted`.
 - A criterion with no check is shown as uncovered, and Accept still lets the user decide. EVD-3, `test_uncovered_criterion_is_shown`.
 
-- [ ] EVD-1: Criteria in the test plan
+- [x] EVD-1: Criteria in the test plan
   Edit `src/whyline/sdlc/trace.py`, the test plan part of the plan-stage prompt in `src/whyline/sdlc/runner.py`, and their tests.
   1. A scenario in the test plan may carry a line `Checks: R1.A1, R1.A2` and, for an automated one, `Test: tests/x/test_y.py::test_name` (one or more, comma separated). Read them from the scenario's detail lines without changing `whyline_relay.testplan`.
   2. `trace.checks(tests_text, root) -> dict[str, list[Check]]` keyed by criterion id. `Check` has `scenario`, `kind` (`auto` or `manual`), `tests: tuple[str, ...]` and `problem: str`. A test id that fails the pattern, or whose file is outside the repository or missing, gets a `problem` and is never returned as runnable.
