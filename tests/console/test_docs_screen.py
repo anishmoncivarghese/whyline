@@ -52,9 +52,10 @@ async def test_lists_product_first_then_sets_and_earlier_plans(tmp_path, library
         screen = pilot.app.screen
         left = _labels(screen.query_one("#docs-left", OptionList))
         assert left[0] == "Product PRD v1.0"
-        assert left[1] == "Document sets"
-        assert left[2].startswith("Job search · Feature")
-        assert left[3:] == ["Earlier plans", "loose"]
+        assert left[1] == "Backlog"
+        assert left[2] == "Document sets"
+        assert left[3].startswith("Job search · Feature")
+        assert left[4:] == ["Earlier plans", "loose"]
         assert screen.entry == "product"
         assert "Ship it." in screen.shown_text
         middle = _labels(screen.query_one("#docs-middle", OptionList))

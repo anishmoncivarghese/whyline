@@ -57037,3 +57037,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 87388a37007a40b5ae105c854835ad6a -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T04:55:59.551Z"} -->
+
+## 2026-12-28 — Dismiss DocsScreen with PlanBacklogResult to prefill RelayPlanScreen and mark planned:<slug> on DocsStart
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PO-5
+
+**Because:** DocsScreen already communicates navigation back to WhylineConsoleApp via dismiss results (HomeResult); carrying row_id/title/outcome/size/docs through _docs_closed -> _open_relay_plan -> _plan_chosen keeps backlog.update tied to actual set creation
+
+**Rejected:**
+
+- Opening RelayPlanScreen directly from DocsScreen — duplicates _open_relay_plan guards and loses the _run_docs_set wiring in WhylineConsoleApp
+
+**Files:** src/whyline/console/docs_screen.py, src/whyline/console/tui.py, src/whyline/console/relay_screens.py
+
+<!-- whyline-event: 1393a9c6cb144ff78d41cdc10fe6fb50 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T05:33:41.078Z"} -->
+
+## 2026-12-28 — PO-5 passes testing: all nine suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** PO-5
+
+**Because:** Full suite split into nine parts all exit 0, including the new backlog/accept tests
+
+**Files:** src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 4f2208c6e1f14291833a582724796750 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T05:53:15.340Z"} -->
+
+## 2026-12-28 — PO-5 approved: Backlog/Accept in Docs, Plan prefill, To backlog buttons
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PO-5
+
+**Because:** Diff matches the task; new tests cover each button, Plan this prefill and planned:<slug> marking, Send back needing criterion and reason, and actions off during a relay; all nine suite parts pass on my own run
+
+**Files:** src/whyline/console/docs_screen.py
+
+<!-- whyline-event: 9824820dbd4f433ca6b19f680f9f8598 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T06:09:34.078Z"} -->

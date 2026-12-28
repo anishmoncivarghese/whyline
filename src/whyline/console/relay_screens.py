@@ -237,9 +237,11 @@ class RelayPlanScreen(ModalScreen):
         pick_files_fn=None,
         legacy_auto: bool | None = None,
         sdlc: bool = False,
+        prefill: object | None = None,
     ) -> None:
         super().__init__()
         self._sdlc = sdlc
+        self._prefill = prefill
         self._pick_files_fn = pick_files_fn
         self._picked: dict[str, Path | None] = {"brainstorm": None, "document": None}
         # The old sources fold into New plan, each with its own Start from.
@@ -654,6 +656,19 @@ class RelayPlanScreen(ModalScreen):
             self.query_one("#rp-check", Button).disabled = True
             self.query_one("#rp-run", Button).disabled = True
             self.query_one("#rp-go", Button).disabled = True
+        if self._prefill is not None:
+            self._apply_prefill(self._prefill)
+
+    def _apply_prefill(self, prefill: object) -> None:
+        name = str(getattr(prefill, "title", "") or getattr(prefill, "name", "") or "").strip()
+        desc = str(getattr(prefill, "outcome", "") or getattr(prefill, "description", "") or name).strip()
+        size = str(getattr(prefill, "size", "") or "").strip().lower()
+        if name:
+            self.query_one("#rp-name", Input).value = name
+        if desc:
+            self.query_one("#rp-description", TextArea).load_text(desc)
+        if size in {val for _, val in _SIZES}:
+            self.query_one("#rp-size", Select).value = size
 
     def _selected_test_planner(self) -> str:
         rp_val = None

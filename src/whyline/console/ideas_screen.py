@@ -409,6 +409,7 @@ class IdeasScreen(ModalScreen):
                 Button("Reopen", id="id-reopen"),
                 Button("Report", id="id-report"),
                 Button("Documents", id="id-documents"),
+                Button("To backlog", id="id-to-backlog"),
                 Button("Excel", id="id-excel"),
                 id="id-more",
             ),
@@ -438,6 +439,7 @@ class IdeasScreen(ModalScreen):
             "id-reopen": self._reopen,
             "id-report": self._report,
             "id-documents": self._documents,
+            "id-to-backlog": self._to_backlog,
             "id-excel": self._excel,
             "id-open": self._open_workbook,
             "id-close": self.dismiss,
@@ -580,6 +582,7 @@ class IdeasScreen(ModalScreen):
             "id-reopen": status == _REOPEN_FROM and "captured" in allowed,
             "id-report": idea is not None,
             "id-documents": idea is not None,
+            "id-to-backlog": idea is not None,
         }
         for button_id, on in enabled.items():
             try:
@@ -806,6 +809,24 @@ class IdeasScreen(ModalScreen):
         if note:
             lines.append(note)
         self._show("\n".join(lines) if lines else "No Word or PDF path.")
+
+    def _to_backlog(self) -> None:
+        idea = self._selected()
+        if idea is None:
+            return
+        from whyline.sdlc import backlog, workspace
+
+        root = Path(getattr(getattr(self.app, "session", None), "root", None) or Path.cwd())
+        try:
+            docs = workspace.docs_root(root)
+        except Exception:
+            docs = root
+        try:
+            row = backlog.from_idea(docs, idea)
+        except Exception as exc:
+            self._show(str(exc) or "could not add to backlog")
+            return
+        self._show(f"Added {row.id} to backlog.")
 
     def _excel(self) -> None:
         result = _invoke(cli.cmd_export, argparse.Namespace())

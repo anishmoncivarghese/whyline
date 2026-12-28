@@ -24,8 +24,8 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
-from whyline.sdlc import close as close_mod
-from whyline.sdlc import docset, done as done_mod, export, github_repo, goldfish, guard, library, stages, templates, trace, workspace
+from whyline.sdlc import accept as accept_mod, backlog as backlog_mod, close as close_mod
+from whyline.sdlc import docset, done as done_mod, export, github_repo, goldfish, guard, library, owner as owner_mod, stages, templates, trace, workspace
 from whyline.sdlc import home as home_mod
 from whyline.sdlc import record as record_mod
 from whyline.sdlc import product as prd
@@ -34,6 +34,8 @@ from whyline.sdlc import review as review_mod
 from whyline.sdlc import runner as runner_mod
 
 PRODUCT = "product"
+BACKLOG = "backlog"
+ACCEPT_KEY = "accept"
 SET_PREFIX = "set:"
 PLAN_PREFIX = "plan:"
 PRD_DOC = "prd"
@@ -42,6 +44,24 @@ NOTHING = "Nothing to show yet."
 _ACTIONS = ("docs-check", "docs-open")
 _ALWAYS_ON = ("docs-history", "docs-export", "docs-close", "docs-rules")
 _SET_ACTIONS = ("docs-close-set", "docs-pr", "docs-switch", "docs-github", "docs-done-open", "docs-retro", "docs-raaid")
+_BACKLOG_ACTIONS = (
+    ("docs-bl-add", "Add"),
+    ("docs-bl-edit", "Edit"),
+    ("docs-bl-up", "Up"),
+    ("docs-bl-down", "Down"),
+    ("docs-bl-now", "Now"),
+    ("docs-bl-next", "Next"),
+    ("docs-bl-later", "Later"),
+    ("docs-bl-drop", "Drop"),
+    ("docs-bl-groom", "Groom"),
+    ("docs-bl-plan", "Plan this"),
+)
+_ACCEPT_ACTIONS = (
+    ("docs-accept-read", "Read again"),
+    ("docs-accept-ok", "Accept"),
+    ("docs-accept-followups", "Accept with follow-ups…"),
+    ("docs-accept-sendback", "Send back…"),
+)
 _REVIEW = (
     ("docs-approve", "Approve"),
     ("docs-changes", "Ask for changes"),
@@ -123,11 +143,22 @@ def finding_comment(finding: object) -> str:
     return f"{finding.section}: {finding.problem} — {finding.fix}"
 
 
+def is_accept_stage(docs: Path, slug: str) -> bool:
+    """True when the document set is waiting at the accept stage."""
+    try:
+        found = docset.load(docs, slug)
+    except docset.DocSetError:
+        return False
+    upcoming = stages.next_stage(found, docs)
+    return upcoming is not None and upcoming.kind == "accept"
+
+
 def left_rows(docs: Path) -> list[Row]:
     rows: list[Row] = []
     product = library.product(docs)
     if product is not None:
         rows.append(Row(PRODUCT, f"Product PRD v{product.version}"))
+    rows.append(Row(BACKLOG, "Backlog"))
     sets = library.sets(docs)
     if sets:
         rows.append(Row("", "Document sets"))
@@ -149,6 +180,23 @@ def middle_rows(docs: Path, entry: str, latest: Callable | None = None) -> list[
             Row(PRD_DOC, f"Product PRD · v{product.version} · {approval}"),
             Row(CHANGELOG_DOC, "Changelog"),
         ]
+    if entry == BACKLOG:
+        items = backlog_mod.rows(docs)
+        rows: list[Row] = []
+        seen_priorities: set[str] = set()
+        for priority in backlog_mod.PRIORITIES:
+            group = [r for r in items if r.priority == priority]
+            if group:
+                seen_priorities.add(priority)
+                rows.append(Row("", priority))
+                for r in group:
+                    rows.append(Row(r.id, f"{r.id} · {r.title} · {r.size} · {r.status}", r.outcome))
+        extras = [r for r in items if r.priority not in seen_priorities]
+        if extras:
+            rows.append(Row("", "Other"))
+            for r in extras:
+                rows.append(Row(r.id, f"{r.id} · {r.title} · {r.size} · {r.status}", r.outcome))
+        return rows
     if entry.startswith(SET_PREFIX):
         try:
             found = docset.load(docs, entry[len(SET_PREFIX):])
@@ -174,6 +222,9 @@ def middle_rows(docs: Path, entry: str, latest: Callable | None = None) -> list[
                 line = coverage_line(docs, found)
                 reason = f"{reason} · {line}" if reason and line else reason or line
             rows.append(Row(doc["kind"], label, reason))
+        upcoming = stages.next_stage(found, docs)
+        if upcoming is not None and upcoming.kind == "accept":
+            rows.append(Row(ACCEPT_KEY, "Accept · waiting for decision"))
         return rows
     if entry.startswith(PLAN_PREFIX):
         slug = entry[len(PLAN_PREFIX):]
@@ -320,11 +371,27 @@ def document_text(docs: Path, entry: str, key: str) -> str:
             return _read(docs / prd.PRODUCT_DIR / prd.CHANGELOG)
         now = prd.current(docs)
         return prd.body(now.text) if now is not None else NOTHING
+    if entry == BACKLOG:
+        items = backlog_mod.rows(docs)
+        row = next((r for r in items if r.id == key), None)
+        if row is None:
+            return "No backlog items yet. Use Add to create one."
+        parts = [
+            f"# {row.id}: {row.title}",
+            "",
+            f"**Priority:** {row.priority} · **Size:** {row.size} · **Status:** {row.status} · **Source:** {row.source}",
+        ]
+        if row.outcome:
+            parts += ["", row.outcome]
+        return "\n".join(parts)
     if entry.startswith(SET_PREFIX):
         try:
             found = docset.load(docs, entry[len(SET_PREFIX):])
         except docset.DocSetError as error:
             return str(error)
+        if key == ACCEPT_KEY:
+            lines = accept_mod.table(docs, docs, found)
+            return "# Accept\n\n" + accept_mod.format_table(lines)
         doc = found.document(key)
         if doc is not None and _prd_update(docs, found, key):
             return prd_update_text(docs, found)
@@ -890,6 +957,251 @@ class ReviewForm(ModalScreen):
         self.dismiss(None)
 
 
+@dataclass(frozen=True)
+class PlanBacklogResult:
+    """Docs closes with this when Plan this is pressed on a backlog row."""
+
+    row_id: str
+    title: str
+    outcome: str
+    size: str
+    docs: Path
+
+
+class BacklogItemForm(ModalScreen):
+    """Add or edit a backlog row. Dismisses with (title, outcome, priority, size) or None."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    BacklogItemForm { align: center middle; }
+    #bl-form { width: 80; height: auto; border: round $accent; background: $surface; padding: 1 2; }
+    #bl-outcome { height: 6; }
+    #bl-error { height: auto; color: $error; }
+    """
+
+    def __init__(
+        self,
+        *,
+        heading: str = "Add backlog item",
+        title: str = "",
+        outcome: str = "",
+        priority: str = "Later",
+        size: str = "Feature",
+    ) -> None:
+        super().__init__()
+        self._heading = heading
+        self._title = title
+        self._outcome = outcome
+        self._priority = priority if priority in backlog_mod.PRIORITIES else "Later"
+        self._item_size = size if size in backlog_mod.SIZES else "Feature"
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(
+            Static(self._heading),
+            Input(value=self._title, placeholder="Title", id="bl-title"),
+            TextArea(self._outcome, id="bl-outcome"),
+            Select([(p, p) for p in backlog_mod.PRIORITIES], value=self._priority, allow_blank=False, id="bl-priority"),
+            Select([(s, s) for s in backlog_mod.SIZES], value=self._item_size, allow_blank=False, id="bl-size"),
+            Static("", id="bl-error"),
+            Horizontal(
+                Button("Save", id="bl-save", variant="primary"),
+                Button("Cancel", id="bl-cancel"),
+            ),
+            id="bl-form",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "bl-cancel":
+            self.dismiss(None)
+            return
+        if event.button.id == "bl-save":
+            title = self.query_one("#bl-title", Input).value.strip()
+            if not title:
+                self.query_one("#bl-error", Static).update("Title cannot be empty.")
+                return
+            outcome = self.query_one("#bl-outcome", TextArea).text.strip()
+            priority = str(self.query_one("#bl-priority", Select).value)
+            size = str(self.query_one("#bl-size", Select).value)
+            self.dismiss((title, outcome, priority, size))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class BacklogDropForm(ModalScreen):
+    """Ask for a reason to drop a backlog row. Dismisses with reason or None."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    BacklogDropForm { align: center middle; }
+    #bl-drop-box { width: 70; height: auto; border: round $accent; background: $surface; padding: 1 2; }
+    #bl-drop-error { height: auto; color: $error; }
+    """
+
+    def __init__(self, row_id: str, title: str) -> None:
+        super().__init__()
+        self._row_id = row_id
+        self._title = title
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(
+            Static(f"Drop {self._row_id}: {self._title}"),
+            Input(placeholder="Reason for dropping", id="bl-drop-reason"),
+            Static("", id="bl-drop-error"),
+            Horizontal(
+                Button("Drop", id="bl-drop-ok", variant="warning"),
+                Button("Cancel", id="bl-drop-cancel"),
+            ),
+            id="bl-drop-box",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "bl-drop-cancel":
+            self.dismiss(None)
+            return
+        if event.button.id == "bl-drop-ok":
+            reason = self.query_one("#bl-drop-reason", Input).value.strip()
+            if not reason:
+                self.query_one("#bl-drop-error", Static).update("Reason cannot be empty.")
+                return
+            self.dismiss(reason)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class GroomProposalScreen(ModalScreen):
+    """Show the product owner's proposed backlog order with reasons. Dismisses with True or False."""
+
+    BINDINGS = [("escape", "keep", "Keep mine")]
+    DEFAULT_CSS = """
+    GroomProposalScreen { align: center middle; }
+    #groom-box { width: 88; height: auto; max-height: 85%; border: round $accent; background: $surface; padding: 1 2; }
+    #groom-list { height: auto; max-height: 24; }
+    """
+
+    def __init__(self, proposal: owner_mod.Proposal, titles: dict[str, str]) -> None:
+        super().__init__()
+        self._proposal = proposal
+        self._titles = titles
+
+    def compose(self) -> ComposeResult:
+        lines = []
+        for idx, item in enumerate(self._proposal.items, 1):
+            title = self._titles.get(item.id, "")
+            head = f"{idx}. {item.id}" + (f" · {title}" if title else "")
+            if item.reason:
+                head += f" — {item.reason}"
+            lines.append(head)
+        yield Vertical(
+            Static("Proposed backlog order"),
+            VerticalScroll(Static("\n".join(lines) or "No items.", markup=False), id="groom-list"),
+            Horizontal(
+                Button("Use this order", id="groom-apply", variant="primary"),
+                Button("Keep mine", id="groom-keep"),
+            ),
+            id="groom-box",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(event.button.id == "groom-apply")
+
+    def action_keep(self) -> None:
+        self.dismiss(False)
+
+
+class FollowUpsForm(ModalScreen):
+    """One follow-up per line. Dismisses with list[str] or None."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    FollowUpsForm { align: center middle; }
+    #fu-box { width: 80; height: auto; border: round $accent; background: $surface; padding: 1 2; }
+    #fu-text { height: 8; }
+    #fu-error { height: auto; color: $error; }
+    """
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(
+            Static("Accept with follow-ups (one per line)"),
+            TextArea(id="fu-text"),
+            Static("", id="fu-error"),
+            Horizontal(
+                Button("Accept with follow-ups", id="fu-ok", variant="primary"),
+                Button("Cancel", id="fu-cancel"),
+            ),
+            id="fu-box",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "fu-cancel":
+            self.dismiss(None)
+            return
+        if event.button.id == "fu-ok":
+            items = [line.strip() for line in self.query_one("#fu-text", TextArea).text.splitlines() if line.strip()]
+            if not items:
+                self.query_one("#fu-error", Static).update("Enter at least one follow-up.")
+                return
+            self.dismiss(items)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class SendBackForm(ModalScreen):
+    """Tick criteria and type a reason. Dismisses with (criteria, reason) or None."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    SendBackForm { align: center middle; }
+    #sb-box { width: 84; height: auto; max-height: 85%; border: round $accent; background: $surface; padding: 1 2; }
+    #sb-criteria { height: auto; max-height: 12; }
+    #sb-reason { height: 6; }
+    #sb-error { height: auto; color: $error; }
+    """
+
+    def __init__(self, lines: list) -> None:
+        super().__init__()
+        self._lines = list(lines)
+
+    def compose(self) -> ComposeResult:
+        options = [(f"{line.criterion_id}: {line.text}", line.criterion_id, False) for line in self._lines]
+        yield Vertical(
+            Static("Send back: tick the criteria and type the reason"),
+            SelectionList(*options, id="sb-criteria"),
+            TextArea(id="sb-reason"),
+            Static("", id="sb-error"),
+            Horizontal(
+                Button("Send back", id="sb-ok", variant="warning"),
+                Button("Cancel", id="sb-cancel"),
+            ),
+            id="sb-box",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "sb-cancel":
+            self.dismiss(None)
+            return
+        if event.button.id == "sb-ok":
+            criteria = [str(c) for c in self.query_one("#sb-criteria", SelectionList).selected]
+            reason = self.query_one("#sb-reason", TextArea).text.strip()
+            if not criteria:
+                self.query_one("#sb-error", Static).update("Select at least one criterion.")
+                return
+            if not reason:
+                self.query_one("#sb-error", Static).update("Type a reason.")
+                return
+            self.dismiss((criteria, reason))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 def _option(row: Row) -> Option:
     text = Text(row.label)
     if row.reason:
@@ -916,6 +1228,10 @@ class DocsScreen(ModalScreen):
     #docs-actions { height: auto; }
     #docs-review { height: auto; }
     #docs-review Button { min-width: 6; padding: 0 1; }
+    #docs-backlog { height: auto; }
+    #docs-backlog Button { min-width: 5; padding: 0 1; }
+    #docs-accept { height: auto; }
+    #docs-accept Button { min-width: 6; padding: 0 1; }
     #docs-also { height: auto; color: $text-muted; }
     """
 
@@ -942,8 +1258,16 @@ class DocsScreen(ModalScreen):
         open_home: bool = False,
         resume: bool = False,
         home_options: dict | None = None,
+        backlog: object = backlog_mod,
+        owner: object = owner_mod,
+        accept: object = accept_mod,
+        readings: dict[str, dict] | None = None,
     ) -> None:
         super().__init__()
+        self._backlog = backlog
+        self._owner = owner
+        self._accept = accept
+        self._readings: dict[str, dict] = dict(readings or {})
         self._open_home_on_mount = open_home
         self._resume_on_mount = resume
         self._home_options = dict(home_options or {})
@@ -1003,6 +1327,8 @@ class DocsScreen(ModalScreen):
             Static("", id="docs-also"),
             Static("", id="docs-done"),
             Horizontal(*[Button(label, id=bid) for bid, label in _REVIEW], id="docs-review"),
+            Horizontal(*[Button(label, id=bid) for bid, label in _BACKLOG_ACTIONS], id="docs-backlog"),
+            Horizontal(*[Button(label, id=bid) for bid, label in _ACCEPT_ACTIONS], id="docs-accept"),
             Horizontal(
                 Button("Check", id="docs-check"),
                 Button("Open file", id="docs-open"),
@@ -1076,6 +1402,22 @@ class DocsScreen(ModalScreen):
             wanted = set_actions(self.docs, self._slug())
         for button_id in _SET_ACTIONS:
             self.query_one(f"#{button_id}", Button).display = button_id in wanted
+        show_bl = self.entry == BACKLOG and self.refusal is None and not self._busy
+        for button_id, _ in _BACKLOG_ACTIONS:
+            btn = self.query_one(f"#{button_id}", Button)
+            btn.display = show_bl
+            needs_row = button_id not in ("docs-bl-add", "docs-bl-groom")
+            btn.disabled = (not show_bl) or (needs_row and not self.key)
+        show_acc = (
+            self.entry.startswith(SET_PREFIX)
+            and is_accept_stage(self.docs, self._slug())
+            and self.refusal is None
+            and not self._busy
+        )
+        for button_id, _ in _ACCEPT_ACTIONS:
+            btn = self.query_one(f"#{button_id}", Button)
+            btn.display = show_acc
+            btn.disabled = not show_acc
 
     def _prd_moved(self) -> bool:
         """True when the selected document is a PRD update the product PRD has moved past."""
@@ -1098,8 +1440,14 @@ class DocsScreen(ModalScreen):
         middle = self.query_one("#docs-middle", OptionList)
         middle.clear_options()
         middle.add_options([_option(r) for r in rows])
-        keys = [r.key for r in rows]
-        self.select_document(kind if kind in keys else (keys[0] if keys else ""))
+        keys = [r.key for r in rows if r.key]
+        if kind in keys:
+            chosen = kind
+        elif entry.startswith(SET_PREFIX) and ACCEPT_KEY in keys:
+            chosen = ACCEPT_KEY
+        else:
+            chosen = keys[0] if keys else ""
+        self.select_document(chosen)
         self._refresh_done()
 
     def select_document(self, key: str) -> None:
@@ -1110,8 +1458,20 @@ class DocsScreen(ModalScreen):
             if middle.get_option_at_index(index).id == key:
                 middle.highlighted = index
                 break
-        self.show(document_text(self.docs, self.entry, key) if key else NOTHING)
+        if self.entry.startswith(SET_PREFIX) and key == ACCEPT_KEY:
+            self.show(self._accept_text(self._slug()))
+        else:
+            self.show(document_text(self.docs, self.entry, key) if key else NOTHING)
         self._show_findings()
+
+    def _accept_text(self, slug: str) -> str:
+        try:
+            found = docset.load(self.docs, slug)
+        except docset.DocSetError as error:
+            return str(error)
+        lines = self._accept.table(self.root, self.docs, found)
+        readings = self._readings.get(slug, {})
+        return "# Accept\n\n" + self._accept.format_table(lines, readings=readings)
 
     def _hide_history(self) -> None:
         self.history_picks = []
@@ -1175,6 +1535,8 @@ class DocsScreen(ModalScreen):
         if self.entry == PRODUCT:
             name = prd.CHANGELOG if self.key == CHANGELOG_DOC else prd.PRD_FILE
             return self.docs / prd.PRODUCT_DIR / name
+        if self.entry == BACKLOG:
+            return self._backlog.path_for(self.docs)
         if self.entry.startswith(SET_PREFIX):
             try:
                 found = docset.load(self.docs, self.entry[len(SET_PREFIX):])
@@ -1226,6 +1588,10 @@ class DocsScreen(ModalScreen):
                 self._opener(path)
         elif button_id in dict(_REVIEW):
             self._review_action(button_id)
+        elif button_id in dict(_BACKLOG_ACTIONS):
+            self._backlog_action(button_id)
+        elif button_id in dict(_ACCEPT_ACTIONS):
+            self._accept_action(button_id)
 
     def _slug(self) -> str:
         return self.entry[len(SET_PREFIX):]
@@ -1282,6 +1648,225 @@ class DocsScreen(ModalScreen):
                 self._sync_buttons()
         elif button_id == "docs-finished":
             self.finish_editing()
+
+    def _owner_agent(self, found: object | None = None) -> str:
+        roles = getattr(found, "roles", None) or {}
+        if roles.get("reviewer"):
+            return str(roles["reviewer"])
+        if roles.get("writer"):
+            return str(roles["writer"])
+        return str(getattr(getattr(self.app, "session", None), "agent", None) or "claude")
+
+    def _backlog_row(self, row_id: str) -> object | None:
+        return next((r for r in self._backlog.rows(self.docs) if r.id == row_id), None)
+
+    def _backlog_action(self, button_id: str) -> None:
+        if self.entry != BACKLOG or self.refusal is not None or self._busy:
+            return
+        status = self.query_one("#docs-status", Static)
+        if button_id == "docs-bl-add":
+            def added(result) -> None:
+                if not result:
+                    return
+                title, outcome, priority, size = result
+                try:
+                    created = self._backlog.add(
+                        self.docs, title=title, outcome=outcome, priority=priority, size=size
+                    )
+                except Exception as exc:
+                    status.update(str(exc))
+                    return
+                status.update(f"Added {created.id}.")
+                self.select_entry(BACKLOG, created.id)
+
+            self.app.push_screen(BacklogItemForm(heading="Add backlog item"), added)
+            return
+
+        if button_id == "docs-bl-groom":
+            docs = self.docs
+            agent = self._owner_agent()
+            titles = {r.id: r.title for r in self._backlog.rows(docs)}
+
+            def show_proposal(proposal: object) -> None:
+                if proposal is None:
+                    status.update("Nothing to groom.")
+                    return
+
+                def decided(use_order: bool | None) -> None:
+                    if not use_order:
+                        status.update("Kept your order.")
+                        return
+                    try:
+                        self._owner.apply(docs, proposal)
+                    except Exception as exc:
+                        status.update(str(exc))
+                        return
+                    status.update("Applied proposed order.")
+                    self.select_entry(BACKLOG, self.key)
+
+                self.app.push_screen(GroomProposalScreen(proposal, titles), decided)
+
+            self._work("Grooming backlog…", lambda progress: self._owner.groom(docs, agent=agent),
+                       then=show_proposal)
+            return
+
+        row = self._backlog_row(self.key) if self.key else None
+        if row is None:
+            return
+
+        if button_id == "docs-bl-edit":
+            def edited(result) -> None:
+                if not result:
+                    return
+                title, outcome, priority, size = result
+                try:
+                    self._backlog.update(
+                        self.docs, row.id, title=title, outcome=outcome, priority=priority, size=size
+                    )
+                except Exception as exc:
+                    status.update(str(exc))
+                    return
+                status.update(f"Updated {row.id}.")
+                self.select_entry(BACKLOG, row.id)
+
+            self.app.push_screen(
+                BacklogItemForm(
+                    heading=f"Edit {row.id}",
+                    title=row.title,
+                    outcome=row.outcome,
+                    priority=row.priority,
+                    size=row.size,
+                ),
+                edited,
+            )
+            return
+
+        if button_id in ("docs-bl-up", "docs-bl-down"):
+            items = self._backlog.rows(self.docs)
+            idx = next((i for i, item in enumerate(items) if item.id == row.id), None)
+            if idx is None:
+                return
+            if button_id == "docs-bl-up":
+                if idx == 0:
+                    return
+                before_id = items[idx - 1].id
+            else:
+                if idx + 1 >= len(items):
+                    return
+                if idx + 2 < len(items) and items[idx + 2].priority == items[idx + 1].priority:
+                    before_id = items[idx + 2].id
+                else:
+                    before_id = None
+            try:
+                self._backlog.move(self.docs, row.id, before_id)
+            except Exception as exc:
+                status.update(str(exc))
+                return
+            self.select_entry(BACKLOG, row.id)
+            return
+
+        if button_id in ("docs-bl-now", "docs-bl-next", "docs-bl-later"):
+            priority = {"docs-bl-now": "Now", "docs-bl-next": "Next", "docs-bl-later": "Later"}[button_id]
+            try:
+                self._backlog.update(self.docs, row.id, priority=priority)
+            except Exception as exc:
+                status.update(str(exc))
+                return
+            status.update(f"{row.id} → {priority}.")
+            self.select_entry(BACKLOG, row.id)
+            return
+
+        if button_id == "docs-bl-drop":
+            def dropped(reason: str | None) -> None:
+                if not reason:
+                    return
+                try:
+                    self._backlog.drop(self.docs, row.id, reason)
+                except Exception as exc:
+                    status.update(str(exc))
+                    return
+                status.update(f"Dropped {row.id}.")
+                self.select_entry(BACKLOG, row.id)
+
+            self.app.push_screen(BacklogDropForm(row.id, row.title), dropped)
+            return
+
+        if button_id == "docs-bl-plan":
+            self.dismiss(
+                PlanBacklogResult(
+                    row_id=row.id,
+                    title=row.title,
+                    outcome=row.outcome,
+                    size=row.size,
+                    docs=self.docs,
+                )
+            )
+
+    def _accept_action(self, button_id: str) -> None:
+        if not self.entry.startswith(SET_PREFIX) or self.refusal is not None or self._busy:
+            return
+        slug, root, docs = self._slug(), self.root, self.docs
+        try:
+            found = docset.load(docs, slug)
+        except docset.DocSetError as error:
+            self.query_one("#docs-status", Static).update(str(error))
+            return
+
+        if button_id == "docs-accept-read":
+            agent = self._owner_agent(found)
+
+            def read_call(progress) -> object:
+                readings = self._owner.read(root, docs, found, agent=agent)
+                self._readings[slug] = readings
+                return SimpleNamespace(state="read", message=f"Read {len(readings)} criterion(s).")
+
+            self._work("Reading acceptance evidence…", read_call)
+            return
+
+        if button_id == "docs-accept-ok":
+            readings = self._readings.get(slug)
+            self._work(
+                "Accepting…",
+                lambda progress: self._accept.decide(
+                    root, docs, found, "accept", by=self._approver, readings=readings
+                ),
+            )
+            return
+
+        if button_id == "docs-accept-followups":
+            readings = self._readings.get(slug)
+
+            def submitted(items: list[str] | None) -> None:
+                if not items:
+                    return
+                self._work(
+                    "Accepting with follow-ups…",
+                    lambda progress: self._accept.decide(
+                        root, docs, found, "follow_ups", by=self._approver,
+                        follow_ups=items, readings=readings,
+                    ),
+                )
+
+            self.app.push_screen(FollowUpsForm(), submitted)
+            return
+
+        if button_id == "docs-accept-sendback":
+            lines = self._accept.table(root, docs, found)
+            readings = self._readings.get(slug)
+
+            def sent_back(result: tuple[list[str], str] | None) -> None:
+                if not result:
+                    return
+                criteria, reason = result
+                self._work(
+                    "Sending back…",
+                    lambda progress: self._accept.decide(
+                        root, docs, found, "send_back", by=self._approver,
+                        criteria=criteria, reason=reason, readings=readings,
+                    ),
+                )
+
+            self.app.push_screen(SendBackForm(lines), sent_back)
 
     def _set_action(self, button_id: str) -> None:
         if button_id == "docs-switch" and self.entry.startswith(SET_PREFIX):
@@ -1401,10 +1986,10 @@ class DocsScreen(ModalScreen):
             self.app.push_screen(RaaidItemScreen(raaid_items(root, ids, slug), root))
         elif key == "accepted":
             accept = _optional("whyline.sdlc.accept")
-            if accept is None or not hasattr(accept, "accept"):
-                status.update("Accept isn't available yet.")
+            if accept is not None and hasattr(accept, "accept"):
+                self._work("Accepting…", lambda progress: accept.accept(root, slug, approver=self._approver))
                 return
-            self._work("Accepting…", lambda progress: accept.accept(root, slug, approver=self._approver))
+            self.select_entry(self.entry, ACCEPT_KEY)
         elif key == "record":
             self._work("Building the record…", lambda progress: self._build_record(root, slug, progress))
 

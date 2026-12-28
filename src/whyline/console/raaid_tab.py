@@ -815,6 +815,7 @@ class RaaidPanel(Vertical):
                 yield Button("Copy", id="raaid-copy")
                 yield Button("Fix it", id="raaid-fix-it")
                 yield Button("Don't fix", id="raaid-dont-fix")
+                yield Button("To backlog", id="raaid-to-backlog")
             yield Static("", id="raaid-detail", markup=False)
 
     def on_mount(self) -> None:
@@ -1088,11 +1089,12 @@ class RaaidPanel(Vertical):
         copy_btn = self.query_one("#raaid-copy", Button)
         fix_btn = self.query_one("#raaid-fix-it", Button)
         dont_fix_btn = self.query_one("#raaid-dont-fix", Button)
+        to_backlog_btn = self.query_one("#raaid-to-backlog", Button)
 
         if item is None:
             detail_widget.update("")
             open_btn.disabled = True
-            for btn in (edit_btn, close_btn, reopen_btn, copy_btn, fix_btn, dont_fix_btn):
+            for btn in (edit_btn, close_btn, reopen_btn, copy_btn, fix_btn, dont_fix_btn, to_backlog_btn):
                 btn.display = False
             return
 
@@ -1110,6 +1112,7 @@ class RaaidPanel(Vertical):
             and item.fix_status in ("none", "fix_failed")
         )
         dont_fix_btn.display = item.status == "open" and item.fix_status == "to_fix"
+        to_backlog_btn.display = item.kind == Kind.ACTION
 
         lines = [
             f"Title: {item.title}",
@@ -1229,12 +1232,35 @@ class RaaidPanel(Vertical):
         elif bid == "raaid-dont-fix":
             self._untick_selected()
             event.stop()
+        elif bid == "raaid-to-backlog":
+            self._to_backlog()
+            event.stop()
         elif bid == "raaid-rounds-copy-all":
             self._copy_rounds_all()
             event.stop()
         elif bid == "raaid-rounds-copy-one":
             self._copy_rounds_selected()
             event.stop()
+
+    def _to_backlog(self) -> None:
+        item = self._selected_item()
+        if item is None or item.kind != Kind.ACTION:
+            return
+        from whyline.sdlc import backlog, workspace
+
+        if not hasattr(backlog, "from_raaid"):
+            self._set_status("Backlog RAAID import is not available.")
+            return
+        try:
+            docs = workspace.docs_root(self._root)
+        except Exception:
+            docs = self._root
+        try:
+            row = backlog.from_raaid(docs, item)
+        except Exception as exc:
+            self._set_status(str(exc) or "Could not add to backlog.")
+            return
+        self._set_status(f"Added {row.id} to backlog.")
 
     def _open_add(
         self,

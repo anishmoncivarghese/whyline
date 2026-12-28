@@ -6149,7 +6149,7 @@ class WhylineConsoleApp(App):
         except Exception:
             return []
 
-    def _open_relay_plan(self) -> None:
+    def _open_relay_plan(self, *, prefill: object | None = None) -> None:
         if self._refuse_in_home():
             return
         if not relay_ops.relay_agents(self.session.root):
@@ -6170,23 +6170,35 @@ class WhylineConsoleApp(App):
         from whyline import account
         from whyline.console.relay_screens import RelayPlanScreen
 
+        self._pending_backlog_plan = prefill
         self.push_screen(
             RelayPlanScreen(
                 self.session.root,
                 account.agent_status(self.session.root),
                 self.session.agent or "claude",
                 sdlc=True,
+                prefill=prefill,
             ),
             self._plan_chosen,
         )
 
     def _plan_chosen(self, result) -> None:
+        pending_backlog = getattr(self, "_pending_backlog_plan", None)
+        self._pending_backlog_plan = None
         if result is None:
             self._end_run_flow("Run cancelled.")
             return
         from whyline.console.relay_screens import DocsStart
 
         if isinstance(result, DocsStart):
+            if pending_backlog is not None and getattr(pending_backlog, "row_id", ""):
+                try:
+                    from whyline.sdlc import backlog, workspace
+
+                    docs = getattr(pending_backlog, "docs", None) or workspace.docs_root(self.session.root)
+                    backlog.update(docs, pending_backlog.row_id, status=f"planned:{result.slug}")
+                except Exception:
+                    pass
             self._run_docs_set(result)
             return
         if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], plan_job.AutoRunRequest):
@@ -6311,10 +6323,13 @@ class WhylineConsoleApp(App):
         )
 
     def _docs_closed(self, result: object) -> None:
-        """Docs closes with a HomeResult when the project home was chosen: switch to its
-        root, ask about GitHub there, then carry on with the set."""
-        from whyline.console.docs_screen import HomeResult
+        """Docs closes with a HomeResult when the project home was chosen, or
+        PlanBacklogResult when Plan this was pressed on a backlog row."""
+        from whyline.console.docs_screen import HomeResult, PlanBacklogResult
 
+        if isinstance(result, PlanBacklogResult):
+            self._open_relay_plan(prefill=result)
+            return
         if not isinstance(result, HomeResult):
             return
         if result.changed:
