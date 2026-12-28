@@ -25,7 +25,7 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from whyline.sdlc import accept as accept_mod, backlog as backlog_mod, close as close_mod
-from whyline.sdlc import docset, done as done_mod, export, github_repo, goldfish, guard, library, owner as owner_mod, stages, templates, trace, workspace
+from whyline.sdlc import docset, done as done_mod, evidence as evidence_mod, export, github_repo, goldfish, guard, library, owner as owner_mod, stages, templates, trace, workspace
 from whyline.sdlc import home as home_mod
 from whyline.sdlc import record as record_mod
 from whyline.sdlc import product as prd
@@ -57,6 +57,7 @@ _BACKLOG_ACTIONS = (
     ("docs-bl-plan", "Plan this"),
 )
 _ACCEPT_ACTIONS = (
+    ("docs-accept-checks", "Run checks"),
     ("docs-accept-read", "Read again"),
     ("docs-accept-ok", "Accept"),
     ("docs-accept-followups", "Accept with follow-ups…"),
@@ -1209,6 +1210,48 @@ def _option(row: Row) -> Option:
     return Option(text, id=row.key or None, disabled=not row.key)
 
 
+class ManualFailForm(ModalScreen):
+    """Ask for a failure note for a manual check. Dismisses with the note, or None."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    ManualFailForm { align: center middle; }
+    #mf-box { width: 70; height: auto; border: round $accent; background: $surface; padding: 1 2; }
+    #mf-note { width: 1fr; }
+    #mf-error { color: $error; height: auto; }
+    """
+
+    def __init__(self, scenario_id: str) -> None:
+        super().__init__()
+        self._scenario_id = scenario_id
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(
+            Static(f"Mark {self._scenario_id} failed", id="mf-title"),
+            Input(placeholder="Failure note (required)", id="mf-note"),
+            Static("", id="mf-error"),
+            Horizontal(
+                Button("Mark failed", id="mf-ok", variant="primary"),
+                Button("Cancel", id="mf-cancel"),
+            ),
+            id="mf-box",
+        )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "mf-cancel":
+            self.dismiss(None)
+            return
+        note = self.query_one("#mf-note", Input).value.strip()
+        if not note:
+            self.query_one("#mf-error", Static).update("A failure note is required.")
+            return
+        self.dismiss(note)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 class DocsScreen(ModalScreen):
     """Closes with None. Opens on `set_slug` and `kind` when given."""
 
@@ -1232,6 +1275,10 @@ class DocsScreen(ModalScreen):
     #docs-backlog Button { min-width: 5; padding: 0 1; }
     #docs-accept { height: auto; }
     #docs-accept Button { min-width: 6; padding: 0 1; }
+    #docs-manual-checks { height: auto; }
+    .manual-row { height: auto; }
+    .manual-row Static { width: 1fr; }
+    .manual-row Button { min-width: 6; padding: 0 1; margin-left: 1; }
     #docs-also { height: auto; color: $text-muted; }
     """
 
@@ -1261,13 +1308,17 @@ class DocsScreen(ModalScreen):
         backlog: object = backlog_mod,
         owner: object = owner_mod,
         accept: object = accept_mod,
+        evidence: object = evidence_mod,
         readings: dict[str, dict] | None = None,
     ) -> None:
         super().__init__()
         self._backlog = backlog
         self._owner = owner
         self._accept = accept
+        self._evidence = evidence
         self._readings: dict[str, dict] = dict(readings or {})
+        self._manual_scenarios: list = []
+        self._manual_round = 0
         self._open_home_on_mount = open_home
         self._resume_on_mount = resume
         self._home_options = dict(home_options or {})
@@ -1319,7 +1370,10 @@ class DocsScreen(ModalScreen):
                 OptionList(id="docs-middle"),
                 VerticalScroll(
                     OptionList(id="docs-versions"),
-                    Markdown("", id="docs-text"), Static("", id="docs-findings"), id="docs-right"
+                    Markdown("", id="docs-text"),
+                    Vertical(id="docs-manual-checks"),
+                    Static("", id="docs-findings"),
+                    id="docs-right",
                 ),
                 id="docs-columns",
             ),
@@ -1459,10 +1513,77 @@ class DocsScreen(ModalScreen):
                 middle.highlighted = index
                 break
         if self.entry.startswith(SET_PREFIX) and key == ACCEPT_KEY:
-            self.show(self._accept_text(self._slug()))
+            slug = self._slug()
+            self.show(self._accept_text(slug))
+            self._show_manual_checks(slug)
+            self._maybe_run_accept_checks(slug)
         else:
+            self._clear_manual_checks()
             self.show(document_text(self.docs, self.entry, key) if key else NOTHING)
         self._show_findings()
+
+    def _clear_manual_checks(self) -> None:
+        self._manual_scenarios = []
+        box = self.query_one("#docs-manual-checks", Vertical)
+        box.remove_children()
+        box.display = False
+
+    def _show_manual_checks(self, slug: str) -> None:
+        box = self.query_one("#docs-manual-checks", Vertical)
+        box.remove_children()
+        self._manual_scenarios = []
+        try:
+            found = docset.load(self.docs, slug)
+        except docset.DocSetError:
+            box.display = False
+            return
+        getter = getattr(self._accept, "manual_scenarios", accept_mod.manual_scenarios)
+        scenarios = list(getter(self.root, self.docs, found))
+        self._manual_scenarios = scenarios
+        if not scenarios:
+            box.display = False
+            return
+        self._manual_round += 1
+        tag = self._manual_round
+        rows: list = [Static("Manual checks", classes="manual-title")]
+        for idx, scenario in enumerate(scenarios):
+            label = f"{scenario.id}: {scenario.title} ({scenario.state})"
+            rows.append(
+                Horizontal(
+                    Static(label, markup=False),
+                    Button("Passed", id=f"docs-manual-pass-{tag}-{idx}"),
+                    Button("Failed", id=f"docs-manual-fail-{tag}-{idx}"),
+                    classes="manual-row",
+                )
+            )
+        box.display = True
+        box.mount(*rows)
+
+    def _maybe_run_accept_checks(self, slug: str) -> None:
+        if self.refusal is not None:
+            return
+        try:
+            found = docset.load(self.docs, slug)
+        except docset.DocSetError:
+            return
+        current = self._evidence.load(self.docs, slug)
+        if current is not None and not self._evidence.stale(self.root, current):
+            return
+        root, docs = self.root, self.docs
+
+        def work() -> None:
+            try:
+                self._evidence.run_checks(root, docs, found)
+            except Exception:
+                return
+            self.app.call_from_thread(self._refresh_accept_view, slug)
+
+        self.run_worker(work, thread=True, exclusive=True, group="docs-accept-checks")
+
+    def _refresh_accept_view(self, slug: str) -> None:
+        if self.entry == SET_PREFIX + slug and self.key == ACCEPT_KEY:
+            self.show(self._accept_text(slug))
+            self._show_manual_checks(slug)
 
     def _accept_text(self, slug: str) -> str:
         try:
@@ -1592,6 +1713,8 @@ class DocsScreen(ModalScreen):
             self._backlog_action(button_id)
         elif button_id in dict(_ACCEPT_ACTIONS):
             self._accept_action(button_id)
+        elif button_id.startswith("docs-manual-pass-") or button_id.startswith("docs-manual-fail-"):
+            self._manual_check_action(button_id)
 
     def _slug(self) -> str:
         return self.entry[len(SET_PREFIX):]
@@ -1830,11 +1953,26 @@ class DocsScreen(ModalScreen):
             self.query_one("#docs-status", Static).update(str(error))
             return
 
+        if button_id == "docs-accept-checks":
+            def checks_call(progress) -> object:
+                res = self._evidence.run_checks(root, docs, found)
+                return SimpleNamespace(
+                    state="checked",
+                    message=f"Checked {len(res.per_criterion)} criterion(s).",
+                )
+
+            self._work("Running checks…", checks_call)
+            return
+
         if button_id == "docs-accept-read":
             agent = self._owner_agent(found)
 
             def read_call(progress) -> object:
-                readings = self._owner.read(root, docs, found, agent=agent)
+                loaded = self._evidence.load(docs, slug)
+                if self._owner is owner_mod:
+                    readings = self._owner.read(root, docs, found, agent=agent, results=loaded)
+                else:
+                    readings = self._owner.read(root, docs, found, agent=agent)
                 self._readings[slug] = readings
                 return SimpleNamespace(state="read", message=f"Read {len(readings)} criterion(s).")
 
@@ -1885,6 +2023,50 @@ class DocsScreen(ModalScreen):
                 )
 
             self.app.push_screen(SendBackForm(lines), sent_back)
+
+    def _manual_check_action(self, button_id: str) -> None:
+        if not self.entry.startswith(SET_PREFIX) or self.key != ACCEPT_KEY or self._busy or self.refusal is not None:
+            return
+        parts = button_id.split("-")
+        if len(parts) < 5:
+            return
+        action = parts[2]
+        try:
+            idx = int(parts[-1])
+        except ValueError:
+            return
+        if idx < 0 or idx >= len(self._manual_scenarios):
+            return
+        scenario = self._manual_scenarios[idx]
+        slug, root, docs = self._slug(), self.root, self.docs
+        try:
+            found = docset.load(docs, slug)
+        except docset.DocSetError as error:
+            self.query_one("#docs-status", Static).update(str(error))
+            return
+        marker = getattr(self._accept, "mark_manual", accept_mod.mark_manual)
+        if action == "pass":
+            try:
+                marker(root, docs, found, scenario.id, passed=True)
+            except Exception as error:
+                self.query_one("#docs-status", Static).update(str(error))
+                return
+            self.query_one("#docs-status", Static).update(f"Marked {scenario.id} passed.")
+            self._refresh_accept_view(slug)
+            return
+
+        def failed(note: str | None) -> None:
+            if not note:
+                return
+            try:
+                marker(root, docs, found, scenario.id, passed=False, note=note)
+            except Exception as error:
+                self.query_one("#docs-status", Static).update(str(error))
+                return
+            self.query_one("#docs-status", Static).update(f"Marked {scenario.id} failed.")
+            self._refresh_accept_view(slug)
+
+        self.app.push_screen(ManualFailForm(scenario.id), failed)
 
     def _set_action(self, button_id: str) -> None:
         if button_id == "docs-switch" and self.entry.startswith(SET_PREFIX):

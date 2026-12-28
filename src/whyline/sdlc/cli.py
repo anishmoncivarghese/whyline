@@ -105,6 +105,9 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     accept.add_argument("--reason", default="", help="Reason for sending back or accepting")
     accept.add_argument("--agent", default=None, help="Product owner agent for reading evidence")
 
+    check = sub.add_parser("check", help="Run acceptance checks and print the results table")
+    check.add_argument("slug")
+
     pr = sub.add_parser("pr", help="Push the relay branch and open its pull request")
     pr.add_argument("slug")
     pr.add_argument("--yes", action="store_true", help="Do not ask for confirmation")
@@ -411,7 +414,8 @@ def _accept(root: Path, args) -> int:
         return _fail("Choose only one of --accept, --follow-up, or --send-back.")
 
     if chosen_modes == 0:
-        lines = accept.table(root, docs, found)
+        results = accept.ensure_results(root, docs, found)
+        lines = accept.table(root, docs, found, results=results)
         if not lines:
             print("No acceptance criteria.")
             return EXIT_OK
@@ -432,6 +436,17 @@ def _accept(root: Path, args) -> int:
     outcome = accept.decide(root, docs, found, "send_back", by=by, criteria=send_back, reason=args.reason)
     reopened = ", ".join(outcome.reopened_tasks) or "none"
     print(f"Sent back {args.slug}: reopened {reopened}")
+    return EXIT_OK
+
+
+def _check(root: Path, args) -> int:
+    from whyline.sdlc import accept, docset, evidence
+
+    docs = _docs(root)
+    found = docset.load(docs, args.slug)
+    results = evidence.run_checks(root, docs, found)
+    lines = accept.table(root, docs, found, results=results)
+    print(accept.format_table(lines))
     return EXIT_OK
 
 
@@ -655,7 +670,7 @@ _COMMANDS = {
     "names": _names, "home": _home, "github": _github,
     "list": _list, "show": _show, "start": _start, "prd": _prd, "resume": _resume,
     "approve": _approve, "change": _change, "redo": _redo, "answer": _answer,
-    "close": _close, "accept": _accept, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
+    "close": _close, "accept": _accept, "check": _check, "pr": _pr, "trace": _trace, "done": _done, "retro": _retro, "rules": _rules,
     "backlog": _backlog,
     "mode": _mode, "review": _review, "findings": _findings, "export": _export,
 }

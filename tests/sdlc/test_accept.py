@@ -329,3 +329,167 @@ def test_review_approve_build_record_returns_accept_stage(repo):
     upcoming = review.approve(repo, "login", "build-record", approver="Alice")
     assert upcoming is not None
     assert upcoming.kind == "accept"
+
+
+def test_uncovered_criterion_is_shown(repo):
+    spec_path = repo / "docs/sdlc/login/spec.md"
+    spec_path.write_text(
+        SPEC + "- R2.A2: Locked account cannot sign in.\n",
+        encoding="utf-8",
+    )
+    (repo / "plans/login.tests.md").write_text(
+        """# Tests
+
+- [x] S-1: [R1] Valid sign-in redirects
+  covers: T-1
+  kind: auto
+  Checks: R1.A1
+  Test: tests/test_login.py::test_signin
+""",
+        encoding="utf-8",
+    )
+    found = docset.load(repo, "login")
+    lines = accept.table(repo, repo, found)
+    by_id = {line.criterion_id: line for line in lines}
+    assert "R2.A2" in by_id
+    assert by_id["R2.A2"].result == "uncovered"
+    rendered = accept.format_table(lines)
+    assert "| R2.A2 | R2 |" in rendered
+    assert "| uncovered |" in rendered
+
+
+def test_mismatch_flag_and_single_raaid_issue(repo):
+    from whyline import handoff
+    from whyline.raaid import store as raaid_store
+    from whyline.sdlc import evidence
+
+    handoff.create(
+        repo,
+        task="T-1",
+        from_actor="claude",
+        to_actor="codex",
+        status="passed",
+        summary="all tests pass",
+    )
+    results = evidence.Results(
+        per_criterion={"R1.A1": "failed", "R1.A2": "manual", "R2.A1": "passed"},
+        ran_at="2026-01-01T00:00:00+00:00",
+    )
+    found = docset.load(repo, "login")
+
+    first = accept.table(repo, repo, found, results=results)
+    second = accept.table(repo, repo, found, results=results)
+
+    by_id = {line.criterion_id: line for line in first}
+    assert by_id["R1.A1"].result == "failed"
+    assert by_id["R1.A1"].flag == "tester said passed"
+    assert by_id["R2.A1"].flag == ""
+    assert "tester said passed" in accept.format_table(second)
+
+    issues = [
+        item
+        for item in raaid_store.load(repo)
+        if item.key == "evidence-mismatch:login:R1.A1"
+    ]
+    assert len(issues) == 1
+    assert issues[0].kind.value == "issue"
+
+
+def test_stale_results_rerun_and_owner_read_receives_results(repo, monkeypatch):
+    from whyline.sdlc import evidence
+
+    found = docset.load(repo, "login")
+    calls: list[str] = []
+
+    def fake_run_checks(root, docs, ds, **kwargs):
+        calls.append(ds.slug)
+        res = evidence.Results(
+            per_criterion={"R1.A1": "passed", "R1.A2": "manual", "R2.A1": "failed"},
+            ran_at="2026-01-01T00:00:00+00:00",
+            commit=_git(repo, "rev-parse", "HEAD"),
+        )
+        ev_dir = evidence.folder(docs, ds.slug)
+        ev_dir.mkdir(parents=True, exist_ok=True)
+        (ev_dir / evidence.RESULTS_FILE).write_text(
+            __import__("json").dumps(res.to_dict()), encoding="utf-8"
+        )
+        return res
+
+    monkeypatch.setattr(evidence, "run_checks", fake_run_checks)
+
+    # No results yet -> runs checks
+    res1 = accept.ensure_results(repo, repo, found)
+    assert calls == ["login"]
+    assert res1.per_criterion["R1.A1"] == "passed"
+
+    # Fresh results -> does not rerun
+    accept.ensure_results(repo, repo, found)
+    assert calls == ["login"]
+
+    # New commit -> stale -> reruns checks
+    (repo / "app.py").write_text("v3\n", encoding="utf-8")
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-qm", "advance head")
+    res2 = accept.ensure_results(repo, repo, found)
+    assert calls == ["login", "login"]
+
+    # owner.read receives whyline's results
+    run, seen = _fake_run("R1.A1: met — passed\nR1.A2: can't tell — manual\nR2.A1: not met — failed\n")
+    owner.read(repo, repo, found, agent="claude", run_fn=run, results=res2)
+    assert "evidence-results" in seen[0][1]
+    assert "R2.A1: failed" in seen[0][1]
+
+
+def test_manual_pass_and_fail_written_to_test_plan(repo):
+    found = docset.load(repo, "login")
+    accept.mark_manual(repo, repo, found, "S-2", passed=False, note="session lost on refresh")
+    text = (repo / "plans/login.tests.md").read_text(encoding="utf-8")
+    assert "- [ ] S-2:" in text
+    assert "note: FAILED session lost on refresh" in text
+
+    accept.mark_manual(repo, repo, found, "S-2", passed=True)
+    text = (repo / "plans/login.tests.md").read_text(encoding="utf-8")
+    assert "- [x] S-2:" in text
+
+
+def test_cli_docs_check_runs_checks_and_prints_table(repo, capsys, monkeypatch):
+    from whyline.sdlc import evidence
+
+    def fake_run_checks(root, docs, ds, **kwargs):
+        return evidence.Results(
+            per_criterion={"R1.A1": "passed", "R1.A2": "manual", "R2.A1": "failed"},
+            ran_at="2026-01-01T00:00:00+00:00",
+        )
+
+    monkeypatch.setattr(evidence, "run_checks", fake_run_checks)
+    rc = cli.main(["docs", "check", "login"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "| Criterion |" in out
+    assert "| Check |" in out
+    assert "| Result |" in out
+    assert "R1.A1" in out
+    assert "passed" in out
+
+
+def test_build_record_acceptance_section_has_criterion_check_result(repo):
+    from whyline.sdlc import evidence
+
+    found = docset.load(repo, "login")
+    ev_dir = evidence.folder(repo, found.slug)
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    res = evidence.Results(
+        per_criterion={"R1.A1": "passed", "R1.A2": "manual", "R2.A1": "failed"},
+        ran_at="2026-01-01T00:00:00+00:00",
+    )
+    (ev_dir / evidence.RESULTS_FILE).write_text(
+        __import__("json").dumps(res.to_dict()), encoding="utf-8"
+    )
+    accept.update_build_record(repo, repo, found)
+    record_text = (repo / "docs/sdlc/login/build-record.md").read_text(encoding="utf-8")
+    assert "## Acceptance" in record_text
+    assert "| Criterion |" in record_text
+    assert "| Check |" in record_text
+    assert "| Result |" in record_text
+    assert "passed" in record_text
+    assert "failed" in record_text

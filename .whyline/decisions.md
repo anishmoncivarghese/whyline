@@ -57192,3 +57192,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 4de9c448323e41c3861f1c3dd499e74b -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T09:37:05.421Z"} -->
+
+## 2026-12-28 — Deduplicate evidence mismatch RAAID issues by key evidence-mismatch:<slug>:<criterion> and keep format_table compatible with existing Criterion/Requirement columns
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** EVD-3
+
+**Because:** raaid_store.add deduplicates on key so repeated table renders raise only one issue per criterion, and adding Check and Result columns to format_table while adding a compact format_evidence_table for PR bodies satisfies both the build record and PR table specs without breaking existing callers
+
+**Rejected:**
+
+- Tracking raised mismatch issues in memory or a separate state file — loses deduplication across runs and duplicates RAAID's built-in key deduplication
+
+**Files:** src/whyline/sdlc/accept.py
+
+<!-- whyline-event: aed821a8eaee4ac89233bb1e18be3b16 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T10:10:33.353Z"} -->
+
+## 2026-12-28 — EVD-3 passes testing: all nine suite parts exit 0
+
+**Actor:** claude
+**Role:** tester
+**Task:** EVD-3
+
+**Because:** Full suite in nine parts passed; diff covers table results, mismatch flag, ensure_results at Accept, PR body and build record tables
+
+**Files:** src/whyline/sdlc/accept.py
+
+<!-- whyline-event: c071fb12d6f945a5b6131e2ba74316a6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T10:28:05.863Z"} -->
+
+## 2026-12-28 — EVD-3 approved: results, mismatch flag, ensure_results at Accept, manual pass/fail, PR and build record tables
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** EVD-3
+
+**Because:** Diff matches the task; tests cover uncovered criterion, mismatch flag with a single RAAID issue, stale rerun, manual pass/fail on the test plan, CLI check, PR and build record tables; all nine suite parts exit 0 on my own run
+
+**Files:** src/whyline/sdlc/accept.py
+
+<!-- whyline-event: c725f1844286467c8ac8485e5b7777eb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T10:45:17.159Z"} -->

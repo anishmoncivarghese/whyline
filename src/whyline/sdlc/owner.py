@@ -218,13 +218,25 @@ def _normalize_verdict(raw: str) -> str:
     return "can't tell"
 
 
-def _read_prompt(table_text: str, build_record_text: str, diff_stat: str) -> str:
-    return (
-        f"{READ_INSTRUCTIONS}\n\n"
-        f"<data name=\"criteria-table\">\n{table_text}\n</data>\n\n"
-        f"<data name=\"build-record\">\n{build_record_text}\n</data>\n\n"
-        f"<data name=\"diff-stat\">\n{diff_stat}\n</data>\n"
+def _read_prompt(
+    table_text: str,
+    build_record_text: str,
+    diff_stat: str,
+    results_text: str = "",
+) -> str:
+    parts = [
+        READ_INSTRUCTIONS,
+        f"<data name=\"criteria-table\">\n{table_text}\n</data>",
+    ]
+    if results_text:
+        parts.append(f"<data name=\"evidence-results\">\n{results_text}\n</data>")
+    parts.extend(
+        [
+            f"<data name=\"build-record\">\n{build_record_text}\n</data>",
+            f"<data name=\"diff-stat\">\n{diff_stat}\n</data>",
+        ]
     )
+    return "\n\n".join(parts) + "\n"
 
 
 def _parse_readings(reply: str | None, criterion_ids: list[str]) -> dict[str, Reading]:
@@ -248,6 +260,20 @@ def _parse_readings(reply: str | None, criterion_ids: list[str]) -> dict[str, Re
     }
 
 
+def _format_results(results) -> str:
+    if results is None:
+        return ""
+    lines = []
+    if results.ran_at:
+        lines.append(f"Ran at: {results.ran_at}")
+    if results.reason:
+        lines.append(f"Run error: {results.reason}")
+    for cid, status in results.per_criterion.items():
+        reason = results.reasons.get(cid, "")
+        lines.append(f"- {cid}: {status}" + (f" ({reason})" if reason else ""))
+    return "\n".join(lines)
+
+
 def read(
     root: Path,
     docs: Path,
@@ -255,13 +281,15 @@ def read(
     *,
     agent: str,
     run_fn: Callable | None = None,
+    results=None,
 ) -> dict[str, Reading]:
-    """One read-only turn given the criteria table, build record, and diff stat."""
+    """One read-only turn given the criteria table, whyline's results, build record, and diff stat."""
     from whyline.relaychat import agent_choice, ask
-    from whyline.sdlc import accept, docset as docset_mod, record
+    from whyline.sdlc import accept, docset as docset_mod, evidence, record
 
     root, docs = Path(root), Path(docs)
-    lines = accept.table(root, docs, docset)
+    loaded = results if results is not None else evidence.load(docs, docset.slug)
+    lines = accept.table(root, docs, docset, results=loaded)
     if not lines:
         return {}
 
@@ -289,6 +317,6 @@ def read(
     except docset_mod.DocSetError:
         diff_stat = "No diff stat available."
 
-    prompt = _read_prompt(table_text, build_record_text, diff_stat)
+    prompt = _read_prompt(table_text, build_record_text, diff_stat, _format_results(loaded))
     reply = _ask(root, agent, argv, prompt, run_fn)
     return _parse_readings(reply, [line.criterion_id for line in lines])

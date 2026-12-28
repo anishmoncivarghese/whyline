@@ -577,6 +577,9 @@ def run(root: Path, slug: str, *, progress=None, cancel_event=None, launcher=Non
             result.reviews = tuple(reviews)
             return result
         if kind == "accept":
+            from whyline.sdlc import accept
+
+            accept.ensure_results(root, docs, found)
             return outcome("waiting", kind)  # only the user decides acceptance
         if kind == "done" and found.build_base and _record_approved(found):
             if found.mode != docset_mod.Mode.AUTO.value:

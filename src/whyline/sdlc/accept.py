@@ -8,12 +8,13 @@ from pathlib import Path
 import re
 from typing import Iterable
 
-from whyline import decisions
-from whyline.sdlc import backlog, docset as docset_mod, record, trace
+from whyline import decisions, events, handoff, ledger, paths
+from whyline.sdlc import backlog, docset as docset_mod, evidence, record, trace
 from whyline.sdlc.docset import DocSet
 
 DECISIONS = ("accept", "follow_ups", "send_back")
 _CHECKED_RE = re.compile(r"- \[[xX]\]")
+_PASSED_STATUSES = (handoff.TERMINAL_STATUSES - {"cancelled", "canceled"}) | {"passed"}
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,8 @@ class ScenarioState:
     id: str
     title: str
     state: str
+    kind: str = ""
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,9 @@ class Line:
     text: str
     scenarios: tuple[ScenarioState, ...]
     tasks: tuple[str, ...]
+    checks: tuple[str, ...] = ()
+    result: str = "uncovered"
+    flag: str = ""
 
 
 @dataclass(frozen=True)
@@ -67,8 +73,106 @@ def has_criteria(docs: Path, docset: DocSet) -> bool:
     return any(by_req.get(req) for req in wanted)
 
 
-def table(root: Path, docs: Path, docset: DocSet) -> list[Line]:
-    """One line per criterion with its requirement, covering scenarios + state, and covering tasks."""
+def _passed_handoff_tasks(root: Path) -> set[str]:
+    """Task ids whose relay handoff in the ledger claimed a pass."""
+    ledger_path = paths.ledger_path(Path(root))
+    if not ledger_path.is_file():
+        return set()
+    skip = (events.INSTRUCTION, events.FILE_TOUCHED, events.SESSION_STARTED, events.SESSION_ENDED)
+    try:
+        all_events, _ = ledger.read_all(ledger_path, skip_types=skip)
+    except OSError:
+        return set()
+    passed: set[str] = set()
+    for ev in all_events:
+        if ev.get("type") != events.HANDOFF:
+            continue
+        status = str(ev.get("status", "")).strip().lower()
+        task = str(ev.get("task", "")).strip()
+        if task and status in _PASSED_STATUSES:
+            passed.add(task)
+    return passed
+
+
+def _add_mismatch_raaid_issue(
+    root: Path, slug: str, criterion_id: str, tasks: tuple[str, ...]
+):
+    try:
+        from whyline.raaid import store as raaid_store
+    except ImportError:
+        return None
+    task_list = ", ".join(tasks) or "covering task"
+    return raaid_store.add(
+        root,
+        "issue",
+        f"{criterion_id}: tester said passed, but whyline checks failed",
+        detail=f"Criterion {criterion_id} in {slug} failed whyline evidence checks despite a passing handoff for {task_list}.",
+        source={"type": "manual", "ref": f"evidence:{slug}:{criterion_id}"},
+        set=slug,
+        key=f"evidence-mismatch:{slug}:{criterion_id}",
+        by="whyline",
+    )
+
+
+def ensure_results(
+    root: Path,
+    docs: Path,
+    docset: DocSet,
+    *,
+    run=None,
+) -> evidence.Results:
+    """Return fresh evidence results, running `evidence.run_checks` when absent or stale."""
+    root, docs = Path(root), Path(docs)
+    current = evidence.load(docs, docset.slug)
+    if current is not None and not evidence.stale(root, current):
+        return current
+    kwargs = {"run": run} if run is not None else {}
+    return evidence.run_checks(root, docs, docset, **kwargs)
+
+
+def _check_labels(entries: list[trace.Check]) -> tuple[str, ...]:
+    labels: list[str] = []
+    for entry in entries:
+        if entry.kind == "manual":
+            labels.append(f"{entry.scenario} (manual)")
+        elif entry.tests:
+            labels.extend(entry.tests)
+        else:
+            labels.append(entry.scenario)
+    return tuple(labels)
+
+
+def _criterion_result(
+    cid: str,
+    entries: list[trace.Check],
+    scenario_map: dict[str, ScenarioState],
+    results: evidence.Results | None,
+) -> str:
+    if results is not None and cid in results.per_criterion:
+        raw = results.per_criterion[cid]
+        if raw != "manual":
+            return raw
+    if not entries:
+        return "uncovered"
+    auto_entries = [e for e in entries if e.kind != "manual"]
+    if not auto_entries:
+        states = [scenario_map[e.scenario].state for e in entries if e.scenario in scenario_map]
+        if any(st == "failed" for st in states):
+            return "failed"
+        if states and all(st == "passed" for st in states):
+            return "passed"
+        return "manual"
+    return "not run"
+
+
+def table(
+    root: Path,
+    docs: Path,
+    docset: DocSet,
+    *,
+    results: evidence.Results | None = None,
+) -> list[Line]:
+    """One line per criterion with its requirement, covering scenarios + state, checks, result, and tasks."""
     from whyline_relay import plan, testplan
 
     root, docs = Path(root), Path(docs)
@@ -93,16 +197,36 @@ def table(root: Path, docs: Path, docset: DocSet) -> list[Line]:
         by_task = {}
     scenarios = testplan.parse(tests_text) if tests_text else []
     by_test = trace.test_covers(tests_text) if tests_text else {}
+    by_check = trace.checks(tests_text or "", root) if tests_text else {}
+    scenario_states = {
+        s.id: ScenarioState(
+            s.id,
+            s.title,
+            _scenario_state(s),
+            kind=getattr(s, "kind", "") or "",
+            note=getattr(s, "note", "") or "",
+        )
+        for s in scenarios
+    }
+    loaded_results = results if results is not None else evidence.load(docs, docset.slug)
+    passed_tasks = _passed_handoff_tasks(root)
 
     lines: list[Line] = []
     for req in wanted:
         for crit in by_req.get(req, []):
             tasks = tuple(t for t, numbers in by_task.items() if req in numbers)
             cases = tuple(
-                ScenarioState(s.id, s.title, _scenario_state(s))
+                scenario_states[s.id]
                 for s in scenarios
                 if req in by_test.get(s.id, [])
             )
+            entries = by_check.get(crit.id, [])
+            check_labels = _check_labels(entries)
+            crit_result = _criterion_result(crit.id, entries, scenario_states, loaded_results)
+            flag = ""
+            if crit_result == "failed" and any(t in passed_tasks for t in tasks):
+                flag = "tester said passed"
+                _add_mismatch_raaid_issue(root, docset.slug, crit.id, tasks)
             lines.append(
                 Line(
                     criterion_id=crit.id,
@@ -110,9 +234,67 @@ def table(root: Path, docs: Path, docset: DocSet) -> list[Line]:
                     text=crit.text,
                     scenarios=cases,
                     tasks=tasks,
+                    checks=check_labels,
+                    result=crit_result,
+                    flag=flag,
                 )
             )
     return lines
+
+
+def manual_scenarios(root: Path, docs: Path, docset: DocSet) -> list[ScenarioState]:
+    """Return manual scenarios from the set's test plan."""
+    from whyline_relay import testplan
+
+    root, docs = Path(root), Path(docs)
+    tests_text = record._read(root, docset.slug, tests=True)
+    if tests_text is None:
+        tests_text = trace._tests_text(docs, docset)
+    if not tests_text:
+        return []
+    return [
+        ScenarioState(
+            s.id,
+            s.title,
+            _scenario_state(s),
+            kind=getattr(s, "kind", "") or "",
+            note=getattr(s, "note", "") or "",
+        )
+        for s in testplan.parse(tests_text)
+        if (getattr(s, "kind", "") or "").lower() == "manual"
+    ]
+
+
+def mark_manual(
+    root: Path,
+    docs: Path,
+    docset: DocSet,
+    scenario_id: str,
+    *,
+    passed: bool,
+    note: str = "",
+) -> Path:
+    """Mark a manual scenario Passed or Failed on the test plan file via whyline_relay.testplan."""
+    from whyline_relay import testplan
+
+    root, docs = Path(root), Path(docs)
+    paths_to_update: list[Path] = []
+    for base in (root, docs):
+        candidate = docset_mod.plan_file(base, docset.slug, tests=True)
+        if candidate is not None and candidate.is_file():
+            if candidate.resolve() not in {p.resolve() for p in paths_to_update}:
+                paths_to_update.append(candidate)
+    if not paths_to_update:
+        raise docset_mod.DocSetError(f"No test plan file found for {docset.slug}.")
+
+    for path in paths_to_update:
+        text = path.read_text(encoding="utf-8")
+        if passed:
+            updated = testplan.mark_passed(text, scenario_id, note=note or None)
+        else:
+            updated = testplan.mark_failed(text, scenario_id, note)
+        path.write_text(updated, encoding="utf-8")
+    return paths_to_update[0]
 
 
 def _cell(text: str) -> str:
@@ -126,18 +308,24 @@ def format_table(lines: list[Line], readings: dict | None = None) -> str:
     has_readings = readings is not None
     if has_readings:
         rows = [
-            "| Criterion | Requirement | Criteria | Tests | Tasks | Reading |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| Criterion | Requirement | Criteria | Check | Result | Tasks | Reading |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
     else:
         rows = [
-            "| Criterion | Requirement | Criteria | Tests | Tasks |",
-            "| --- | --- | --- | --- | --- |",
+            "| Criterion | Requirement | Criteria | Check | Result | Tasks |",
+            "| --- | --- | --- | --- | --- | --- |",
         ]
     for line in lines:
-        tests = ", ".join(f"{s.id} ({s.state})" for s in line.scenarios) or "—"
+        checks = ", ".join(line.checks) if line.checks else (
+            ", ".join(f"{s.id} ({s.state})" for s in line.scenarios) or "—"
+        )
+        result_cell = f"{line.result} ({line.flag})" if line.flag else line.result
         tasks = ", ".join(line.tasks) or "—"
-        base = f"| {line.criterion_id} | {line.requirement} | {_cell(line.text)} | {_cell(tests)} | {_cell(tasks)}"
+        base = (
+            f"| {line.criterion_id} | {line.requirement} | {_cell(line.text)} | "
+            f"{_cell(checks)} | {_cell(result_cell)} | {_cell(tasks)}"
+        )
         if has_readings:
             reading = readings.get(line.criterion_id)
             if reading is not None:
@@ -149,6 +337,23 @@ def format_table(lines: list[Line], readings: dict | None = None) -> str:
             rows.append(f"{base} | {reading_cell} |")
         else:
             rows.append(f"{base} |")
+    return "\n".join(rows)
+
+
+def format_evidence_table(lines: list[Line]) -> str:
+    """Compact Markdown table: Criterion, Check, Result (for PR body)."""
+    if not lines:
+        return ""
+    rows = [
+        "| Criterion | Check | Result |",
+        "| --- | --- | --- |",
+    ]
+    for line in lines:
+        checks = ", ".join(line.checks) if line.checks else (
+            ", ".join(f"{s.id} ({s.state})" for s in line.scenarios) or "—"
+        )
+        result_cell = f"{line.result} ({line.flag})" if line.flag else line.result
+        rows.append(f"| {line.criterion_id} | {_cell(checks)} | {_cell(result_cell)} |")
     return "\n".join(rows)
 
 

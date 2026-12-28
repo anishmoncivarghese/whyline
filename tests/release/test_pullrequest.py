@@ -59,6 +59,39 @@ def test_body_with_docset_uses_close_document_links(tmp_path, monkeypatch):
         assert link in rendered
 
 
+def test_body_includes_acceptance_table_when_docset_has_criteria(tmp_path, monkeypatch):
+    from whyline.sdlc import evidence
+
+    monkeypatch.setattr(workspace, "docs_root", lambda root: tmp_path)
+    (tmp_path / "plans").mkdir()
+    plan = tmp_path / "plans" / "login.plan.md"
+    plan.write_text("# Login Plan\n\n- [x] T-1: Login\n  covers: R1\n", encoding="utf-8")
+    (tmp_path / "plans" / "login.tests.md").write_text(
+        "# Tests\n\n- [x] S-1: [R1] Login works\n  covers: T-1\n  kind: auto\n"
+        "  Checks: R1.A1\n  Test: tests/test_login.py::test_ok\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_login.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
+    ds = docset.create(tmp_path, "Login", "small", "auto", roles={"writer": "claude"})
+    spec_doc = ds.document("spec")
+    (tmp_path / spec_doc["path"]).write_text(
+        "# Spec\n\n## Requirements\n\n- R1: Login\n\n## Acceptance criteria\n\n- R1.A1: Login works\n",
+        encoding="utf-8",
+    )
+    spec_doc["status"] = "approved"
+    docset.save(tmp_path, ds)
+    ev_dir = evidence.folder(tmp_path, ds.slug)
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    res = evidence.Results(per_criterion={"R1.A1": "passed"}, ran_at="2026-01-01T00:00:00+00:00")
+    (ev_dir / evidence.RESULTS_FILE).write_text(json.dumps(res.to_dict()), encoding="utf-8")
+
+    rendered = pullrequest.body(tmp_path, plan_path=plan, docset=ds)
+    assert "## Acceptance" in rendered
+    assert "| Criterion | Check | Result |" in rendered
+    assert "| R1.A1 | tests/test_login.py::test_ok | passed |" in rendered
+
+
 def test_ensure_creates_when_no_open_pr(tmp_path):
     run = FakeRun([
         _proc(0, stdout="[]"),

@@ -259,6 +259,9 @@ async def test_accept_table_read_again_and_decisions(tmp_path):
         assert "met — Covered by B-1" in screen.shown_text
         assert "not met — No expiry test" in screen.shown_text
 
+        # Run checks button is present on Accept view
+        assert screen.query_one("#docs-accept-checks", Button).label.plain == "Run checks"
+
         # Accept calls accept.decide(..., "accept", ...)
         screen.query_one("#docs-accept-ok", Button).press()
         await pilot.pause()
