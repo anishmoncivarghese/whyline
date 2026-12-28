@@ -287,3 +287,46 @@ def test_tools_text_shows_the_brew_hint_when_missing():
     assert "gitleaks: /bin/gitleaks" in text
     text, missing = ss.tools_text({"gitleaks": "a", "betterleaks": "b", "osv-scanner": "c"})
     assert not missing and "brew" not in text
+
+
+async def test_setup_shows_hook_offer_and_turn_on_button(tmp_path):
+    import subprocess
+    from whyline.security import hook
+
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
+    cfg = ReleaseConfig(security=SecuritySettings(pre_commit=False))
+    async with Host(_release(tmp_path, cfg=cfg)).run_test(size=(120, 60)) as pilot:
+        await _settle(pilot)
+        screen = pilot.app.screen
+        offer = screen.query_one("#rs-sec-hook-offer", Static)
+        btn = screen.query_one("#rs-sec-hook-turn-on", Button)
+        assert not offer.has_class("-hidden")
+        assert not btn.has_class("-hidden")
+        assert "Secrets are only checked at release. Check every commit?" in str(offer.renderable)
+        btn.press()
+        await _settle(pilot)
+        assert hook.installed(tmp_path)
+        assert release_config.load(tmp_path).security.pre_commit is True
+        assert offer.has_class("-hidden")
+        assert btn.has_class("-hidden")
+
+
+async def test_setup_shows_foreign_hook_line_and_copy_button(tmp_path):
+    import subprocess
+    from whyline.security import hook
+
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_path)], check=True)
+    foreign_path = tmp_path / ".git" / "hooks" / "pre-commit"
+    foreign_path.write_text("#!/bin/sh\necho mine\n", encoding="utf-8")
+    cfg = ReleaseConfig(security=SecuritySettings(pre_commit=True))
+    async with Host(_release(tmp_path, cfg=cfg)).run_test(size=(120, 60)) as pilot:
+        await _settle(pilot)
+        screen = pilot.app.screen
+        line = screen.query_one("#rs-sec-hook-line", Static)
+        copy_btn = screen.query_one("#rs-sec-hook-copy", Button)
+        offer = screen.query_one("#rs-sec-hook-offer", Static)
+        assert not line.has_class("-hidden")
+        assert not copy_btn.has_class("-hidden")
+        assert offer.has_class("-hidden")
+        assert (f"Another pre-commit hook is installed. Add this line to it: {hook.COMMAND}"
+                in str(line.renderable))

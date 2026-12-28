@@ -566,7 +566,8 @@ async def test_refused_foreign_hook_shows_line_with_copy(tmp_path):
     async with app.run_test() as pilot:
         await pilot.pause()
         app.copy_to_clipboard = copied.append
-        assert "-hidden" in _q(app, "#rs-sec-hook-copy", Button).classes
+        assert hook.COMMAND in _text(app, "#rs-sec-hook-line")
+        assert "-hidden" not in _q(app, "#rs-sec-hook-copy", Button).classes
         _q(app, "#rs-sec-pre-commit", Checkbox).value = True
         await pilot.pause()
         _q(app, "#rs-save", Button).press()

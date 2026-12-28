@@ -161,3 +161,69 @@ def test_hook_needs_staged(repo, monkeypatch, capsys):
     parser = argparse.ArgumentParser()
     cli.add_parser(parser.add_subparsers())
     assert cli.run(parser.parse_args(["security", "scan", "--hook"])) == 1
+
+
+def test_first_config_turns_on_hook(repo):
+    from whyline.release import config as release_config
+
+    assert not hook.installed(repo)
+    cfg = release_config.ReleaseConfig()
+    assert cfg.security.pre_commit is True
+    release_config.save(repo, cfg)
+    assert release_config.load(repo).security.pre_commit is True
+    assert hook.installed(repo)
+
+
+def test_existing_settings_are_kept(repo):
+    from whyline.release import config as release_config
+
+    path = repo / ".whyline" / "release.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[security]\nsecrets = "warn"\npre_commit = false\n', encoding="utf-8")
+    loaded = release_config.load(repo)
+    assert loaded.security.secrets == "warn"
+    assert loaded.security.pre_commit is False
+    release_config.save(repo, loaded)
+    assert not hook.installed(repo)
+    assert release_config.load(repo).security.pre_commit is False
+
+
+def test_foreign_hook_is_left_alone(repo):
+    from whyline.release import config as release_config
+
+    path = repo / ".git" / "hooks" / "pre-commit"
+    path.write_text("#!/bin/sh\necho custom\n", encoding="utf-8")
+    release_config.save(repo, release_config.ReleaseConfig())
+    assert hook.foreign(repo)
+    assert not hook.installed(repo)
+    assert path.read_text(encoding="utf-8") == "#!/bin/sh\necho custom\n"
+
+
+def test_hook_missing_whyline_skips_and_exits_zero(repo):
+    hook.install(repo)
+    (repo / "b.txt").write_text("hello\n")
+    git(repo, "add", ".")
+    env = {k: v for k, v in os.environ.items() if k != "PATH"}
+    env["PATH"] = "/usr/bin:/bin"
+    done = git(repo, "commit", "-qm", "no whyline", env=env, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert hook.MISSING_LINE in (done.stdout + done.stderr)
+    assert git(repo, "rev-list", "--count", "HEAD").stdout.strip() == "2"
+
+
+def test_ready_item_warns_when_off_and_never_blocks(repo):
+    item_off = hook.ready_item(repo)
+    assert item_off.key == "security-hook"
+    assert item_off.ok is True
+    assert "off" in item_off.text.lower() or "warning" in item_off.text.lower()
+
+    hook.install(repo)
+    item_on = hook.ready_item(repo)
+    assert item_on.ok is True
+    assert "on" in item_on.text.lower()
+
+    hook.uninstall(repo)
+    (repo / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\necho hi\n")
+    item_foreign = hook.ready_item(repo)
+    assert item_foreign.ok is True
+    assert hook.COMMAND in item_foreign.text

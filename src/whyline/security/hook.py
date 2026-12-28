@@ -8,7 +8,12 @@ from pathlib import Path
 
 COMMAND = "whyline security scan --staged --hook"
 MARKER = "# whyline security pre-commit hook"
-SCRIPT = f"#!/bin/sh\n{MARKER}\n{COMMAND}\n"
+MISSING_LINE = "whyline isn't on PATH; the secret check was skipped"
+SCRIPT = (
+    f"#!/bin/sh\n{MARKER}\n"
+    f'command -v whyline >/dev/null 2>&1 || {{ echo "{MISSING_LINE}"; exit 0; }}\n'
+    f"{COMMAND}\n"
+)
 STOP_LINE = "Commit stopped by whyline security. Review: whyline security scan --staged"
 
 
@@ -96,3 +101,19 @@ def set_installed(root: Path | str, on: bool) -> str:
         return "Commit check removed." if uninstall(root) else ""
     except HookError as exc:
         return str(exc)
+
+
+def ready_item(root: Path | str):
+    """Ready check item for the commit hook: warns when off, never blocks."""
+    from whyline.release.ready import ReadyItem
+
+    if installed(root):
+        return ReadyItem("security-hook", True, "Pre-commit secret check is on")
+    if foreign(root):
+        return ReadyItem("security-hook", True,
+                         f"Another pre-commit hook is installed (add: {COMMAND})")
+    return ReadyItem(
+        "security-hook",
+        True,
+        "Warning: pre-commit secret check is off — secrets are only checked at release",
+    )

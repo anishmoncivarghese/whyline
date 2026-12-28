@@ -291,6 +291,16 @@ def _write_atomic(path: Path, text: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _has_security_table(path: Path) -> bool:
+    if not path.exists():
+        return False
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return False
+    return isinstance(data.get("security"), dict)
+
+
 def save(root: Path, cfg: ReleaseConfig) -> None:
     if cfg.mode not in MODES:
         raise ConfigError(f"release.mode must be one of {', '.join(MODES)}, not {cfg.mode!r}")
@@ -302,7 +312,13 @@ def save(root: Path, cfg: ReleaseConfig) -> None:
         security_settings.validate(cfg.security)
     except security_settings.SettingsError as exc:
         raise ConfigError(str(exc)) from exc
-    _write_atomic(Path(root) / CONFIG_PATH, render(cfg))
+    path = Path(root) / CONFIG_PATH
+    first_security = not _has_security_table(path)
+    _write_atomic(path, render(cfg))
+    if first_security and cfg.security.pre_commit:
+        from whyline.security import hook
+
+        hook.set_installed(root, True)
 
 
 # --- detection ---------------------------------------------------------------

@@ -57437,3 +57437,59 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 42ef51a683cf45bfa01d3c330aae429c -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T20:31:02.658Z"} -->
+
+## 2026-12-28 — Default SecuritySettings.pre_commit to True and install the hook on first [security] save
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SEA-1
+
+**Because:** New repositories get commit-time secret scanning by default while existing configs with a [security] table keep their setting and foreign hooks are never overwritten
+
+**Rejected:**
+
+- Force pre_commit=True inside config.save — would overwrite an explicit False choice on first save
+
+**Files:** src/whyline/security/settings.py, src/whyline/release/config.py, src/whyline/security/hook.py, src/whyline/console/release_screens.py
+
+<!-- whyline-event: 4ca47261ac524912b5a52631c9b2fe46 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T20:35:04.554Z"} -->
+
+## 2026-12-28 — SEA-1 fails test: existing test_refused_foreign_hook_shows_line_with_copy is stale
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-1
+
+**Because:** Set up now shows the foreign-hook line and Copy immediately (spec item 2), but tests/console/test_release_screens.py:569 still asserts rs-sec-hook-copy is hidden before saving, so the full suite fails deterministically; real-repo run of first config, foreign hook, kept settings and missing-whyline script otherwise behaved correctly
+
+**Files:** tests/console/test_release_screens.py
+
+<!-- whyline-event: 3802b434f0d24648b5fe0ce665ecc004 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T21:02:07.828Z"} -->
+
+## 2026-12-28 — SEA-1 passes test: all nine suite parts green and a real tmp-repo run behaved
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-1
+
+**Because:** First config installs the hook and defaults pre_commit True, an explicit False stays off, a foreign hook is untouched, and the hook script prints the missing-whyline line and exits 0 with no PATH
+
+**Files:** src/whyline/release/config.py
+
+<!-- whyline-event: 20b9da0b68c546c1af6b2d9e0c3ee439 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T21:41:07.393Z"} -->
+
+## 2026-12-28 — SEA-1 approved: hook on by default, offered in Set up, Ready warns, script skips when whyline is missing
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SEA-1
+
+**Because:** All nine suite parts exit 0. Tests run real git repos under tmp_path: a first config installs the hook, an existing [security] table is kept, a foreign hook is untouched, and the script prints the missing-whyline line and exits 0. The Ready item is appended in the console check and has ok=True, so it never blocks.
+
+**Files:** src/whyline/security/hook.py, src/whyline/release/config.py
+
+<!-- whyline-event: ad6ed2abf6f94d8d9803bdc728c8d933 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:01:35.697Z"} -->

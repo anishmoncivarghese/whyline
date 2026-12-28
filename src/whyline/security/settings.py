@@ -33,7 +33,7 @@ class SecuritySettings:
     dependencies: str = "block-high"
     contents: str = "block"
     history_scanned: str = ""
-    pre_commit: bool = False
+    pre_commit: bool = True
     audit: str = "off"
     skip_paths: tuple[str, ...] = DEFAULT_SKIP_PATHS
 

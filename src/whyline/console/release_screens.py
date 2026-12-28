@@ -57,6 +57,8 @@ PROTECTION_LABELS = (
 )
 BREW_HINT ="GitHub's gh tool is missing. Install it with: brew install gh"
 BREW_COMMAND = "brew install gh"
+FOREIGN_HOOK_LINE = f"Another pre-commit hook is installed. Add this line to it: {hook.COMMAND}"
+HOOK_OFF_LINE = "Secrets are only checked at release. Check every commit?"
 TARGETS = (
     ("github", "GitHub"), ("pypi", "PyPI"), ("npm", "npm"), ("docker", "Docker"),
     ("homebrew", "Homebrew"), (CUSTOM, "Custom"),
@@ -321,6 +323,7 @@ class ReleaseScreen(ModalScreen):
     def on_mount(self) -> None:
         self._show_steps()
         self._show_history()
+        self._refresh_hook_ui()
         self._saved_form = self._collect()
         self.run_worker(self._source_in_thread, thread=True, exclusive=True,
                         group="release-source", name="release-source")
@@ -385,6 +388,8 @@ class ReleaseScreen(ModalScreen):
         elif button_id == "rs-sec-hook-copy":
             self.app.copy_to_clipboard(hook.COMMAND)
             self._set_status("Copied.")
+        elif button_id == "rs-sec-hook-turn-on":
+            self._turn_on_hook()
         elif button_id == "release-start":
             self._start()
         elif button_id is None:
@@ -625,6 +630,8 @@ class ReleaseScreen(ModalScreen):
                 yield Button("Remove", id="rs-custom-remove")
                 yield Static("", id="rs-custom-msg", markup=False)
             yield from security_screens.compose_security_setup(cfg.security)
+            yield Static(HOOK_OFF_LINE, id="rs-sec-hook-offer", markup=False, classes="-hidden")
+            yield Button("Turn on", id="rs-sec-hook-turn-on", classes="-hidden")
             yield Static("", id="rs-status", markup=False)
             yield Button("Save", id="rs-save", variant="success")
 
@@ -794,16 +801,27 @@ class ReleaseScreen(ModalScreen):
             github.value = cfg.targets.github
         self._saved_form = self._collect()
         self._show_confirm(False)
-        refused = cfg.security.pre_commit and hook.foreign(self.root)
-        self.query_one("#rs-sec-hook-line", Static).update(
-            f"Add this line to your pre-commit hook: {hook.COMMAND}" if refused else "")
-        self.query_one("#rs-sec-hook-line", Static).set_class(not refused, "-hidden")
-        self.query_one("#rs-sec-hook-copy", Button).set_class(not refused, "-hidden")
+        self._refresh_hook_ui()
         self._set_status(f"Saved to {release_config.CONFIG_PATH.as_posix()}."
                          + (f" {hook_note}" if hook_note else ""))
         self._invalidate()
         self._show_steps()
         return True
+
+    def _refresh_hook_ui(self) -> None:
+        is_foreign = hook.foreign(self.root)
+        is_on = hook.installed(self.root)
+        is_off = not is_on and not is_foreign
+        self.query_one("#rs-sec-hook-line", Static).update(
+            FOREIGN_HOOK_LINE if is_foreign else "")
+        self.query_one("#rs-sec-hook-line", Static).set_class(not is_foreign, "-hidden")
+        self.query_one("#rs-sec-hook-copy", Button).set_class(not is_foreign, "-hidden")
+        self.query_one("#rs-sec-hook-offer", Static).set_class(not is_off, "-hidden")
+        self.query_one("#rs-sec-hook-turn-on", Button).set_class(not is_off, "-hidden")
+
+    def _turn_on_hook(self) -> None:
+        self.query_one("#rs-sec-pre-commit", Checkbox).value = True
+        self._save_setup()
 
     def _setup_target(self, key: str) -> None:
         if key == "pypi":
@@ -1540,7 +1558,9 @@ class ReleaseScreen(ModalScreen):
         try:
             check = self._ready_check or (
                 lambda v: release_ready.check(self.root, self._config(), v))
-            items = check(version)
+            items = list(check(version))
+            if self._ready_check is None and not any(i.key == "security-hook" for i in items):
+                items.append(hook.ready_item(self.root))
         except Exception as exc:  # noqa: BLE001
             items = [release_ready.ReadyItem("check", False, f"could not check: {exc}")]
         self.app.call_from_thread(self._show_check, version, items)
