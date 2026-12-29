@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import time
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +37,92 @@ class Result:
     returncode: int
     stdout: str = ""
     stderr: str = ""
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    name: str
+    command: str
+    why: str
+
+
+_ESLINT_CONFIGS = (
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "eslint.config.cjs",
+    "eslint.config.ts",
+    "eslint.config.mts",
+    "eslint.config.cts",
+    ".eslintrc",
+    ".eslintrc.js",
+    ".eslintrc.cjs",
+    ".eslintrc.yaml",
+    ".eslintrc.yml",
+    ".eslintrc.json",
+)
+
+
+def _read_pyproject(root: Path) -> dict:
+    path = root / "pyproject.toml"
+    if not path.is_file():
+        return {}
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _has_eslint_config(root: Path) -> str:
+    for name in _ESLINT_CONFIGS:
+        if (root / name).is_file():
+            return name
+    pkg = root / "package.json"
+    if pkg.is_file():
+        try:
+            data = json.loads(pkg.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict) and "eslintConfig" in data:
+            return "package.json"
+    return ""
+
+
+def suggest_checks(root: Path | str, cfg: ReleaseConfig | None = None) -> list[Suggestion]:
+    """Suggest lint and type checks based on tool configs already present in the repo."""
+    root = Path(root)
+    if cfg is None:
+        cfg = release_config.load(root)
+    existing = set(cfg.checks) | set(cfg.warn_checks)
+    pyproject = _read_pyproject(root)
+    tool = pyproject.get("tool")
+    tool_table = tool if isinstance(tool, dict) else {}
+
+    candidates: list[Suggestion] = []
+
+    if isinstance(tool_table.get("ruff"), dict):
+        candidates.append(Suggestion("ruff", "uv run ruff check .", "Found [tool.ruff] in pyproject.toml"))
+    elif (root / "ruff.toml").is_file():
+        candidates.append(Suggestion("ruff", "uv run ruff check .", "Found ruff.toml"))
+    elif (root / ".ruff.toml").is_file():
+        candidates.append(Suggestion("ruff", "uv run ruff check .", "Found .ruff.toml"))
+
+    if isinstance(tool_table.get("mypy"), dict):
+        candidates.append(Suggestion("mypy", "uv run mypy .", "Found [tool.mypy] in pyproject.toml"))
+    elif (root / "mypy.ini").is_file():
+        candidates.append(Suggestion("mypy", "uv run mypy .", "Found mypy.ini"))
+
+    if (root / "pyrightconfig.json").is_file():
+        candidates.append(Suggestion("pyright", "uv run pyright", "Found pyrightconfig.json"))
+
+    eslint_file = _has_eslint_config(root)
+    if eslint_file:
+        candidates.append(Suggestion("eslint", "npx eslint .", f"Found {eslint_file}"))
+
+    if (root / "tsconfig.json").is_file():
+        candidates.append(Suggestion("tsc", "npx tsc --noEmit", "Found tsconfig.json"))
+
+    return [s for s in candidates if s.command not in existing]
 
 
 # run(args, cwd=..., env=...) -> object with returncode, stdout, stderr

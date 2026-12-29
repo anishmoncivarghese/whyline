@@ -454,3 +454,46 @@ def test_default_run_decodes_utf8_on_every_platform():
         default_run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff')"])
     assert default_run([sys.executable, "-c",
                         "import sys; sys.stdout.buffer.write('é'.encode())"]).stdout == "é"
+
+
+def test_suggest_checks_detections_and_exclusions(tmp_path):
+    # Tool with no config is not suggested
+    assert ready.suggest_checks(tmp_path) == []
+
+    # ruff via pyproject.toml [tool.ruff]
+    (tmp_path / "pyproject.toml").write_text("[tool.ruff]\nline-length = 100\n", encoding="utf-8")
+    got = ready.suggest_checks(tmp_path)
+    assert [(s.name, s.command) for s in got] == [("ruff", "uv run ruff check .")]
+
+    # ruff via ruff.toml (without pyproject.toml)
+    (tmp_path / "pyproject.toml").unlink()
+    (tmp_path / "ruff.toml").write_text("line-length = 100\n", encoding="utf-8")
+    got = ready.suggest_checks(tmp_path)
+    assert [(s.name, s.command) for s in got] == [("ruff", "uv run ruff check .")]
+
+    # mypy via [tool.mypy] and mypy.ini
+    (tmp_path / "pyproject.toml").write_text("[tool.mypy]\nstrict = true\n", encoding="utf-8")
+    assert any(s.name == "mypy" and s.command == "uv run mypy ." for s in ready.suggest_checks(tmp_path))
+    (tmp_path / "pyproject.toml").unlink()
+    (tmp_path / "mypy.ini").write_text("[mypy]\n", encoding="utf-8")
+    assert any(s.name == "mypy" and s.command == "uv run mypy ." for s in ready.suggest_checks(tmp_path))
+
+    # pyright, eslint, tsc
+    (tmp_path / "pyrightconfig.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "eslint.config.js").write_text("export default [];\n", encoding="utf-8")
+    (tmp_path / "tsconfig.json").write_text("{}\n", encoding="utf-8")
+    got = ready.suggest_checks(tmp_path)
+    assert [(s.name, s.command) for s in got] == [
+        ("ruff", "uv run ruff check ."),
+        ("mypy", "uv run mypy ."),
+        ("pyright", "uv run pyright"),
+        ("eslint", "npx eslint ."),
+        ("tsc", "npx tsc --noEmit"),
+    ]
+    assert all(s.why for s in got)
+
+    # Already in cfg.checks or cfg.warn_checks is left out
+    cfg = ReleaseConfig(checks=("uv run ruff check .", "npx tsc --noEmit"), warn_checks=("uv run mypy .",))
+    release_config.save(tmp_path, cfg)
+    got = ready.suggest_checks(tmp_path)
+    assert [s.name for s in got] == ["pyright", "eslint"]

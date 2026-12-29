@@ -58151,3 +58151,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 65b9652812ca422e9c068d3e348942ba -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T14:51:16.575Z"} -->
+
+## 2026-12-29 — Run warn_checks in github.py checks step and use .rs-suggest-row in ReleaseScreen
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SUP-4
+
+**Because:** The checks step lives in src/whyline/release/github.py, so warn_checks execution, warning logging, and CheckRecord recording must happen there; .rs-suggest-row avoids affecting test_rows_without_a_status_are_one_line_high which counts .rs-row
+
+**Rejected:**
+
+- Put warn_checks in ready.py — ready.py only runs pre-release readiness checks, not the release checks step
+
+**Files:** src/whyline/release/github.py
+
+<!-- whyline-event: a7d94de12ab84cf89c273e2f9fb389ac -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T15:03:50.426Z"} -->
+
+## 2026-12-29 — SUP-4 passes testing (round 2)
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-4
+
+**Because:** All nine suite parts exit 0; real tmp git repo run: suggest found ruff/mypy/tsc from configs, checks add and add --warn saved and round-tripped via release.toml
+
+**Files:** src/whyline/release/ready.py
+
+<!-- whyline-event: fef698f0ac634fa2878715b10e1d7cda -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T15:23:49.121Z"} -->
+
+## 2026-12-29 — SUP-4 approved (round 3)
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SUP-4
+
+**Because:** suggest_checks, warn_checks round trip, warn step in github.py (not stopping the release), CLI suggest/add --warn and Set up Try it/Add match the task; release tests pass; github.py edit is needed because the checks step lives there
+
+**Files:** src/whyline/release/ready.py
+
+<!-- whyline-event: ebc8e99a79f14007a836f02a6b2f4b89 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T15:24:39.750Z"} -->

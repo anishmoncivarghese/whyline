@@ -87,8 +87,11 @@ def build_parser() -> argparse.ArgumentParser:
     settings = sub.add_parser("settings", help="Show or change Release settings")
     settings.add_argument("--on-no-runner", choices=release_config.NO_RUNNER_CHOICES,
                           help="what to do when GitHub had no runner for a job")
-    settings.add_argument("setting", nargs="?", choices=("notes-review", "notes-reviewer"))
+    settings.add_argument("--warn", action="store_true",
+                          help="with 'checks add', add to warn_checks instead of checks")
+    settings.add_argument("setting", nargs="?", choices=("notes-review", "notes-reviewer", "checks"))
     settings.add_argument("value", nargs="?")
+    settings.add_argument("extra", nargs="?")
     notes = sub.add_parser("notes", help="Check release notes")
     notes.add_argument("--check", type=Path, required=True, metavar="FILE",
                        help="lint a release-notes file")
@@ -524,6 +527,33 @@ def _ask_agent(args, root: Path, cfg) -> int:
 
 
 def _settings(args, root: Path, cfg) -> int:
+    if args.setting == "checks":
+        if args.value == "suggest":
+            suggestions = release_ready.suggest_checks(root, cfg)
+            if not suggestions:
+                print("No checks to suggest.")
+            else:
+                for s in suggestions:
+                    print(f"{s.name}: {s.command} ({s.why})")
+            return EXIT_OK
+        if args.value == "add":
+            cmd = (args.extra or "").strip()
+            if not cmd:
+                print("checks add needs a command", file=sys.stderr)
+                return EXIT_USAGE
+            if args.warn:
+                if cmd not in cfg.warn_checks:
+                    cfg = replace(cfg, warn_checks=(*cfg.warn_checks, cmd))
+                release_config.save(root, cfg)
+                print(f"Added to warn_checks: {cmd}")
+            else:
+                if cmd not in cfg.checks:
+                    cfg = replace(cfg, checks=(*cfg.checks, cmd))
+                release_config.save(root, cfg)
+                print(f"Added to checks: {cmd}")
+            return EXIT_OK
+        print("checks needs 'suggest' or 'add <command>'", file=sys.stderr)
+        return EXIT_USAGE
     if args.setting == "notes-review":
         if args.value not in ("on", "off"):
             print("notes-review needs on or off", file=sys.stderr)

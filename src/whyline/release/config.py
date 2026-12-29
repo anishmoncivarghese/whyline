@@ -62,6 +62,7 @@ class ReleaseConfig:
     start_after_plan: bool = False
     bring_in_main: bool = True
     checks: tuple[str, ...] = ()
+    warn_checks: tuple[str, ...] = ()
     ci_ignore: tuple[str, ...] = ()
     on_no_runner: str = "ask"
     notes: str = "docs/releases/v{version}.md"
@@ -156,6 +157,7 @@ def parse(data: dict) -> ReleaseConfig:
         start_after_plan=_bool(release, "start_after_plan", False, "release.start_after_plan"),
         bring_in_main=_bool(release, "bring_in_main", True, "release.bring_in_main"),
         checks=_strs(release, "checks", base.checks, "release.checks"),
+        warn_checks=_strs(release, "warn_checks", base.warn_checks, "release.warn_checks"),
         ci_ignore=_strs(release, "ci_ignore", base.ci_ignore, "release.ci_ignore"),
         on_no_runner=on_no_runner,
         notes=_str(release, "notes", base.notes, "release.notes"),
@@ -236,6 +238,7 @@ def render(cfg: ReleaseConfig) -> str:
         f"start_after_plan = {_flag(cfg.start_after_plan)}",
         f"bring_in_main = {_flag(cfg.bring_in_main)}",
         f"checks = {_list(cfg.checks)}",
+        f"warn_checks = {_list(cfg.warn_checks)}",
         f"ci_ignore = {_list(cfg.ci_ignore)}",
         f"on_no_runner = {_quote(cfg.on_no_runner)}",
         f"notes = {_quote(cfg.notes)}",
@@ -350,6 +353,7 @@ def detect(root: Path) -> ReleaseConfig:
     docker = (root / "Dockerfile").is_file()
 
     checks: tuple[str, ...] = ()
+    warn_checks: tuple[str, ...] = ()
     uv_project = pypi and ((root / "uv.lock").is_file() or "uv" in pyproject.get("tool", {}))
     scripts = package.get("scripts") if package else None
     if uv_project:

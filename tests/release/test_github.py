@@ -161,6 +161,24 @@ def test_checks_stream_and_fail(repo):
     assert "Check failed: for i" in text and "line30" in text and "line10\n" not in text
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the check uses POSIX sh syntax; Windows runs cmd.exe")
+def test_warn_check_failure_does_not_stop_release(repo):
+    from whyline.release import record as release_record
+
+    release_record.start(repo, "1.2.3", mode="auto")
+    seen = []
+    cfg = ReleaseConfig(
+        checks=("echo ok-check",),
+        warn_checks=("echo lint-problem; exit 2",),
+    )
+    result = steps(repo, FakeGh(), cfg, on_progress=seen.append)["checks"].run(EVENT)
+    assert result is None
+    assert any("Warning: check failed:" in line for line in seen)
+    rec = release_record.load_working(repo)
+    assert rec is not None
+    assert any(c.command == "echo lint-problem; exit 2" and c.exit_code == 2 for c in rec.checks)
+
+
 def test_push_and_done_check(repo):
     (repo / "b.txt").write_text("2")
     git(repo, "add", ".")

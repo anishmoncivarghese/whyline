@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
 from whyline import delivery, worktrees
-from whyline.release import config as release_config, pullrequest, setup_github
+from whyline.release import config as release_config, pullrequest, record as release_record, setup_github
 from whyline.release.ci_failure import Failure, diagnose
 from whyline.release.config import ReleaseConfig
 from whyline.release.engine import Step
@@ -291,6 +291,23 @@ def build_steps(
                 raise StepError(f"Check failed: {command}\n{tail}", kind="check-failed",
                                 data={"command": command,
                                       "tail": _tail(chr(10).join(lines), 40)})
+        for command in cfg.warn_checks:
+            if cancel.is_set():
+                return False
+            detail(f"Running {command} (warning only)")
+            started = time.monotonic()
+            code, lines = run_shell(command, root, lambda line: detail(f"{command}: {line}"))
+            elapsed = time.monotonic() - started
+            release_record.update(
+                root,
+                check=release_record.CheckRecord(command=command, exit_code=code, seconds=elapsed),
+            )
+            if code != 0:
+                tail = _tail(chr(10).join(lines))
+                msg = f"Warning: check failed: {command}"
+                if tail:
+                    msg = f"{msg}\n{tail}"
+                detail(msg)
         return None
 
     def push(cancel: threading.Event) -> None:

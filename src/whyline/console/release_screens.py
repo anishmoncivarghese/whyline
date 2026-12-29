@@ -135,10 +135,10 @@ class ReleaseScreen(ModalScreen):
     .-hidden { display: none; }
     /* The tab content sits right under the tab bar, and a row with no status is one line. */
     #release-box TabPane { padding: 0; }
-    .rs-row, .rs-wf-row { height: auto; }
-    .rs-row Static, .rs-wf-row Static { width: 1fr; padding: 0 1; height: auto; }
-    .rs-row Checkbox, .rs-row Button, .rs-wf-row Button { height: 1; border: none; min-width: 0; padding: 0 1; }
-    #rs-checks, #rs-ci-ignore, #rs-after { height: 5; }
+    .rs-row, .rs-wf-row, .rs-suggest-row { height: auto; }
+    .rs-row Static, .rs-wf-row Static, .rs-suggest-row Static { width: 1fr; padding: 0 1; height: auto; }
+    .rs-row Checkbox, .rs-row Button, .rs-wf-row Button, .rs-suggest-row Button { height: 1; border: none; min-width: 0; padding: 0 1; }
+    #rs-checks, #rs-warn-checks, #rs-ci-ignore, #rs-after { height: 5; }
     #rs-gh { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
     #rs-pypi, #rs-npm, #rs-docker, #rs-brew, #rs-custom { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
     #rs-gh-code { text-style: bold; text-align: center; border: heavy $accent; padding: 1 2; }
@@ -184,10 +184,15 @@ class ReleaseScreen(ModalScreen):
         recover_deprecate_npm: Callable[..., str] | None = None,
         recover_patch_base: Callable[..., release_recover.PatchBase] | None = None,
         pins_run: release_ready.Run | None = None,
+        try_check: Callable[[str], tuple[int, str]] | None = None,
     ) -> None:
         super().__init__()
         self.root = Path(root)
         self._pins_run = pins_run
+        self._try_check = try_check
+        self._suggest_try_buttons: dict[str, tuple[int, release_ready.Suggestion]] = {}
+        self._suggest_add_buttons: dict[str, tuple[int, release_ready.Suggestion]] = {}
+        self._suggest_results: dict[int, int] = {}
         self._wf_perm_buttons: dict[str, Path] = {}
         self._wf_pending: tuple[str, object] | None = None
         self._resolve_run = resolve_run
@@ -521,6 +526,12 @@ class ReleaseScreen(ModalScreen):
             self._apply_wf_pending()
         elif button_id == "rs-wf-cancel":
             self._cancel_wf_pending()
+        elif button_id in self._suggest_try_buttons:
+            idx, suggestion = self._suggest_try_buttons[button_id]
+            self._try_suggestion(idx, suggestion)
+        elif button_id in self._suggest_add_buttons:
+            idx, suggestion = self._suggest_add_buttons[button_id]
+            self._add_suggestion(idx, suggestion)
 
     def _recent_releases(self) -> list[str]:
         """Recent release versions from record.versions, falling back to git v* tags."""
@@ -625,6 +636,9 @@ class ReleaseScreen(ModalScreen):
             yield Select(reviewers, value=reviewer, allow_blank=False, id="rs-notes-reviewer")
             yield Label("Checks (one per line)")
             yield TextArea("\n".join(cfg.checks), id="rs-checks")
+            yield Label("Warn checks (one per line)")
+            yield TextArea("\n".join(cfg.warn_checks), id="rs-warn-checks")
+            yield from self._compose_check_suggestions(cfg)
             yield Label("CI jobs to ignore (one per line): a job name as GitHub shows it, such as test (windows-latest, 3.13), or a whole workflow name")
             yield TextArea("\n".join(cfg.ci_ignore), id="rs-ci-ignore")
             yield Label("Notes path")
@@ -739,6 +753,65 @@ class ReleaseScreen(ModalScreen):
             yield from self._compose_workflows_setup()
             yield Static("", id="rs-status", markup=False)
             yield Button("Save", id="rs-save", variant="success")
+
+    def _compose_check_suggestions(self, cfg: release_config.ReleaseConfig) -> ComposeResult:
+        self._suggest_try_buttons.clear()
+        self._suggest_add_buttons.clear()
+        self._suggest_results.clear()
+        suggestions = release_ready.suggest_checks(self.root, cfg)
+        if not suggestions:
+            return
+        with Vertical(id="rs-suggest"):
+            yield Label("Suggested checks")
+            for idx, s in enumerate(suggestions):
+                try_id = f"rs-suggest-try-{idx}"
+                add_id = f"rs-suggest-add-{idx}"
+                self._suggest_try_buttons[try_id] = (idx, s)
+                self._suggest_add_buttons[add_id] = (idx, s)
+                with Horizontal(classes="rs-suggest-row", id=f"rs-suggest-row-{idx}"):
+                    yield Static(f"{s.name}: {s.command} ({s.why})", id=f"rs-suggest-text-{idx}",
+                                 markup=False)
+                    yield Button("Try it", id=try_id)
+                    yield Button("Add", id=add_id)
+            yield Static("", id="rs-suggest-output", markup=False)
+            yield Static("", id="rs-suggest-msg", markup=False)
+
+    def _run_try_check(self, command: str) -> tuple[int, str]:
+        if self._try_check is not None:
+            return self._try_check(command)
+        proc = subprocess.run(
+            command, shell=True, cwd=self.root, capture_output=True, text=True, check=False,
+        )
+        out = (proc.stdout or "") + (proc.stderr or "")
+        return proc.returncode, out
+
+    def _try_suggestion(self, idx: int, suggestion: release_ready.Suggestion) -> None:
+        code, output = self._run_try_check(suggestion.command)
+        self._suggest_results[idx] = code
+        tail = "\n".join(output.splitlines()[-PREVIEW_LINES:])
+        self.query_one("#rs-suggest-output", Static).update(tail)
+        status = f"{suggestion.name}: passed" if code == 0 else f"{suggestion.name}: failed (exit {code})"
+        self.query_one("#rs-suggest-msg", Static).update(status)
+
+    def _add_suggestion(self, idx: int, suggestion: release_ready.Suggestion) -> None:
+        code = self._suggest_results.get(idx)
+        if code is not None and code != 0:
+            area = self.query_one("#rs-warn-checks", TextArea)
+            existing = _lines(area.text)
+            if suggestion.command not in existing:
+                area.load_text("\n".join((*existing, suggestion.command)))
+            self.query_one("#rs-suggest-msg", Static).update(
+                "It fails today, so it's added as a warning. Move it to Checks once it passes."
+            )
+        else:
+            area = self.query_one("#rs-checks", TextArea)
+            existing = _lines(area.text)
+            if suggestion.command not in existing:
+                area.load_text("\n".join((*existing, suggestion.command)))
+            self.query_one("#rs-suggest-msg", Static).update(
+                f"Added {suggestion.command} to Checks."
+            )
+        self.query_one(f"#rs-suggest-row-{idx}", Horizontal).add_class("-hidden")
 
     def _compose_workflows_setup(self) -> ComposeResult:
         self._wf_perm_buttons.clear()
@@ -913,6 +986,7 @@ class ReleaseScreen(ModalScreen):
             notes_review=self.query_one("#rs-notes-review", Checkbox).value,
             notes_reviewer=str(self.query_one("#rs-notes-reviewer", Select).value or ""),
             checks=_lines(self.query_one("#rs-checks", TextArea).text),
+            warn_checks=_lines(self.query_one("#rs-warn-checks", TextArea).text),
             ci_ignore=_lines(self.query_one("#rs-ci-ignore", TextArea).text),
             notes=self.query_one("#rs-notes", Input).value.strip() or base.notes,
             after=_lines(self.query_one("#rs-after", TextArea).text),

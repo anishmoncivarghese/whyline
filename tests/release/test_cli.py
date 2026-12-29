@@ -820,3 +820,29 @@ def test_recover_cli_actions_call_functions_with_yes(root, monkeypatch, capsys):
         ("deprecate_npm", "demo-pkg", "1.2.3", "bad"),
         ("patch", "1.2.4"),
     ]
+
+
+def test_settings_checks_suggest_and_add(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(release_cli, "_root", lambda: tmp_path)
+    (tmp_path / "ruff.toml").write_text("line-length = 100\n", encoding="utf-8")
+    (tmp_path / "tsconfig.json").write_text("{}\n", encoding="utf-8")
+
+    assert release_cli.main(["settings", "checks", "suggest"]) == 0
+    out = capsys.readouterr().out
+    assert "ruff: uv run ruff check ." in out
+    assert "tsc: npx tsc --noEmit" in out
+
+    assert release_cli.main(["settings", "checks", "add", "uv run ruff check ."]) == 0
+    assert "Added to checks" in capsys.readouterr().out
+    assert release_cli.main(["settings", "checks", "add", "npx tsc --noEmit", "--warn"]) == 0
+    assert "Added to warn_checks" in capsys.readouterr().out
+
+    from whyline.release import config as release_config
+
+    cfg = release_config.load(tmp_path)
+    assert cfg.checks == ("uv run ruff check .",)
+    assert cfg.warn_checks == ("npx tsc --noEmit",)
+
+    # Already configured checks are no longer suggested
+    assert release_cli.main(["settings", "checks", "suggest"]) == 0
+    assert "No checks to suggest." in capsys.readouterr().out

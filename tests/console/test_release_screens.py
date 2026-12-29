@@ -1874,3 +1874,56 @@ async def test_nothing_written_before_yes(tmp_path: Path):
         assert dep.is_file()
         assert "done" in _text(app, "#rs-wf-text-dependabot")
         assert "Changed .github/dependabot.yml; commit it with your next change." in _text(app, "#rs-wf-msg")
+
+
+async def test_failing_suggestion_is_warn(tmp_path):
+    (tmp_path / "ruff.toml").write_text("line-length = 100\n", encoding="utf-8")
+    (tmp_path / "tsconfig.json").write_text("{}\n", encoding="utf-8")
+
+    def fake_try(cmd: str) -> tuple[int, str]:
+        if "ruff" in cmd:
+            lines = "\n".join(f"err line {i}" for i in range(1, 31))
+            return 1, lines
+        return 0, "all good"
+
+    screen = ReleaseScreen(
+        tmp_path,
+        start_release=lambda _: None,
+        current_version="1.0.0",
+        released=lambda _: True,
+        try_check=fake_try,
+    )
+    app = Host(screen)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        # Try ruff (fails) -> shows last 20 lines, then Add -> warn_checks with exact message
+        app.screen.query_one("#rs-suggest-try-0", Button).press()
+        await pilot.pause()
+        out = _text(app, "#rs-suggest-output")
+        assert "err line 30" in out
+        assert "err line 11" in out
+        assert "err line 10\n" not in out
+
+        app.screen.query_one("#rs-suggest-add-0", Button).press()
+        await pilot.pause()
+        assert (
+            _text(app, "#rs-suggest-msg")
+            == "It fails today, so it's added as a warning. Move it to Checks once it passes."
+        )
+        assert "uv run ruff check ." in app.screen.query_one("#rs-warn-checks", TextArea).text
+        assert "uv run ruff check ." not in app.screen.query_one("#rs-checks", TextArea).text
+
+        # Try tsc (passes) -> Add -> checks
+        app.screen.query_one("#rs-suggest-try-1", Button).press()
+        await pilot.pause()
+        app.screen.query_one("#rs-suggest-add-1", Button).press()
+        await pilot.pause()
+        assert "npx tsc --noEmit" in app.screen.query_one("#rs-checks", TextArea).text
+        assert "npx tsc --noEmit" not in app.screen.query_one("#rs-warn-checks", TextArea).text
+
+        # Save persists both checks and warn_checks
+        app.screen.query_one("#rs-save", Button).press()
+        await pilot.pause()
+        saved = release_config.load(tmp_path)
+        assert "npx tsc --noEmit" in saved.checks
+        assert "uv run ruff check ." in saved.warn_checks

@@ -296,3 +296,17 @@ def test_on_no_runner_defaults_to_ask_and_rejects_other_values(tmp_path):
         config.load(tmp_path)
     with pytest.raises(ConfigError, match="release.on_no_runner"):
         config.save(tmp_path, ReleaseConfig(on_no_runner="sometimes"))
+
+
+def test_warn_checks_round_trip(tmp_path):
+    cfg = ReleaseConfig(
+        checks=("uv run pytest -q",),
+        warn_checks=("uv run ruff check .", "uv run mypy ."),
+    )
+    config.save(tmp_path, cfg)
+    loaded = config.load(tmp_path)
+    assert loaded.warn_checks == ("uv run ruff check .", "uv run mypy .")
+    assert loaded == cfg
+    write_toml(tmp_path, '[release]\nwarn_checks = "ruff"\n')
+    with pytest.raises(ConfigError, match="release.warn_checks"):
+        config.load(tmp_path)
