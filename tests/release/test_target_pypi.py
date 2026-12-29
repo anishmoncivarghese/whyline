@@ -189,3 +189,12 @@ def test_setup_status_lines(tmp_path):
     assert not any("pending publisher" in line for line in on_pypi)
     down = pypi.PyPITarget(get=getter(OSError("x"))).setup_status(tmp_path, CFG, run=run)
     assert "Project demo: could not reach PyPI" in down
+
+
+def test_manage_url_and_version_status():
+    assert pypi.manage_url("demo", "1.2.3") == "https://pypi.org/manage/project/demo/release/1.2.3/"
+    assert pypi.version_status("demo", "1.2.3", get=lambda u: (404, None)) == (False, False, "")
+    assert pypi.version_status("demo", "1.2.3", get=lambda u: (200, {"info": {"yanked": False}})) == (True, False, "")
+    assert pypi.version_status(
+        "demo", "1.2.3", get=lambda u: (200, {"info": {"yanked": True, "yanked_reason": "broken"}})
+    ) == (True, True, "broken")

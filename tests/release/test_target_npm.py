@@ -182,3 +182,20 @@ def test_setup_status_lines(tmp_path):
     assert npm.FIRST_PUBLISH not in on_npm
     down = npm.NpmTarget(get=getter(OSError("x"))).setup_status(tmp_path, CFG, run=run)
     assert "Package @octo/demo: could not reach npm" in down
+
+
+def test_deprecated_status_and_deprecate():
+    seen = []
+
+    def run(args, cwd=None, **kw):
+        seen.append(list(args))
+        if args[:2] == ["npm", "view"]:
+            return SimpleNamespace(returncode=0, stdout="broken build\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    assert npm.deprecated_status("demo", "1.2.3", run=run) == (True, True, "broken build")
+    assert seen[0] == ["npm", "view", "demo@1.2.3", "deprecated"]
+
+    msg = npm.deprecate("demo", "1.2.3", "use 1.2.4", run=run)
+    assert "demo@1.2.3" in msg
+    assert seen[1] == ["npm", "deprecate", "demo@1.2.3", "use 1.2.4"]

@@ -57850,3 +57850,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: c5a24b94bbdb44f9ad5844df905b46ec -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T10:27:23.069Z"} -->
+
+## 2026-12-29 — Add release recovery module with non-destructive GitHub/PyPI/npm actions and RecoveryRecord tracking
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SAF-4
+
+**Because:** Provides safe recovery (warn/prerelease, PyPI yank steps + polling, npm deprecate, patch_base reporting) while never deleting tags/releases or force-pushing, and persists recovery history in release records and whyline notes
+
+**Rejected:**
+
+- Deleting tags or GitHub releases — destructive and breaks downstream consumers
+
+**Files:** src/whyline/release/recover.py, src/whyline/release/record.py, src/whyline/release/targets/pypi.py, src/whyline/release/targets/npm.py
+
+<!-- whyline-event: 55aae6a1ea5e4e5c821ed9a67f755ccd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T10:31:48.831Z"} -->
+
+## 2026-12-29 — SAF-4 passes test: all nine parts green, real tmp-repo run behaved
+
+**Actor:** claude
+**Role:** tester
+**Task:** SAF-4
+
+**Because:** Real git repo in tmp: warn twice left one notice, prerelease flag set; patch_base found v1.0.0 and bad tag in branch; yank steps URL right; wait_yanked true and false; npm deprecate ok; notes and record (docs/releases/v1.0.1.json) written; no delete/-d/force argv. One agents test flaked under concurrent runs and passed on rerun
+
+**Files:** src/whyline/release/recover.py
+
+<!-- whyline-event: e63a7770cc5d49e29f0d337b01137951 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T10:58:00.102Z"} -->
+
+## 2026-12-29 — SAF-4 approved: recovery module is non-destructive and covered
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SAF-4
+
+**Because:** Diff matches the task: status, warn (replaces notice, never stacks), yank_steps, wait_yanked, deprecate_npm, patch_base (report only), notes and record entries. Tests include test_recover_never_deletes. All nine suite parts pass.
+
+**Files:** src/whyline/release/recover.py
+
+<!-- whyline-event: 1377f780b86746a390ccc25bdef655dd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T11:13:18.750Z"} -->

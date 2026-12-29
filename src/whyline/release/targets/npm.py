@@ -77,6 +77,27 @@ def _package_url(name: str) -> str:
     return f"https://registry.npmjs.org/{_quoted(name)}"
 
 
+def deprecated_status(name: str, version: str, *, run: Run) -> tuple[bool, bool, str]:
+    """Return (exists, deprecated, message) via `npm view <pkg>@<version> deprecated`."""
+    try:
+        proc = run(["npm", "view", f"{name}@{version}", "deprecated"])
+    except OSError:
+        return False, False, ""
+    if getattr(proc, "returncode", 1) != 0:
+        return False, False, ""
+    msg = str(getattr(proc, "stdout", "") or "").strip()
+    return True, bool(msg), msg
+
+
+def deprecate(name: str, version: str, reason: str, *, run: Run) -> str:
+    """Deprecate a published npm version via `npm deprecate <name>@<version> <reason>`."""
+    proc = run(["npm", "deprecate", f"{name}@{version}", reason])
+    if getattr(proc, "returncode", 1) != 0:
+        err = str(getattr(proc, "stderr", "") or getattr(proc, "stdout", "") or "").strip()
+        raise StepError(f"npm deprecate failed: {err or 'no output'}")
+    return f"Deprecated {name}@{version} on npm"
+
+
 class NpmTarget:
     key = KEY
     title = "npm"

@@ -3,6 +3,7 @@ that the version shows up on pypi.org."""
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import tomllib
@@ -42,6 +43,68 @@ def http_status(url: str) -> int:
         return int(error.code)
     except urllib.error.URLError as error:
         raise OSError(str(error.reason)) from error
+
+
+def http_json(url: str) -> tuple[int, dict | None]:
+    """Fetch a JSON endpoint, returning (status_code, parsed_dict_or_None)."""
+    request = urllib.request.Request(url, headers={"User-Agent": "whyline-release"})
+    try:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:  # noqa: S310 - fixed https URL
+            body = response.read().decode("utf-8", errors="replace")
+            try:
+                data = json.loads(body)
+            except ValueError:
+                data = None
+            return int(response.status), (data if isinstance(data, dict) else None)
+    except urllib.error.HTTPError as error:
+        return int(error.code), None
+    except urllib.error.URLError as error:
+        raise OSError(str(error.reason)) from error
+
+
+def manage_url(name: str, version: str) -> str:
+    return f"https://pypi.org/manage/project/{name}/release/{version}/"
+
+
+def version_status(
+    name: str,
+    version: str,
+    *,
+    get: Callable[[str], object] | None = None,
+) -> tuple[bool, bool, str]:
+    """Return (exists, yanked, yanked_reason) for a PyPI release version."""
+    url = _version_url(name, version)
+    fetcher = get or http_json
+    try:
+        result = fetcher(url)
+    except OSError:
+        return False, False, ""
+    if isinstance(result, tuple) and len(result) == 2:
+        status, data = result
+    elif isinstance(result, dict):
+        status, data = 200, result
+    elif isinstance(result, int):
+        status, data = result, None
+    else:
+        return False, False, ""
+    if status != 200:
+        return False, False, ""
+    if not isinstance(data, dict):
+        return True, False, ""
+    info = data.get("info")
+    if isinstance(info, dict) and "yanked" in info:
+        yanked = bool(info.get("yanked"))
+        reason = str(info.get("yanked_reason") or "")
+        return True, yanked, reason
+    if "yanked" in data:
+        return True, bool(data.get("yanked")), str(data.get("yanked_reason") or "")
+    urls = data.get("urls")
+    if isinstance(urls, list) and urls:
+        yanked_items = [u for u in urls if isinstance(u, dict) and u.get("yanked")]
+        if len(yanked_items) == len(urls):
+            reason = str(yanked_items[0].get("yanked_reason") or "")
+            return True, True, reason
+    return True, False, ""
 
 
 def template_text() -> str:

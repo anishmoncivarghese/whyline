@@ -230,6 +230,33 @@ class CiRecord:
 
 
 @dataclass(frozen=True)
+class RecoveryRecord:
+    action: str
+    time: str = ""
+    reason: str = ""
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, object]:
+        data: dict[str, object] = {
+            "action": self.action,
+            "time": self.time,
+            "reason": self.reason,
+        }
+        if self.detail:
+            data["detail"] = self.detail
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> RecoveryRecord:
+        return cls(
+            action=str(data.get("action", "")),
+            time=str(data.get("time", "")),
+            reason=str(data.get("reason", "")),
+            detail=str(data.get("detail", "")),
+        )
+
+
+@dataclass(frozen=True)
 class Record:
     version: str
     commit: str = ""
@@ -244,6 +271,7 @@ class Record:
     artifacts: tuple[ArtifactRecord, ...] = ()
     targets: tuple[TargetRecord, ...] = ()
     ci: tuple[CiRecord, ...] = ()
+    recovery: tuple[RecoveryRecord, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -260,6 +288,7 @@ class Record:
             "artifacts": [a.to_dict() for a in self.artifacts],
             "targets": [t.to_dict() for t in self.targets],
             "ci": [c.to_dict() for c in self.ci],
+            "recovery": [r.to_dict() for r in self.recovery],
         }
 
     @classmethod
@@ -291,6 +320,11 @@ class Record:
             ),
             ci=tuple(
                 CiRecord.from_dict(c) for c in (data.get("ci") or []) if isinstance(c, dict)
+            ),
+            recovery=tuple(
+                RecoveryRecord.from_dict(r)
+                for r in (data.get("recovery") or [])
+                if isinstance(r, dict)
             ),
         )
 
@@ -424,6 +458,7 @@ def start(
             artifacts=existing.artifacts,
             targets=existing.targets,
             ci=existing.ci,
+            recovery=existing.recovery,
         )
     else:
         rec = Record(
@@ -518,6 +553,7 @@ def update(
         artifacts=artifacts,
         targets=targets,
         ci=ci_runs,
+        recovery=existing.recovery,
     )
     _write_json(working_path(root), rec)
     return rec
@@ -590,3 +626,35 @@ def write_final(
     if getattr(diff, "returncode", 1) != 0:
         run(["git", "commit", "-m", f"chore: record release v{version}", "--", rel], cwd=root)
     return dest
+
+
+def append_recovery(
+    root: Path,
+    cfg: ReleaseConfig,
+    version: str,
+    entry: RecoveryRecord,
+) -> Record:
+    """Append a recovery action to the release record at `record.path`."""
+    dest = path(root, cfg, version)
+    existing = _read_json(dest)
+    if existing is None:
+        rec = Record(version=version, recovery=(entry,))
+    else:
+        rec = Record(
+            version=existing.version,
+            commit=existing.commit,
+            branch=existing.branch,
+            started=existing.started,
+            finished=existing.finished,
+            mode=existing.mode,
+            steps=existing.steps,
+            checks=existing.checks,
+            security=existing.security,
+            notes=existing.notes,
+            artifacts=existing.artifacts,
+            targets=existing.targets,
+            ci=existing.ci,
+            recovery=(*existing.recovery, entry),
+        )
+    _write_json(dest, rec)
+    return rec
