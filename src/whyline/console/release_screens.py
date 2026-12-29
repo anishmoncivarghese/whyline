@@ -28,6 +28,7 @@ from whyline.release import conflicts as release_conflicts
 from whyline.release import notes as release_notes
 from whyline.release import plan as release_plan
 from whyline.release import ready as release_ready
+from whyline.release import rehearse as release_rehearse
 from whyline.release import resolve as release_resolve
 from whyline.release import setup_github
 from whyline.release import state as release_state
@@ -123,6 +124,7 @@ class ReleaseScreen(ModalScreen):
     #release-body, #rs-body { height: 1fr; }
     #release-custom { display: none; }
     #release-actions { height: auto; }
+    #release-actions Button { min-width: 0; padding: 0 1; }
     #release-resolve { height: auto; }
     #release-resolve Button { height: 1; border: none; min-width: 0; padding: 0 1; }
     .-hidden { display: none; }
@@ -143,6 +145,7 @@ class ReleaseScreen(ModalScreen):
         root: Path | str,
         *,
         start_release: Callable[[ReleaseChoice], object],
+        start_rehearse: Callable[[ReleaseChoice], object] | None = None,
         config: release_config.ReleaseConfig | None = None,
         current_version: str | None = None,
         released: Callable[[str], bool] | None = None,
@@ -204,6 +207,7 @@ class ReleaseScreen(ModalScreen):
         self._setup_error = ""
         self._given_config = config is not None
         self._start_release = start_release
+        self._start_rehearse = start_rehearse
         self._cfg = config
         self._current = current_version
         self._released = released
@@ -308,6 +312,7 @@ class ReleaseScreen(ModalScreen):
             with Horizontal(id="release-actions"):
                 yield Button("Check", id="release-check")
                 yield Button("Security…", id="release-security")
+                yield Button("Rehearse", id="release-rehearse")
                 yield Button("Start", id="release-start", variant="primary", disabled=True)
                 yield Button("Close", id="release-close")
 
@@ -392,6 +397,8 @@ class ReleaseScreen(ModalScreen):
             self._turn_on_hook()
         elif button_id == "release-start":
             self._start()
+        elif button_id == "release-rehearse":
+            self._rehearse()
         elif button_id is None:
             return
         elif button_id.startswith("rs-setup-"):
@@ -1720,6 +1727,74 @@ class ReleaseScreen(ModalScreen):
     def _go(self, choice: ReleaseChoice) -> None:
         self.dismiss(None)
         self._start_release(choice)
+
+    def _rehearse(self) -> None:
+        if self._start_rehearse is None:
+            return
+        version = self.chosen_version()
+        if not version:
+            return
+        choice = ReleaseChoice(version, self.chosen_mode())
+        self.dismiss(None)
+        self._start_rehearse(choice)
+
+
+class RehearsalResultScreen(ModalScreen):
+    """Shows the result of a release rehearsal.
+
+    Dismisses with None on Close, or calls release_now(version) on Release now.
+    """
+
+    BINDINGS = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    RehearsalResultScreen { align: center middle; }
+    #rehearsal-box {
+        width: 90%;
+        max-width: 100;
+        height: 90%;
+        border: round $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #rehearsal-body { height: 1fr; }
+    #rehearsal-actions { height: auto; margin-top: 1; }
+    """
+
+    def __init__(
+        self,
+        result: release_rehearse.Rehearsal,
+        *,
+        release_now: Callable[[str], object] | None = None,
+    ) -> None:
+        super().__init__()
+        self._result = result
+        self._release_now = release_now
+
+    def compose(self) -> ComposeResult:
+        from whyline.release import cli as release_cli
+
+        title = "Rehearsal" if self._result.ok else "Rehearsal failed"
+        text = release_cli.format_rehearsal(self._result)
+        with Vertical(id="rehearsal-box"):
+            yield Label(title, id="rehearsal-title")
+            with VerticalScroll(id="rehearsal-body"):
+                yield Static(text, id="rehearsal-text", markup=False)
+            with Horizontal(id="rehearsal-actions"):
+                if self._result.ok and self._release_now is not None:
+                    yield Button("Release now", id="rehearsal-release-now", variant="primary")
+                yield Button("Close", id="rehearsal-close")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "rehearsal-close":
+            self.action_close()
+        elif event.button.id == "rehearsal-release-now":
+            self.dismiss(None)
+            if self._release_now is not None:
+                self._release_now(self._result.version)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
 
 
 @dataclass(frozen=True)

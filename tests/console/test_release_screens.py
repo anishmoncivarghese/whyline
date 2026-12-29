@@ -1400,3 +1400,159 @@ async def test_setup_shows_and_saves_when_github_has_no_runner(tmp_path):
         _q(app, "#rs-save", Button).press()
         await pilot.pause()
     assert release_config.load(tmp_path).on_no_runner == "rerun once"
+
+
+def _make_rehearsal(*, ok: bool = True):
+    from whyline.release import rehearse
+
+    if not ok:
+        return rehearse.Rehearsal(
+            ok=False,
+            stopped_at="Push",
+            failed=rehearse.FailedStep(title="Checks", reason="pytest [failed]"),
+            version="3.1.0",
+            commits=(),
+            notes=rehearse.RehearsalNotes(),
+            checks=(),
+            security=rehearse.SecurityCounts(),
+            artifacts=(),
+            would=(),
+        )
+    return rehearse.Rehearsal(
+        ok=True,
+        stopped_at="Push",
+        failed=None,
+        version="3.1.0",
+        commits=("feat: [bracket] commit",),
+        notes=rehearse.RehearsalNotes(text="Release notes body", summary="Short summary"),
+        checks=(rehearse.CheckResult("pytest", True, ""),),
+        security=rehearse.SecurityCounts(blocking=0, warning=2, total=3, high=0, medium=2, low=1),
+        artifacts=(rehearse.ArtifactInfo("app-3.1.0.tar.gz", 1024, 5),),
+        would=("Push 1 commit to origin/main", "Tag v3.1.0"),
+    )
+
+
+async def test_rehearsal_result_screen_sections_markup_false_and_release_now():
+    from textual.app import App
+    from textual.widgets import Button, Static
+
+    from whyline.console.release_screens import RehearsalResultScreen
+
+    released: list[str] = []
+    result = _make_rehearsal(ok=True)
+
+    app = App()
+    async with app.run_test() as pilot:
+        screen = RehearsalResultScreen(result, release_now=released.append)
+        app.push_screen(screen)
+        await pilot.pause()
+        static = screen.query_one("#rehearsal-text", Static)
+        assert static._render_markup is False
+        text = str(static.render())
+        assert "Would do:" in text
+        assert "Push 1 commit to origin/main" in text
+        assert "Version: v3.1.0" in text
+        assert "feat: [bracket] commit" in text
+        assert "Summary: Short summary" in text
+        assert "Release notes body" in text
+        assert "✓ pytest" in text
+        assert "blocking: 0, warning: 2, total: 3" in text
+        assert "app-3.1.0.tar.gz (1024 bytes, 5 files)" in text
+        assert text.index("Would do:") < text.index("Version: v3.1.0")
+        assert screen.query_one("#rehearsal-release-now", Button)
+        assert screen.query_one("#rehearsal-close", Button)
+        await pilot.click("#rehearsal-release-now")
+        await pilot.pause()
+
+    assert released == ["3.1.0"]
+
+
+async def test_rehearsal_result_screen_failure_view():
+    from textual.app import App
+    from textual.widgets import Button, Static
+
+    from whyline.console.release_screens import RehearsalResultScreen
+
+    result = _make_rehearsal(ok=False)
+
+    app = App()
+    async with app.run_test() as pilot:
+        screen = RehearsalResultScreen(result, release_now=lambda _v: None)
+        app.push_screen(screen)
+        await pilot.pause()
+        static = screen.query_one("#rehearsal-text", Static)
+        assert static._render_markup is False
+        text = str(static.render())
+        assert "Rehearsal failed at Checks" in text
+        assert "pytest [failed]" in text
+        assert list(screen.query("#rehearsal-release-now")) == []
+        assert screen.query_one("#rehearsal-close", Button)
+        await pilot.click("#rehearsal-close")
+        await pilot.pause()
+
+
+async def test_release_screen_rehearse_button_calls_start_rehearse(tmp_path):
+    from textual.app import App
+
+    rehearsed: list[ReleaseChoice] = []
+
+    app = App()
+    async with app.run_test() as pilot:
+        screen = ReleaseScreen(
+            tmp_path,
+            start_release=lambda _c: None,
+            start_rehearse=rehearsed.append,
+            config=release_config.ReleaseConfig(mode="ask"),
+            current_version="1.2.3",
+            released=lambda _v: True,
+            steps=lambda _v: [],
+            source_text=lambda: "",
+        )
+        app.push_screen(screen)
+        await pilot.pause()
+        await pilot.click("#release-rehearse")
+        await pilot.pause()
+
+    assert rehearsed == [ReleaseChoice("1.2.4", "ask")]
+
+
+async def test_tui_rehearse_button_calls_rehearse_run_and_release_now(tmp_path, monkeypatch):
+    from whyline.console.release_screens import RehearsalResultScreen, ReleaseChoice
+    from whyline.console.tui import WhylineConsoleApp
+    from whyline.release import rehearse as release_rehearse
+    from whyline.release import version as release_version
+
+    (tmp_path / ".git").mkdir()
+    release_config.save(tmp_path, release_config.ReleaseConfig(mode="ask"))
+    monkeypatch.setattr(release_version, "starting", lambda *a, **k: "1.2.3")
+    monkeypatch.setattr(release_version, "released", lambda *a, **k: True)
+
+    called: list[str] = []
+    started_release: list[ReleaseChoice] = []
+
+    def fake_rehearse(root, cfg, version, **kwargs):
+        called.append(version)
+        return _make_rehearsal(ok=True)
+
+    monkeypatch.setattr(release_rehearse, "run", fake_rehearse)
+
+    app = WhylineConsoleApp(root=tmp_path)
+    app._start_release = started_release.append
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.pause()
+        app.session.mode = "relay"
+        app._sync_mode_indicator()
+        await pilot.pause()
+        btn = app._main("#relay-rehearse", Button)
+        assert not btn.disabled
+        btn.press()
+        for _ in range(50):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, RehearsalResultScreen):
+                break
+        assert isinstance(app.screen, RehearsalResultScreen)
+        await pilot.click("#rehearsal-release-now")
+        await pilot.pause()
+
+    assert called == ["1.2.4"]
+    assert started_release == [ReleaseChoice("3.1.0", "ask")]

@@ -132,7 +132,7 @@ _MODES = ("chat", "relay", "agents", "assistant", "workflows", "research")
 _MODE_BUTTONS = {
     "chat": ("model", "brainstorm", "history"),
     "relay": ("relay-run", "relay-plan", "relay-setup", "relay-resume", "relay-issues", "relay-check",
-              "relay-release", "relay-queue", "relay-docs"),
+              "relay-release", "relay-rehearse", "relay-queue", "relay-docs"),
     "agents": (
         "agents-new",
         "agents-list",
@@ -2792,6 +2792,11 @@ class WhylineConsoleApp(App):
             or releasing
             or (running and not getattr(self, "_release_task", None))
         )
+        self._main("#relay-rehearse", Button).disabled = (
+            not in_relay
+            or releasing
+            or (running and not getattr(self, "_release_task", None))
+        )
         try:
             paused = in_relay and relay_ops.paused_run(self.session.root)
         except Exception:  # no relay installed, unreadable state: not resumable
@@ -4440,6 +4445,7 @@ class WhylineConsoleApp(App):
                 Button("Retry stage", id="relay-retry-stage", disabled=True),
                 Button("Resolve", id="relay-resolve", disabled=True),
                 Button("Release", id="relay-release", disabled=True),
+                Button("Rehearse", id="relay-rehearse", disabled=True),
                 Button("Queue", id="relay-queue"),
                 Button("Docs", id="relay-docs"),
                 Button("New", id="agents-new"),
@@ -4738,6 +4744,8 @@ class WhylineConsoleApp(App):
             self._launch_relay(retry_args)
         elif button_id == "relay-release":
             self._open_release()
+        elif button_id == "relay-rehearse":
+            self._start_rehearse()
         elif button_id == "relay-queue":
             self._open_queue()
         elif button_id == "relay-docs":
@@ -5118,8 +5126,9 @@ class WhylineConsoleApp(App):
             step = min(progress.step_index + 1, progress.total)
             detail = getattr(self, "_release_detail", "") or progress.detail
             secs = int((self._wall() - progress.step_started_at).total_seconds())
+            label = "rehearse" if getattr(self, "_release_rehearsing", False) else "release"
             thinking.update(
-                f"{_SPINNER[self._spin]} release: v{self._release_choice.version} · "
+                f"{_SPINNER[self._spin]} {label}: v{self._release_choice.version} · "
                 f"step {step} of {progress.total} ({release_engine.percent(progress)}%) · "
                 f"{progress.title}{' · ' + detail if detail else ''} · "
                 f"{relay_ops._elapsed(secs)}"
@@ -6968,7 +6977,13 @@ class WhylineConsoleApp(App):
         from whyline.console.release_screens import ReleaseScreen
 
         self._release_for_task = None
-        self.push_screen(ReleaseScreen(self.session.root, start_release=self._start_release))
+        self.push_screen(
+            ReleaseScreen(
+                self.session.root,
+                start_release=self._start_release,
+                start_rehearse=self._start_rehearse,
+            )
+        )
 
     def _release_screen(self, *, checklist: list[str], auto_check: bool) -> Any:
         """A ReleaseScreen that shows a plan release task's checklist above the
@@ -7000,7 +7015,11 @@ class WhylineConsoleApp(App):
                 ):
                     self._start()
 
-        return PlanReleaseScreen(self.session.root, start_release=self._start_release)
+        return PlanReleaseScreen(
+            self.session.root,
+            start_release=self._start_release,
+            start_rehearse=self._start_rehearse,
+        )
 
     def _open_release_for_task(self) -> None:
         """Run Release from a plan's release task: once the release finishes,
@@ -7085,6 +7104,100 @@ class WhylineConsoleApp(App):
     def _start_release(self, choice: Any) -> None:
         self._release_choice = choice
         self._run_release(resume=False)
+
+    def _default_rehearse_choice(self) -> Any:
+        from whyline.console.release_screens import ReleaseChoice
+        from whyline.release import config as release_config
+        from whyline.release import ready as release_ready
+        from whyline.release import version as release_version
+
+        cfg = release_config.load(self.session.root)
+        current = release_version.starting(
+            self.session.root, cfg, run=release_ready.default_run,
+        )
+        if not release_version.released(
+            self.session.root, current, run=release_ready.default_run,
+        ):
+            version = current
+        else:
+            version = release_version.bump(current, "patch")
+        return ReleaseChoice(version, cfg.mode)
+
+    def _start_rehearse(self, choice: Any = None) -> None:
+        import threading
+
+        if self._refuse_in_home() or self._release_running():
+            return
+        if choice is None:
+            try:
+                choice = self._default_rehearse_choice()
+            except Exception as exc:  # noqa: BLE001 - report instead of crashing console
+                self.render_event(
+                    SessionEvent(kind="error", text=f"Could not start rehearsal: {exc}")
+                )
+                return
+        self._release_choice = choice
+        self._release_active = True
+        self._release_rehearsing = True
+        self._release_cancel = threading.Event()
+        self._release_progress = None
+        self._release_detail = ""
+        self._set_busy(True, f"rehearse v{choice.version}")
+        self._sync_relay_buttons()
+        cancel = self._release_cancel
+        self.run_worker(lambda: self._rehearse_thread(choice, cancel), thread=True)
+
+    def _rehearse_thread(self, choice: Any, cancel: Any) -> None:
+        from whyline.release import config as release_config
+        from whyline.release import rehearse as release_rehearse
+
+        root = self.session.root
+
+        def on_progress(progress: Any) -> None:
+            self._release_progress = progress
+            self._release_detail = ""
+            self._release_say(f"rehearse · {progress.title}: {progress.detail}")
+
+        try:
+            cfg = release_config.load(root)
+            runner = getattr(self, "_rehearse_run", None) or release_rehearse.run
+            result = runner(
+                root,
+                cfg,
+                choice.version,
+                on_progress=on_progress,
+                cancel_event=cancel,
+                say=self._release_say,
+            )
+        except Exception as exc:  # noqa: BLE001 - show failure instead of crashing console
+            result = release_rehearse.Rehearsal(
+                ok=False,
+                stopped_at="",
+                failed=release_rehearse.FailedStep(title="Rehearsal", reason=str(exc)),
+                version=choice.version,
+                commits=(),
+                notes=release_rehearse.RehearsalNotes(),
+                checks=(),
+                security=release_rehearse.SecurityCounts(),
+                artifacts=(),
+                would=(),
+            )
+        self.call_from_thread(self._rehearse_finished, result, choice)
+
+    def _rehearse_finished(self, result: Any, choice: Any) -> None:
+        from whyline.console.release_screens import RehearsalResultScreen, ReleaseChoice
+
+        self._release_active = False
+        self._release_rehearsing = False
+        self._release_cancel = None
+        self._release_progress = None
+        self._set_busy(False)
+        self._sync_relay_buttons()
+
+        def release_now(version: str) -> None:
+            self._start_release(ReleaseChoice(version, choice.mode))
+
+        self.push_screen(RehearsalResultScreen(result, release_now=release_now))
 
     def _release_running(self) -> bool:
         return bool(getattr(self, "_release_active", False))

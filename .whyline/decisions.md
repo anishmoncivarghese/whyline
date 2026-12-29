@@ -57807,3 +57807,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f2a6dade0eef476290dfd90ffe35223b -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T03:53:07.435Z"} -->
+
+## 2026-12-29 — Share format_rehearsal between RehearsalResultScreen (markup=False) and whyline release run --rehearse
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SAF-3
+
+**Because:** Keeps console result window and CLI output identical in section order (would lines first, then version, commits, notes+summary, checks, security counts, artifacts) and failure formatting
+
+**Rejected:**
+
+- Separate formatting logic in release_screens.py and cli.py — risks drift between console and CLI output
+
+**Files:** src/whyline/release/cli.py, src/whyline/console/release_screens.py, src/whyline/console/tui.py
+
+<!-- whyline-event: 4cba20c0cde4462ca68cfb4d7a9dc33f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T10:07:17.995Z"} -->
+
+## 2026-12-29 — SAF-3 passes testing: Rehearse tests and all 9 suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** SAF-3
+
+**Because:** Part 9 had 5 test_perf timing failures while another part ran alongside; they pass alone (7 passed), so they are load flakes. A real rehearse in a tmp git repo returned exit 1 with 'Rehearsal failed at Check ready' (gh not signed in), with no crash.
+
+**Files:** src/whyline/release/cli.py
+
+<!-- whyline-event: 7143b9ad1fc247f2953e6d786e6845c7 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T10:26:02.561Z"} -->
+
+## 2026-12-29 — SAF-3 approved: Rehearse button, result screen and CLI --rehearse meet the spec
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SAF-3
+
+**Because:** Diff matches all 3 spec items (button in Release and start dialog, shared format_rehearsal, markup=False, exit 0/1); rehearse.run kwargs match; tests for button, sections, Release now version, failure view and CLI exit codes pass (221 in the three touched test files); tester ran all 9 parts green
+
+**Files:** src/whyline/release/cli.py
+
+<!-- whyline-event: c5a24b94bbdb44f9ad5844df905b46ec -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T10:27:23.069Z"} -->

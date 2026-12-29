@@ -13,6 +13,7 @@ from whyline.release import conflicts as release_conflicts
 from whyline.release import engine, github, plan as release_plan
 from whyline.release import notes as release_notes
 from whyline.release import ready as release_ready
+from whyline.release import rehearse as release_rehearse
 from whyline.release import resolve as release_resolve
 from whyline.release import setup_github
 from whyline.release import state as release_state
@@ -52,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--yes", action="store_true", help="do not ask")
     run.add_argument("--no-bring-in", action="store_true",
                      help="do not merge main into this branch first")
+    run.add_argument("--rehearse", action="store_true",
+                     help="rehearse the release in a temporary worktree without publishing")
     sub.add_parser("status", help="The release in progress, if any")
     setup = sub.add_parser("setup", help="Set up what releases need")
     setup_sub = setup.add_subparsers(dest="setup_target", required=True)
@@ -298,7 +301,81 @@ def run_auto(root: Path, cfg, *, bump: str, say, on_progress=None,
     return AutoResult(result.status, result.message, result.failed_id, version)
 
 
+def format_rehearsal(result: release_rehearse.Rehearsal) -> str:
+    """Format a Rehearsal result for both the console popup and the CLI."""
+    if not result.ok:
+        title = result.failed.title if result.failed is not None else "Rehearsal"
+        reason = result.failed.reason if result.failed is not None else ""
+        lines = [f"Rehearsal failed at {title}"]
+        if reason:
+            lines.append(reason)
+        return "\n".join(lines)
+
+    lines: list[str] = ["Would do:"]
+    if result.would:
+        for item in result.would:
+            lines.append(f"  - {item}")
+    else:
+        lines.append("  (nothing irreversible left)")
+
+    lines.append("")
+    lines.append(f"Version: v{result.version}")
+
+    lines.append("")
+    lines.append(f"Commits ({len(result.commits)}):")
+    if result.commits:
+        for subject in result.commits:
+            lines.append(f"  - {subject}")
+    else:
+        lines.append("  (none)")
+
+    lines.append("")
+    lines.append("Notes:")
+    if result.notes.summary:
+        lines.append(f"  Summary: {result.notes.summary}")
+    if result.notes.text:
+        for note_line in result.notes.text.splitlines():
+            lines.append(f"  {note_line}")
+    if not result.notes.summary and not result.notes.text:
+        lines.append("  (none)")
+
+    lines.append("")
+    lines.append("Checks:")
+    if result.checks:
+        for check in result.checks:
+            mark = "✓" if check.ok else "✗"
+            lines.append(f"  {mark} {check.command}")
+    else:
+        lines.append("  (none)")
+
+    sec = result.security
+    lines.append("")
+    lines.append("Security:")
+    lines.append(
+        f"  blocking: {sec.blocking}, warning: {sec.warning}, total: {sec.total} "
+        f"(high: {sec.high}, medium: {sec.medium}, low: {sec.low})"
+    )
+
+    lines.append("")
+    lines.append("Artifacts:")
+    if result.artifacts:
+        for artifact in result.artifacts:
+            noun = "file" if artifact.file_count == 1 else "files"
+            lines.append(f"  {artifact.name} ({artifact.size} bytes, {artifact.file_count} {noun})")
+    else:
+        lines.append("  (none)")
+
+    return "\n".join(lines)
+
+
 def _run(args, root: Path, cfg) -> int:
+    if getattr(args, "rehearse", False):
+        version = _next_version(root, cfg, args)
+        if args.no_bring_in:
+            cfg = release_config.ReleaseConfig(**{**cfg.__dict__, "bring_in_main": False})
+        result = release_rehearse.run(root, cfg, version, on_progress=_progress_printer())
+        print(format_rehearsal(result))
+        return EXIT_OK if result.ok else EXIT_ERROR
     mode = args.mode or cfg.mode
     if not _may_ask(args, mode):
         print("No terminal to ask on. Run again with --yes or --mode auto.", file=sys.stderr)

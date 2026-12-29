@@ -620,3 +620,71 @@ def test_a_hand_plan_shows_no_checklist_and_asks_as_before(root, monkeypatch, ca
     plain = release_plan.build(root, ReleaseConfig(), "1.2.4")
     assert [s.id for s in plain.steps] == [s.id for s in release_plan.build(
         root, ReleaseConfig(), "1.2.4", done_lines=None).steps]
+
+
+def _sample_rehearsal(*, ok: bool = True):
+    from whyline.release import rehearse
+
+    if not ok:
+        return rehearse.Rehearsal(
+            ok=False,
+            stopped_at="Push",
+            failed=rehearse.FailedStep(title="Checks", reason="pytest exited 1"),
+            version="2.0.0",
+            commits=("feat: add thing",),
+            notes=rehearse.RehearsalNotes(),
+            checks=(rehearse.CheckResult("pytest", False, "1 failed"),),
+            security=rehearse.SecurityCounts(),
+            artifacts=(),
+            would=(),
+        )
+    return rehearse.Rehearsal(
+        ok=True,
+        stopped_at="Push",
+        failed=None,
+        version="2.0.0",
+        commits=("feat: add thing", "fix: bug [1]"),
+        notes=rehearse.RehearsalNotes(text="## v2.0.0\n- Added thing", summary="1 feature, 1 fix"),
+        checks=(rehearse.CheckResult("pytest -q", True, "ok"),),
+        security=rehearse.SecurityCounts(blocking=0, warning=1, total=2, high=0, medium=1, low=1),
+        artifacts=(rehearse.ArtifactInfo("pkg-2.0.0.whl", 4096, 12),),
+        would=("Push 2 commits to origin/main", "Tag v2.0.0"),
+    )
+
+
+def test_run_rehearse_ok_prints_sections_in_order_and_exits_0(root, monkeypatch, capsys):
+    from whyline.release import rehearse
+
+    seen = {}
+
+    def fake_rehearse(repo_root, cfg, version, **kwargs):
+        seen["root"] = repo_root
+        seen["version"] = version
+        return _sample_rehearsal(ok=True)
+
+    monkeypatch.setattr(rehearse, "run", fake_rehearse)
+    assert release_cli.main(["run", "--rehearse", "--version", "2.0.0"]) == 0
+    assert seen["version"] == "2.0.0"
+    out = capsys.readouterr().out
+    assert "Would do:" in out
+    assert "Push 2 commits to origin/main" in out
+    assert "Version: v2.0.0" in out
+    assert "feat: add thing" in out
+    assert "Summary: 1 feature, 1 fix" in out
+    assert "## v2.0.0" in out
+    assert "✓ pytest -q" in out
+    assert "blocking: 0, warning: 1, total: 2" in out
+    assert "pkg-2.0.0.whl (4096 bytes, 12 files)" in out
+    assert out.index("Would do:") < out.index("Version: v2.0.0") < out.index("Commits")
+    assert out.index("Commits") < out.index("Notes:") < out.index("Checks:")
+    assert out.index("Checks:") < out.index("Security:") < out.index("Artifacts:")
+
+
+def test_run_rehearse_failure_prints_step_and_reason_and_exits_1(root, monkeypatch, capsys):
+    from whyline.release import rehearse
+
+    monkeypatch.setattr(rehearse, "run", lambda *a, **k: _sample_rehearsal(ok=False))
+    assert release_cli.main(["run", "--rehearse", "--version", "2.0.0"]) == 1
+    out = capsys.readouterr().out
+    assert "Rehearsal failed at Checks" in out
+    assert "pytest exited 1" in out
