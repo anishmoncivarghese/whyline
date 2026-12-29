@@ -15,6 +15,7 @@ SECRETS = ("block", "warn", "off")
 DEPENDENCIES = ("block", "block-high", "warn", "off")
 CONTENTS = ("block", "warn", "off")
 AUDIT = ("off", "warn", "block-confirmed")
+AUDIT_SCOPE = ("changed", "full")
 CODE = ("block-high", "warn", "off")
 
 ALLOW_PATH = Path(".whyline") / "security-allow.toml"
@@ -35,7 +36,8 @@ class SecuritySettings:
     contents: str = "block"
     history_scanned: str = ""
     pre_commit: bool = True
-    audit: str = "off"
+    audit: str = "warn"
+    audit_scope: str = "changed"
     code: str = "warn"
     skip_paths: tuple[str, ...] = DEFAULT_SKIP_PATHS
 
@@ -45,6 +47,7 @@ _CHOICES = {
     "dependencies": DEPENDENCIES,
     "contents": CONTENTS,
     "audit": AUDIT,
+    "audit_scope": AUDIT_SCOPE,
     "code": CODE,
 }
 
@@ -69,7 +72,7 @@ def parse(table: object) -> SecuritySettings:
         raise SettingsError("security must be a table")
     base = SecuritySettings()
     values = {}
-    for key in ("secrets", "dependencies", "contents", "history_scanned", "audit", "code"):
+    for key in ("secrets", "dependencies", "contents", "history_scanned", "audit", "audit_scope", "code"):
         value = table.get(key, getattr(base, key))
         if not isinstance(value, str):
             raise SettingsError(f"security.{key} must be a string")
@@ -85,6 +88,52 @@ def parse(table: object) -> SecuritySettings:
     )
     validate(settings)
     return settings
+
+
+def set_audit_scope(root: Path | str, scope: str) -> SecuritySettings:
+    """Save `security.audit_scope` (`changed` or `full`) into `.whyline/release.toml`.
+
+    Both the CLI (`whyline security settings audit-scope`) and the Console
+    Security screen call this function.
+    """
+    if scope not in AUDIT_SCOPE:
+        raise SettingsError(
+            f"security.audit_scope must be one of {', '.join(AUDIT_SCOPE)}, not {scope!r}"
+        )
+    from dataclasses import replace
+
+    from whyline.release import config as release_config
+
+    root_path = Path(root)
+    cfg = release_config.load(root_path)
+    new_sec = replace(cfg.security, audit_scope=scope)
+    release_config.save(root_path, replace(cfg, security=new_sec))
+    config_file = root_path / release_config.CONFIG_PATH
+    text = config_file.read_text(encoding="utf-8")
+    line = f"audit_scope = {release_config._quote(scope)}"
+    lines = text.splitlines()
+    in_security = False
+    replaced = False
+    out: list[str] = []
+    for raw in lines:
+        stripped = raw.strip()
+        if stripped.startswith("["):
+            if in_security and not replaced:
+                out.append(line)
+                replaced = True
+            in_security = stripped == "[security]"
+        elif in_security and stripped.startswith("audit_scope") and "=" in stripped:
+            out.append(line)
+            replaced = True
+            continue
+        out.append(raw)
+    if not replaced:
+        if not in_security:
+            out.append("")
+            out.append("[security]")
+        out.append(line)
+    release_config._write_atomic(config_file, "\n".join(out) + "\n")
+    return new_sec
 
 
 # --- the allowlist -------------------------------------------------------------

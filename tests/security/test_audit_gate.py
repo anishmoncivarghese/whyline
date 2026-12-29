@@ -230,3 +230,35 @@ def test_default_ask_supplies_log_path_and_forwards_cancel(tmp_path, monkeypatch
     assert seen["log_path"].name == "output.log" and seen["log_dir_exists"]
     assert tmp_path not in seen["log_path"].parents
     assert seen["cancel_event"] is cancel
+
+
+def test_cli_audit_full_flag_passes_full_to_run_audit(repo, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_root", lambda: repo)
+    seen = {}
+
+    def fake(root, **kw):
+        seen.update(kw, root=root)
+        return audit.AuditReport(repo, 1, summary="0 finding(s), 0 rejected.")
+
+    monkeypatch.setattr(cli.scan, "run_audit", fake)
+    assert cli.run(args(full=True)) == 0
+    assert seen["full"] is True
+
+
+def test_cli_settings_audit_scope_calls_set_audit_scope(repo, monkeypatch, capsys):
+    from whyline.release import config as release_config
+    from whyline.security import settings as st
+
+    monkeypatch.setattr(cli, "_root", lambda: repo)
+    calls = []
+    real = st.set_audit_scope
+
+    def spy(root, scope):
+        calls.append((root, scope))
+        return real(root, scope)
+
+    monkeypatch.setattr(st, "set_audit_scope", spy)
+    ns = argparse.Namespace(security_command="settings", settings_command="audit-scope", scope="full")
+    assert cli.run(ns) == 0
+    assert calls == [(repo, "full")]
+    assert release_config.load(repo).security.audit_scope == "full"

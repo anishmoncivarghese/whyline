@@ -9,13 +9,15 @@ Nothing is written inside the audited repository.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
+import subprocess
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from whyline.security.findings import Finding, make_fingerprint
@@ -25,6 +27,8 @@ METHOD_DIR = "audit_method"
 SCHEMA_FILE = "report-schema.json"
 FINDINGS_FILE = "findings.json"
 REPORT_FILE = "REPORT.md"
+RUN_RECORD_FILE = "run.json"
+MAX_CHANGED_FILES = 60
 
 # Phase instructions first, then the playbooks that fit this kind of project.
 METHOD_FILES = (
@@ -65,6 +69,9 @@ class AuditReport:
     cancelled: bool = False
     report_path: Path | None = None
     summary: str = field(default="")
+    scope: str = "full"
+    files: tuple[str, ...] = ()
+    skipped: bool = False
 
     @property
     def ok(self) -> bool:
@@ -186,14 +193,112 @@ def next_run_dir(base: Path, repo_name: str) -> tuple[Path, int]:
     return parent / f"run-{number}", number
 
 
-def build_prompt(root: Path, run_dir: Path) -> str:
+def _matches_skip(rel: str, skip_paths: Sequence[str]) -> bool:
+    if not skip_paths:
+        return False
+    posix = PurePosixPath(rel)
+    for raw in skip_paths:
+        pat = raw.strip().replace("\\", "/")
+        if not pat:
+            continue
+        if posix.match(pat) or fnmatch.fnmatch(rel, pat):
+            return True
+        if "**/" in pat:
+            compact = pat.replace("**/", "")
+            if posix.match(compact) or fnmatch.fnmatch(rel, compact):
+                return True
+    return False
+
+
+def _is_text_file(path: Path) -> bool:
+    try:
+        with path.open("rb") as fh:
+            chunk = fh.read(8192)
+    except OSError:
+        return False
+    return b"\x00" not in chunk
+
+
+def changed_files(
+    root: Path | str,
+    since_ref: str | None,
+    *,
+    run: Callable = subprocess.run,
+    skip_paths: Sequence[str] = (),
+    limit: int = MAX_CHANGED_FILES,
+) -> list[str]:
+    """Tracked files changed since `since_ref`, existing, inside the repository,
+    not in `skip_paths`, text files only, ordered by diff size (largest first),
+    at most `limit` (default 60)."""
+    if not since_ref:
+        return []
+    root_path = Path(root)
+    root_resolved = root_path.resolve()
+    try:
+        done = run(
+            ["git", "diff", "--numstat", "--diff-filter=ACMR", "--no-renames", f"{since_ref}..HEAD"],
+            cwd=str(root_path),
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if getattr(done, "returncode", 1) != 0:
+        return []
+
+    scored: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for line in (getattr(done, "stdout", "") or "").splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        added_s, deleted_s, raw_rel = parts
+        if added_s == "-" or deleted_s == "-":
+            continue
+        try:
+            size = int(added_s) + int(deleted_s)
+        except ValueError:
+            continue
+        rel = raw_rel.strip().replace("\\", "/")
+        while rel.startswith("./"):
+            rel = rel[2:]
+        if not rel or rel in seen:
+            continue
+        if _matches_skip(rel, skip_paths):
+            continue
+        full = root_path / rel
+        if not full.is_file():
+            continue
+        try:
+            full.resolve().relative_to(root_resolved)
+        except (OSError, ValueError):
+            continue
+        if not _is_text_file(full):
+            continue
+        seen.add(rel)
+        scored.append((size, rel))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [rel for _, rel in scored[:limit]]
+
+
+def build_prompt(root: Path, run_dir: Path, *, files: Sequence[str] | None = None) -> str:
     method = "\n\n".join(f"<!-- {name} -->\n{method_text(name)}" for name in METHOD_FILES)
     schema = method_text(SCHEMA_FILE)
+    scope_section = ""
+    if files is not None:
+        listed = "\n".join(f"- {path}" for path in files)
+        scope_section = (
+            "Scope for this run (changed files):\n"
+            "Review the following changed files and what they call, using the method and report schema below:\n"
+            f"{listed}\n\n"
+        )
     return (
         "You are running a deep security audit of one repository, following the method below "
         f"(Cloudflare security-audit-skill, {method_version()}).\n\n"
         f"Repository to audit: {root}\n"
         f"Output directory: {run_dir}\n\n"
+        f"{scope_section}"
         "Rules for this run, which override anything in the method:\n"
         "- Do NOT run the project's code: no tests, builds, scripts, servers or installs. "
         "No sandbox is provided, so a lead you cannot confirm by reading the source stays "
@@ -256,6 +361,10 @@ def run(
     out_dir: Path | str | None = None,
     cancel_event: threading.Event | None = None,
     on_progress: Progress | None = None,
+    scope: str = "full",
+    since_ref: str | None = None,
+    skip_paths: Sequence[str] = (),
+    git_run: Callable = subprocess.run,
 ) -> AuditReport:
     """Run one audit. `agent` is the main agent, or the main agent followed by its
     backup chain; a backup is used only after a `limit` or `auth` failure.
@@ -275,11 +384,35 @@ def run(
     if not chain:
         raise ValueError("an agent is needed to run the audit")
 
-    run_dir.mkdir(parents=True, exist_ok=True)
-    if cancel.is_set():
-        return AuditReport(run_dir, number, cancelled=True, summary="Audit stopped before it started.")
+    effective_scope = scope
+    scoped_files: list[str] | None = None
+    if scope == "changed":
+        if not since_ref:
+            effective_scope = "full"
+        else:
+            scoped_files = changed_files(root, since_ref, skip_paths=skip_paths, run=git_run)
+            if not scoped_files:
+                return AuditReport(
+                    run_dir, number, scope="changed", files=(), skipped=True,
+                    summary=f"No code changed since {since_ref}",
+                )
 
-    prompt = build_prompt(root, run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    record_files = tuple(scoped_files or ())
+    (run_dir / RUN_RECORD_FILE).write_text(
+        json.dumps(
+            {"scope": effective_scope, "files": list(record_files), "since_ref": since_ref or ""},
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    if cancel.is_set():
+        return AuditReport(
+            run_dir, number, cancelled=True, scope=effective_scope, files=record_files,
+            summary="Audit stopped before it started.",
+        )
+
+    prompt = build_prompt(root, run_dir, files=scoped_files)
     warnings: list[str] = []
     used = ""
     succeeded = False
@@ -288,7 +421,10 @@ def run(
         progress(f"Asking {name} to audit {root.name}…")
         reply = ask_agent(name, prompt, cwd=root, cancel_event=cancel)
         if cancel.is_set():
-            return AuditReport(run_dir, number, agent=name, cancelled=True, summary="Audit stopped.")
+            return AuditReport(
+                run_dir, number, agent=name, cancelled=True, scope=effective_scope,
+                files=record_files, summary="Audit stopped.",
+            )
         failure = _failure(reply)
         if not failure:
             succeeded = True
@@ -299,6 +435,7 @@ def run(
     if not succeeded and not (run_dir / FINDINGS_FILE).is_file():
         return AuditReport(
             run_dir, number, warnings=tuple(warnings), agent=used,
+            scope=effective_scope, files=record_files,
             summary="The audit did not finish: " + "; ".join(warnings) + ".",
         )
 
@@ -311,10 +448,12 @@ def run(
         summary = f"{SCHEMA_MISMATCH}. First errors: " + "; ".join(shown) + (f"; and {more} more" if more else "")
         return AuditReport(
             run_dir, number, warnings=tuple(warnings), schema_errors=tuple(errors), agent=used,
-            report_path=report if report.is_file() else None, summary=summary + f". Kept in {run_dir}.",
+            report_path=report if report.is_file() else None, scope=effective_scope,
+            files=record_files, summary=summary + f". Kept in {run_dir}.",
         )
     summary = f"{len(findings)} finding(s), {rejected} rejected. Saved in {run_dir}."
     return AuditReport(
         run_dir, number, tuple(findings), rejected, tuple(warnings), agent=used,
-        report_path=report if report.is_file() else None, summary=summary,
+        report_path=report if report.is_file() else None, scope=effective_scope,
+        files=record_files, summary=summary,
     )

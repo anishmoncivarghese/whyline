@@ -57609,3 +57609,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 50e15b8ec91d412ab68fd49eec7c2295 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T23:59:12.658Z"} -->
+
+## 2026-12-29 — Persist audit_scope via settings.set_audit_scope shared by CLI and Console
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SEA-4
+
+**Because:** Both CLI (whyline security settings audit-scope) and Console (SecurityScreen #aud-scope) call settings.set_audit_scope, which persists audit_scope into .whyline/release.toml without editing src/whyline/release/config.py (outside SEA-4 scope)
+
+**Rejected:**
+
+- Edit release/config.py render() — outside the SEA-4 allowed file list
+
+**Files:** src/whyline/security/settings.py, src/whyline/security/cli.py, src/whyline/console/security_screens.py
+
+<!-- whyline-event: 8df7cc83333a4f86a1625bcf99094091 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T00:14:19.544Z"} -->
+
+## 2026-12-29 — SEA-4 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-4
+
+**Because:** All nine suite parts passed; real run in a temp git repo gave bounded, diff-ordered changed_files, left out the outside symlink, deleted and binary files, honoured skip_paths and the no-ref fallback, and round-tripped audit_scope through release.toml
+
+**Files:** src/whyline/security/audit.py
+
+<!-- whyline-event: 55ea23d83fb24261bebcf5348ee3d288 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T00:30:27.274Z"} -->
+
+## 2026-12-29 — SEA-4 approved: changed-file audit, audit_scope setting, CLI/Console share set_audit_scope
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SEA-4
+
+**Because:** Diff matches spec; audit key is rendered explicitly so existing configs keep their value; security, release and audit-tab tests pass
+
+**Files:** src/whyline/security/audit.py
+
+<!-- whyline-event: 762869ac4e02406d85c7e48c53e97321 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T00:32:22.920Z"} -->

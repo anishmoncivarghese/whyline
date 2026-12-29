@@ -9,6 +9,7 @@ touches git, the network or an installed tool is injected, so tests use fakes.
 from __future__ import annotations
 
 import dataclasses
+import json
 import shutil
 import subprocess
 import tempfile
@@ -157,8 +158,7 @@ def _code(root: Path, scope: str, settings: SecuritySettings, run: Callable, rep
     return code.check(root, files, skip_paths=settings.skip_paths, run=run, notes=report.notes)
 
 
-def _files_since_last_tag(root: Path, run: Callable) -> list[str] | None:
-    """Files changed since the latest tag, or None (all tracked files) when there is no tag."""
+def _latest_tag(root: Path, run: Callable) -> str | None:
     try:
         tag_res = run(
             ["git", "describe", "--tags", "--abbrev=0"],
@@ -171,6 +171,12 @@ def _files_since_last_tag(root: Path, run: Callable) -> list[str] | None:
     if getattr(tag_res, "returncode", 1) != 0:
         return None
     tag = (getattr(tag_res, "stdout", "") or "").strip()
+    return tag or None
+
+
+def _files_since_last_tag(root: Path, run: Callable) -> list[str] | None:
+    """Files changed since the latest tag, or None (all tracked files) when there is no tag."""
+    tag = _latest_tag(root, run)
     if not tag:
         return None
     try:
@@ -228,6 +234,8 @@ class AuditRun:
     rejected: int = 0
     valid: bool = True
     has_report: bool = False
+    scope: str = "full"
+    files: tuple[str, ...] = ()
 
     def count(self, verdict: str) -> int:
         return sum(1 for f in self.findings if f.rule == verdict)
@@ -255,9 +263,26 @@ def audit_runs(root: Path | str, base: Path | None = None) -> list[AuditRun]:
         if not suffix.isdigit() or not (folder / audit.FINDINGS_FILE).is_file():
             continue
         found, rejected, errors = audit.parse_findings(folder)
+        scope, files = _read_run_record(folder)
         runs.append(AuditRun(int(suffix), folder, tuple(found), rejected, not errors,
-                             (folder / audit.REPORT_FILE).is_file()))
+                             (folder / audit.REPORT_FILE).is_file(), scope=scope, files=files))
     return sorted(runs, key=lambda r: r.number, reverse=True)
+
+
+def _read_run_record(folder: Path) -> tuple[str, tuple[str, ...]]:
+    path = folder / audit.RUN_RECORD_FILE
+    if not path.is_file():
+        return "full", ()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "full", ()
+    if not isinstance(data, dict):
+        return "full", ()
+    scope = data.get("scope") if isinstance(data.get("scope"), str) else "full"
+    raw_files = data.get("files")
+    files = tuple(f for f in raw_files if isinstance(f, str)) if isinstance(raw_files, list) else ()
+    return scope, files
 
 
 def latest_audit(root: Path | str, base: Path | None = None) -> AuditRun | None:
@@ -335,14 +360,37 @@ def run_audit(
     cancel_event: threading.Event | None = None,
     on_progress: Callable[[str], None] | None = None,
     out_dir: Path | None = None,
+    full: bool = False,
+    since_ref: str | None = None,
+    git_run: Callable = subprocess.run,
 ) -> audit.AuditReport:
     """Run one deep audit; the Security screen and `whyline security audit` both
     call this. `agent` picks one agent; otherwise the main agent and its backups."""
+    from whyline.release import config as release_config
+
     chain = [agent] if agent else main_agents(root)
     if not chain:
         raise ValueError("no agent is configured for the audit; pass --agent NAME")
-    return audit.run(root, agent=chain, ask_agent=ask_agent or _default_ask, out_dir=out_dir,
-                     cancel_event=cancel_event, on_progress=on_progress)
+    try:
+        settings = release_config.load(Path(root)).security
+    except release_config.ConfigError:
+        settings = SecuritySettings()
+    scope = "full" if full else settings.audit_scope
+    ref = since_ref
+    if scope == "changed" and ref is None:
+        ref = _latest_tag(Path(root), git_run)
+    return audit.run(
+        root,
+        agent=chain,
+        ask_agent=ask_agent or _default_ask,
+        out_dir=out_dir,
+        cancel_event=cancel_event,
+        on_progress=on_progress,
+        scope=scope,
+        since_ref=ref,
+        skip_paths=settings.skip_paths,
+        git_run=git_run,
+    )
 
 
 # --- the Release Ready items ---------------------------------------------------

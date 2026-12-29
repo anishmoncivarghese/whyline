@@ -99,8 +99,8 @@ def test_decide_per_setting():
     aud = finding("audit", fp="a")
     every = [dep, sec, con, aud]
     assert decide(every, SecuritySettings(dependencies="block")).blocking == (dep, sec, con)
-    assert decide(every, SecuritySettings(dependencies="warn", secrets="warn")).warnings == (dep, sec)
-    off = SecuritySettings(dependencies="off", secrets="off", contents="off")
+    assert decide(every, SecuritySettings(dependencies="warn", secrets="warn", audit="off")).warnings == (dep, sec)
+    off = SecuritySettings(dependencies="off", secrets="off", contents="off", audit="off")
     assert decide(every, off) == st.Decision()
     assert decide([aud], SecuritySettings(audit="warn")).warnings == (aud,)
     assert decide([aud], SecuritySettings(audit="block-confirmed")).blocking == (aud,)
@@ -151,3 +151,25 @@ def test_old_versioned_entry_matches_only_that_path_and_value(tmp_path):
     assert not st.is_allowed(tmp_path, finding(fp="new3", path=shown))
     later = dataclasses.replace(finding(fp="new", path=shown.replace("69", "70")), legacy_fingerprint="old")
     assert not st.is_allowed(tmp_path, later)
+
+
+def test_audit_scope_default_and_round_trip(tmp_path):
+    from whyline.release import config as release_config
+
+    assert SecuritySettings().audit == "warn"
+    assert SecuritySettings().audit_scope == "changed"
+    assert st.parse({"audit": "off"}).audit == "off"
+    assert st.parse({"audit_scope": "full"}).audit_scope == "full"
+    with pytest.raises(SettingsError):
+        st.parse({"audit_scope": "everything"})
+    with pytest.raises(SettingsError):
+        st.set_audit_scope(tmp_path, "everything")
+
+    # Existing config keeps its audit value when audit_scope is updated.
+    release_config.save(tmp_path, release_config.ReleaseConfig(security=SecuritySettings(audit="off")))
+    st.set_audit_scope(tmp_path, "full")
+    loaded = release_config.load(tmp_path).security
+    assert loaded.audit_scope == "full"
+    assert loaded.audit == "off"
+    st.set_audit_scope(tmp_path, "changed")
+    assert release_config.load(tmp_path).security.audit_scope == "changed"

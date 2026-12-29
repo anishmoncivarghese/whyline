@@ -36,6 +36,7 @@ _ORDER = {name: i for i, name in enumerate(BADGES)}
 BLOCK_LEVELS = (("block", "block"), ("warn", "warn"), ("off", "off"))
 DEP_LEVELS = (("block", "block"), ("block-high", "block-high"), ("warn", "warn"), ("off", "off"))
 AUDIT_LEVELS = tuple((v, v) for v in st.AUDIT)
+AUDIT_SCOPE_LEVELS = (("Changed files", "changed"), ("Everything", "full"))
 AUDIT_NOTICE = ("The deep audit uses your main agent, may take a long time and many tokens, "
                 "and a single run finds only part of what repeated runs do.")
 
@@ -198,6 +199,7 @@ class SecurityScreen(ModalScreen):
         self._audit_cancel: threading.Event | None = None
         self._audit_started = 0.0
         self._audit_progress = ""
+        self._audit_full = False
         self._audit_runs: list[scan.AuditRun] = []
         self._audit_shown: scan.AuditRun | None = None
 
@@ -226,6 +228,14 @@ class SecurityScreen(ModalScreen):
                             yield Button("Cancel", id="sec-allow-cancel")
                 with TabPane("Audit", id="sec-tab-audit"):
                     yield Static("", id="aud-status", markup=False)
+                    with Horizontal(id="aud-scope-row"):
+                        yield Label("Scope")
+                        yield Select(
+                            AUDIT_SCOPE_LEVELS,
+                            value=self._config().security.audit_scope,
+                            allow_blank=False,
+                            id="aud-scope",
+                        )
                     with Vertical(id="aud-confirm", classes="-hidden"):
                         yield Static(AUDIT_NOTICE, id="aud-notice", markup=False)
                         with Horizontal():
@@ -233,6 +243,7 @@ class SecurityScreen(ModalScreen):
                             yield Button("Cancel", id="aud-cancel")
                     with Horizontal(id="aud-actions"):
                         yield Button("Run deep audit", id="aud-run")
+                        yield Button("Audit everything now", id="aud-run-full")
                         yield Button("Stop", id="aud-stop", disabled=True)
                         yield Button("Open report", id="aud-open", disabled=True)
                     with VerticalScroll(id="aud-list"):
@@ -293,23 +304,26 @@ class SecurityScreen(ModalScreen):
                 classes="sec-row"))
         await box.mount_all(widgets)
 
-    def _start_audit(self) -> None:
+    def _start_audit(self, *, full: bool = False) -> None:
         self.query_one("#aud-confirm").add_class("-hidden")
         self._audit_cancel = threading.Event()
         self._audit_started = self._clock()
         self._audit_progress = ""
         self.query_one("#aud-run", Button).disabled = True
+        self.query_one("#aud-run-full", Button).disabled = True
         self.query_one("#aud-stop", Button).disabled = False
         self._audit_say(self._audit_line())
         cancel = self._audit_cancel
-        self.run_worker(lambda: self._audit_in_thread(cancel), thread=True, exclusive=True,
+        self.run_worker(lambda: self._audit_in_thread(cancel, full=full), thread=True, exclusive=True,
                         group="sec-audit", name="security-audit")
 
-    def _audit_in_thread(self, cancel: threading.Event) -> None:
+    def _audit_in_thread(self, cancel: threading.Event, *, full: bool = False) -> None:
         def on_progress(message: str) -> None:
             self.app.call_from_thread(self._set_audit_progress, message)
 
-        extra = {"out_dir": self._audit_base} if self._audit_base else {}
+        extra: dict = {"out_dir": self._audit_base} if self._audit_base else {}
+        if full:
+            extra["full"] = True
         try:
             report = self._audit_run(self.root, cancel_event=cancel, on_progress=on_progress, **extra)
             error = ""
@@ -323,6 +337,7 @@ class SecurityScreen(ModalScreen):
     async def _audit_done(self, report, error: str) -> None:
         self._audit_cancel = None
         self.query_one("#aud-run", Button).disabled = False
+        self.query_one("#aud-run-full", Button).disabled = False
         self.query_one("#aud-stop", Button).disabled = True
         if error:
             self._audit_say(f"The audit could not run: {error}")
@@ -348,12 +363,17 @@ class SecurityScreen(ModalScreen):
     def _audit_button(self, bid: str) -> None:
         if bid == "aud-run":
             if not self._audit_running():
+                self._audit_full = False
+                self.query_one("#aud-confirm").remove_class("-hidden")
+        elif bid == "aud-run-full":
+            if not self._audit_running():
+                self._audit_full = True
                 self.query_one("#aud-confirm").remove_class("-hidden")
         elif bid == "aud-cancel":
             self.query_one("#aud-confirm").add_class("-hidden")
         elif bid == "aud-start":
             if not self._audit_running():
-                self._start_audit()
+                self._start_audit(full=self._audit_full)
         elif bid == "aud-stop":
             if self._audit_cancel is not None:
                 self._audit_cancel.set()
@@ -367,6 +387,21 @@ class SecurityScreen(ModalScreen):
             elif number.isdigit() and kind == "report":
                 self._open_report(next((r for r in self._audit_runs
                                         if r.number == int(number)), None))
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id != "aud-scope":
+            return
+        event.stop()
+        scope = str(event.value)
+        if scope not in st.AUDIT_SCOPE or scope == self._config().security.audit_scope:
+            return
+        try:
+            new_sec = st.set_audit_scope(self.root, scope)
+            if self._cfg is not None:
+                self._cfg = replace(self._cfg, security=new_sec)
+            self._audit_say(f"Audit scope set to {scope}.")
+        except Exception as exc:  # noqa: BLE001
+            self._audit_say(f"Could not save audit scope: {exc}")
 
     # -- scans ----------------------------------------------------------------
 

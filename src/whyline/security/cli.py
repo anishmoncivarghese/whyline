@@ -34,6 +34,12 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     allow_p.add_argument("--reason", required=True, help="why this is safe")
     audit_p = sub.add_parser("audit", help="Deep audit by your main agent (slow, uses many tokens)")
     audit_p.add_argument("--agent", metavar="NAME", help="agent to use instead of the main agent")
+    audit_p.add_argument("--full", action="store_true",
+                         help="audit the whole repository instead of only changed files")
+    settings_p = sub.add_parser("settings", help="Change security settings")
+    settings_sub = settings_p.add_subparsers(dest="settings_command", required=True)
+    scope_p = settings_sub.add_parser("audit-scope", help="Set the deep audit scope (changed or full)")
+    scope_p.add_argument("scope", choices=st.AUDIT_SCOPE)
     sub.add_parser("status", help="Settings, tools found, rules, last history scan")
     hook_p = sub.add_parser("hook", help="Check every commit with a pre-commit hook")
     hook_p.add_argument("hook_command", choices=("install", "uninstall", "status"))
@@ -53,7 +59,14 @@ def _settings_and_branch(root: Path):
 
 
 def run(args: argparse.Namespace) -> int:
-    handlers = {"scan": _scan, "allow": _allow, "status": _status, "hook": _hook, "audit": _audit}
+    handlers = {
+        "scan": _scan,
+        "allow": _allow,
+        "status": _status,
+        "hook": _hook,
+        "audit": _audit,
+        "settings": _settings,
+    }
     try:
         return handlers[args.security_command](args)
     except Exception as exc:  # noqa: BLE001 - config and allowlist errors print one line
@@ -191,6 +204,7 @@ def _audit(args) -> int:
     print(AUDIT_NOTICE, file=sys.stderr)
     try:
         report = scan.run_audit(root, agent=args.agent,
+                                full=bool(getattr(args, "full", False)),
                                 on_progress=lambda m: print(m, file=sys.stderr))
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
@@ -202,6 +216,15 @@ def _audit(args) -> int:
     if report.report_path:
         print(f"Report: {report.report_path}")
     return EXIT_OK if report.ok else EXIT_ERROR
+
+
+def _settings(args) -> int:
+    root = _root()
+    if args.settings_command == "audit-scope":
+        st.set_audit_scope(root, args.scope)
+        print(f"audit_scope: {args.scope}")
+        return EXIT_OK
+    return EXIT_ERROR
 
 
 def _allow(args) -> int:
@@ -228,7 +251,7 @@ def _status(args) -> int:
     root = _root()
     settings, _ = _settings_and_branch(root)
     print("Settings:")
-    for key in ("secrets", "dependencies", "contents", "audit", "pre_commit"):
+    for key in ("secrets", "dependencies", "contents", "audit", "audit_scope", "pre_commit"):
         print(f"  {key}: {getattr(settings, key)}")
     tools = external.available()
     print("Tools:")

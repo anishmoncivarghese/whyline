@@ -205,3 +205,94 @@ def test_progress_is_reported(repo, tmp_path):
     seen = []
     audit_run(repo, tmp_path, FakeAgent([]), on_progress=seen.append)
     assert seen and "Asking claude" in seen[0]
+
+
+def _git(repo, *args):
+    import subprocess
+
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+
+
+def _init_git_repo(tmp_path):
+    work = tmp_path / "gitrepo"
+    _git(tmp_path, "init", "-q", "-b", "main", str(work))
+    _git(work, "config", "user.email", "t@example.com")
+    _git(work, "config", "user.name", "t")
+    (work / "keep.py").write_text("x = 1\n", encoding="utf-8")
+    (work / "gone.py").write_text("y = 2\n", encoding="utf-8")
+    _git(work, "add", ".")
+    _git(work, "commit", "-qm", "init")
+    _git(work, "tag", "v1.0.0")
+    return work
+
+
+def test_changed_audit_is_bounded(tmp_path):
+    work = _init_git_repo(tmp_path)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+    (work / "escape.py").symlink_to(outside)
+    (work / "gone.py").unlink()
+    (work / "bin.dat").write_bytes(b"\x00\x01\x02\x03")
+    (work / "tests" / "fixtures").mkdir(parents=True)
+    (work / "tests" / "fixtures" / "skip.py").write_text("a = 1\n", encoding="utf-8")
+    for i in range(200):
+        (work / f"f_{i:03d}.py").write_text(f"val = {i}\n" * ((i % 5) + 1), encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "many changes")
+
+    files = audit.changed_files(work, "v1.0.0", skip_paths=("tests/**/fixtures/**",))
+    assert len(files) == 60
+    assert "escape.py" not in files
+    assert "gone.py" not in files
+    assert "bin.dat" not in files
+    assert "tests/fixtures/skip.py" not in files
+
+
+def test_changed_files_ordering(tmp_path):
+    work = _init_git_repo(tmp_path)
+    (work / "small.py").write_text("a = 1\n", encoding="utf-8")
+    (work / "large.py").write_text("b = 1\n" * 50, encoding="utf-8")
+    (work / "medium.py").write_text("c = 1\n" * 10, encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", "sized changes")
+
+    assert audit.changed_files(work, "v1.0.0") == ["large.py", "medium.py", "small.py"]
+
+
+def test_changed_audit_first_release_fallback(repo, tmp_path):
+    agent = FakeAgent([])
+    report = audit_run(repo, tmp_path, agent, scope="changed", since_ref=None)
+    assert report.ok and report.scope == "full" and report.files == ()
+    assert "Scope for this run (changed files):" not in agent.calls[0].prompt
+    record = json.loads((report.run_dir / audit.RUN_RECORD_FILE).read_text(encoding="utf-8"))
+    assert record["scope"] == "full" and record["files"] == []
+
+
+def test_changed_audit_skips_when_no_code_changed(tmp_path):
+    work = _init_git_repo(tmp_path)
+    agent = FakeAgent([])
+    report = audit.run(
+        work, agent="claude", ask_agent=agent, out_dir=tmp_path / "out",
+        scope="changed", since_ref="v1.0.0",
+    )
+    assert report.ok and report.skipped
+    assert report.summary == "No code changed since v1.0.0"
+    assert agent.calls == []
+
+
+def test_changed_audit_prompt_and_run_record(tmp_path):
+    work = _init_git_repo(tmp_path)
+    (work / "app.py").write_text("print('hi')\n", encoding="utf-8")
+    _git(work, "add", "app.py")
+    _git(work, "commit", "-qm", "add app")
+
+    agent = FakeAgent([])
+    report = audit.run(
+        work, agent="claude", ask_agent=agent, out_dir=tmp_path / "out",
+        scope="changed", since_ref="v1.0.0",
+    )
+    assert report.ok and report.scope == "changed" and report.files == ("app.py",)
+    prompt = agent.calls[0].prompt
+    assert "app.py" in prompt and "what they call" in prompt
+    record = json.loads((report.run_dir / audit.RUN_RECORD_FILE).read_text(encoding="utf-8"))
+    assert record["scope"] == "changed" and record["files"] == ["app.py"]

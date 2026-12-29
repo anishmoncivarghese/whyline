@@ -220,3 +220,39 @@ async def test_a_failed_audit_is_shown(tmp_path, root):
         await _start(pilot, screen)
         await _settle(pilot, 40)
         assert "could not run: no agent" in _status(pilot.app)
+
+
+async def test_scope_select_and_audit_everything_now(tmp_path, root, monkeypatch):
+    from textual.widgets import Select
+
+    from whyline.security import settings as st
+
+    saved = []
+    real_set = st.set_audit_scope
+
+    def spy_set(r, scope):
+        saved.append((r, scope))
+        return real_set(r, scope)
+
+    monkeypatch.setattr(st, "set_audit_scope", spy_set)
+
+    seen = {}
+
+    def fake_audit(repo, **kw):
+        seen.update(kw)
+        return SimpleNamespace(cancelled=False, summary="0 finding(s), 0 rejected.")
+
+    screen = _screen(root, tmp_path / "audits", audit_run=fake_audit)
+    async with Host(screen).run_test(size=(120, 50)) as pilot:
+        await _settle(pilot)
+        select = screen.query_one("#aud-scope", Select)
+        assert select.value == "changed"
+        select.value = "full"
+        await _settle(pilot)
+        assert saved == [(root, "full")]
+
+        screen.query_one("#aud-run-full", Button).press()
+        await _settle(pilot)
+        screen.query_one("#aud-start", Button).press()
+        await _settle(pilot, 40)
+        assert seen.get("full") is True
