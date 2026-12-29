@@ -13,11 +13,14 @@ from whyline.release import conflicts as release_conflicts
 from whyline.release import engine, github, plan as release_plan
 from whyline.release import notes as release_notes
 from whyline.release import ready as release_ready
+from whyline.release import recover as release_recover
 from whyline.release import rehearse as release_rehearse
 from whyline.release import resolve as release_resolve
 from whyline.release import setup_github
 from whyline.release import state as release_state
 from whyline.release import version as release_version
+from whyline.release.targets import npm as npm_target
+from whyline.release.targets import pypi as pypi_target
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -26,7 +29,7 @@ EXIT_USAGE = 2
 NOTES_PREVIEW_LINES = 40
 
 VERBS = ("check", "run", "status", "resume", "why", "rerun", "ask", "setup", "settings",
-         "notes", "resolve")
+         "notes", "resolve", "recover")
 
 
 CONFIRM_VIA = ("terminal", "telegram")
@@ -95,6 +98,19 @@ def build_parser() -> argparse.ArgumentParser:
                          help="say what you want; an agent proposes steps")
     resolve.add_argument("--undo", action="store_true", help="undo the last option that can be")
     resolve.add_argument("--history", action="store_true", help="show what was resolved here")
+    recover = sub.add_parser("recover", help="Recover from a bad release")
+    recover.add_argument("version", help="the version to inspect or recover")
+    recover.add_argument("--warn", metavar="REASON",
+                         help="prepend a warning notice to the GitHub release")
+    recover.add_argument("--prerelease", action="store_true",
+                         help="with --warn, also mark the GitHub release as a pre-release")
+    recover.add_argument("--yank", metavar="REASON",
+                         help="show PyPI yank steps and wait for PyPI to show it as yanked")
+    recover.add_argument("--deprecate", metavar="REASON",
+                         help="deprecate the version on npm")
+    recover.add_argument("--patch", action="store_true",
+                         help="show patch base info and start the next patch release")
+    recover.add_argument("--yes", action="store_true", help="do not ask")
     return parser
 
 
@@ -935,9 +951,160 @@ def _resolve(args, root: Path, cfg) -> int:
     return EXIT_OK
 
 
+def format_recovery_status(st: release_recover.Status) -> str:
+    """Format a recover.Status for both the console popup and the CLI."""
+    lines = [f"Release v{st.version}"]
+    if st.github.exists:
+        flags: list[str] = []
+        if st.github.prerelease:
+            flags.append("pre-release")
+        if st.github.has_notice:
+            flags.append("warning notice present")
+        suffix = f" ({', '.join(flags)})" if flags else ""
+        gh_line = f"GitHub: published{suffix}"
+        if st.github.url:
+            gh_line += f" — {st.github.url}"
+        lines.append(gh_line)
+    else:
+        lines.append("GitHub: no release found")
+
+    if st.pypi.configured:
+        label = f"PyPI ({st.pypi.name})" if st.pypi.name else "PyPI"
+        if st.pypi.exists:
+            if st.pypi.yanked:
+                reason = f" ({st.pypi.reason})" if st.pypi.reason else ""
+                lines.append(f"{label}: yanked{reason}")
+            else:
+                lines.append(f"{label}: published")
+        else:
+            lines.append(f"{label}: not published")
+
+    if st.npm.configured:
+        label = f"npm ({st.npm.name})" if st.npm.name else "npm"
+        if st.npm.exists:
+            if st.npm.deprecated:
+                reason = f" ({st.npm.reason})" if st.npm.reason else ""
+                lines.append(f"{label}: deprecated{reason}")
+            else:
+                lines.append(f"{label}: published")
+        else:
+            lines.append(f"{label}: not published")
+
+    return "\n".join(lines)
+
+
+def format_patch_base(base: release_recover.PatchBase) -> str:
+    """Format a recover.PatchBase for both the console popup and the CLI."""
+    lines = [
+        f"Bad tag: {base.bad_tag}",
+        f"Previous tag: {base.previous_tag or '(none)'}",
+        f"Current branch contains {base.bad_tag}: {'yes' if base.branch_contains_bad_tag else 'no'}",
+    ]
+    if base.next_patch:
+        lines.append(f"Next patch: v{base.next_patch}")
+    if base.notes_hint:
+        lines.append(f"Notes hint: {base.notes_hint}")
+    return "\n".join(lines)
+
+
+def _recover(args, root: Path, cfg) -> int:
+    version = args.version.strip().lstrip("v")
+    has_action = bool(
+        args.warn is not None
+        or args.yank is not None
+        or args.deprecate is not None
+        or args.patch
+    )
+    if not has_action:
+        st = release_recover.status(root, cfg, version)
+        print(format_recovery_status(st))
+        return EXIT_OK
+
+    if args.warn is not None:
+        question = (
+            f"Add warning notice to GitHub release v{version}"
+            + (" and mark as pre-release" if args.prerelease else "")
+            + "?"
+        )
+        stop = _go_ahead(args, question)
+        if stop is not None:
+            return stop
+        try:
+            detail = release_recover.warn(
+                root, version, args.warn, prerelease=args.prerelease, cfg=cfg
+            )
+        except github.StepError as error:
+            _err(str(error))
+            return EXIT_ERROR
+        print(detail)
+
+    if args.yank is not None:
+        name = pypi_target.project_name(root)
+        if not name:
+            _err("Could not determine PyPI project name.")
+            return EXIT_ERROR
+        stop = _go_ahead(
+            args, f"Show PyPI yank steps for {name} {version} and wait for it to be yanked?"
+        )
+        if stop is not None:
+            return stop
+        steps = release_recover.yank_steps(name, version, args.yank)
+        for idx, step in enumerate(steps.steps, 1):
+            print(f"  {idx}. {step}")
+        print("Waiting for PyPI to show it as yanked…")
+        yanked = release_recover.wait_yanked(
+            name, version, root=root, cfg=cfg, reason=args.yank
+        )
+        if not yanked:
+            _err(f"Timed out waiting for {name} {version} to show as yanked on PyPI.")
+            return EXIT_ERROR
+        print(f"Confirmed {name} {version} is yanked on PyPI.")
+
+    if args.deprecate is not None:
+        name, _private = npm_target.package_info(root)
+        if not name:
+            _err("Could not determine npm package name.")
+            return EXIT_ERROR
+        stop = _go_ahead(args, f"Deprecate {name}@{version} on npm?")
+        if stop is not None:
+            return stop
+        try:
+            detail = release_recover.deprecate_npm(
+                name, version, args.deprecate, root=root, cfg=cfg
+            )
+        except github.StepError as error:
+            _err(str(error))
+            return EXIT_ERROR
+        print(detail)
+
+    if args.patch:
+        base = release_recover.patch_base(root, version)
+        print(format_patch_base(base))
+        if not base.next_patch:
+            _err("Could not determine the next patch version.")
+            return EXIT_ERROR
+        stop = _go_ahead(args, f"Start patch release v{base.next_patch}?")
+        if stop is not None:
+            return stop
+        patch_args = argparse.Namespace(
+            release_command="run",
+            version=base.next_patch,
+            bump=None,
+            mode=None,
+            yes=args.yes,
+            no_bring_in=False,
+            rehearse=False,
+            confirm_via="terminal",
+        )
+        return _run(patch_args, root, cfg)
+
+    return EXIT_OK
+
+
 _HANDLERS = {"check": _check, "run": _run, "status": _status, "resume": _resume,
              "why": _why, "rerun": _rerun, "ask": _ask_agent,
-             "setup": _setup, "settings": _settings, "notes": _notes, "resolve": _resolve}
+             "setup": _setup, "settings": _settings, "notes": _notes, "resolve": _resolve,
+             "recover": _recover}
 
 
 def run(args: argparse.Namespace) -> int:

@@ -688,3 +688,135 @@ def test_run_rehearse_failure_prints_step_and_reason_and_exits_1(root, monkeypat
     out = capsys.readouterr().out
     assert "Rehearsal failed at Checks" in out
     assert "pytest exited 1" in out
+
+
+def _sample_recover_status(*, github_exists: bool = True):
+    from whyline.release import recover
+
+    return recover.Status(
+        version="1.2.3",
+        github=recover.GitHubStatus(
+            exists=github_exists,
+            prerelease=False,
+            has_notice=False,
+            url="https://github.com/org/repo/releases/tag/v1.2.3" if github_exists else "",
+        ),
+        pypi=recover.PyPIStatus(configured=True, name="demo-pkg", exists=True, yanked=False),
+        npm=recover.NpmStatus(configured=True, name="demo-pkg", exists=True, deprecated=False),
+    )
+
+
+def test_recover_prints_status(root, monkeypatch, capsys):
+    from whyline.release import recover
+
+    monkeypatch.setattr(recover, "status", lambda *a, **k: _sample_recover_status())
+    assert release_cli.main(["recover", "1.2.3"]) == 0
+    out = capsys.readouterr().out
+    assert "Release v1.2.3" in out
+    assert "GitHub: published" in out
+    assert "PyPI (demo-pkg): published" in out
+    assert "npm (demo-pkg): published" in out
+
+
+def test_recover_actions_ask_first(root, monkeypatch, capsys):
+    from whyline.release import recover
+    from whyline.release.targets import npm as npm_target
+    from whyline.release.targets import pypi as pypi_target
+
+    called = []
+    monkeypatch.setattr(release_cli, "_interactive", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    monkeypatch.setattr(recover, "warn", lambda *a, **k: called.append("warn") or "ok")
+    monkeypatch.setattr(recover, "wait_yanked", lambda *a, **k: called.append("yank") or True)
+    monkeypatch.setattr(recover, "deprecate_npm", lambda *a, **k: called.append("npm") or "ok")
+    monkeypatch.setattr(
+        recover,
+        "patch_base",
+        lambda *a, **k: recover.PatchBase(
+            version="1.2.3",
+            bad_tag="v1.2.3",
+            previous_tag="v1.2.2",
+            branch_contains_bad_tag=True,
+            next_patch="1.2.4",
+            notes_hint="Fixes a problem in v1.2.3: ",
+        ),
+    )
+    monkeypatch.setattr(pypi_target, "project_name", lambda _root: "demo-pkg")
+    monkeypatch.setattr(npm_target, "package_info", lambda _root: ("demo-pkg", False))
+    monkeypatch.setattr(release_cli, "_run", lambda *a, **k: called.append("patch") or 0)
+
+    assert release_cli.main(["recover", "1.2.3", "--warn", "broken"]) == 1
+    assert release_cli.main(["recover", "1.2.3", "--yank", "broken"]) == 1
+    assert release_cli.main(["recover", "1.2.3", "--deprecate", "broken"]) == 1
+    assert release_cli.main(["recover", "1.2.3", "--patch"]) == 1
+    assert called == []
+
+
+def test_recover_cli_actions_call_functions_with_yes(root, monkeypatch, capsys):
+    from whyline.release import recover
+    from whyline.release.targets import npm as npm_target
+    from whyline.release.targets import pypi as pypi_target
+
+    calls: list[tuple] = []
+    monkeypatch.setattr(
+        recover,
+        "warn",
+        lambda r, v, reason, prerelease=False, cfg=None: calls.append(
+            ("warn", v, reason, prerelease)
+        ) or f"Warned v{v}",
+    )
+    monkeypatch.setattr(
+        recover,
+        "yank_steps",
+        lambda name, v, reason: recover.Steps(
+            name=name,
+            version=v,
+            reason=reason,
+            url=f"https://pypi.org/manage/project/{name}/release/{v}/",
+            steps=("Open page", "Click Yank"),
+        ),
+    )
+    monkeypatch.setattr(
+        recover,
+        "wait_yanked",
+        lambda name, v, **kw: calls.append(("wait_yanked", name, v, kw.get("reason"))) or True,
+    )
+    monkeypatch.setattr(
+        recover,
+        "deprecate_npm",
+        lambda name, v, reason, **kw: calls.append(("deprecate_npm", name, v, reason))
+        or f"Deprecated {name}@{v}",
+    )
+    monkeypatch.setattr(
+        recover,
+        "patch_base",
+        lambda r, v: recover.PatchBase(
+            version=v,
+            bad_tag=f"v{v}",
+            previous_tag="v1.2.2",
+            branch_contains_bad_tag=True,
+            next_patch="1.2.4",
+            notes_hint=f"Fixes a problem in v{v}: ",
+        ),
+    )
+    monkeypatch.setattr(pypi_target, "project_name", lambda _root: "demo-pkg")
+    monkeypatch.setattr(npm_target, "package_info", lambda _root: ("demo-pkg", False))
+    monkeypatch.setattr(
+        release_cli,
+        "_run",
+        lambda args, r, cfg: calls.append(("patch", args.version)) or 0,
+    )
+
+    assert release_cli.main(["recover", "1.2.3", "--warn", "bad", "--prerelease", "--yes"]) == 0
+    assert release_cli.main(["recover", "1.2.3", "--yank", "bad", "--yes"]) == 0
+    out_yank = capsys.readouterr().out
+    assert "Waiting for PyPI to show it as yanked…" in out_yank
+    assert release_cli.main(["recover", "1.2.3", "--deprecate", "bad", "--yes"]) == 0
+    assert release_cli.main(["recover", "1.2.3", "--patch", "--yes"]) == 0
+
+    assert calls == [
+        ("warn", "1.2.3", "bad", True),
+        ("wait_yanked", "demo-pkg", "1.2.3", "bad"),
+        ("deprecate_npm", "demo-pkg", "1.2.3", "bad"),
+        ("patch", "1.2.4"),
+    ]

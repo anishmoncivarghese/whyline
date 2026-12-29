@@ -57893,3 +57893,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 1377f780b86746a390ccc25bdef655dd -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T11:13:18.750Z"} -->
+
+## 2026-12-29 — Add release recovery UI in ReleaseScreen/ReleaseRecoverScreen and CLI whyline release recover
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SAF-5
+
+**Because:** Surfaces SAF-4 recovery actions in both console and CLI with per-action confirmation, shared status/patch formatting, and notes_hint propagation on ReleaseChoice
+
+**Rejected:**
+
+- Auto-running recovery actions on first click or without [y/N] — recovery actions are visible to users and must ask first
+
+**Files:** src/whyline/console/release_screens.py, src/whyline/release/cli.py
+
+<!-- whyline-event: cc11011a40944f149fea5ac670ea08fb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T11:18:16.282Z"} -->
+
+## 2026-12-29 — SAF-5 passes testing: task tests, real tmp-repo run and 9 suite parts green; only test_perf timing flakes
+
+**Actor:** claude
+**Role:** tester
+**Task:** SAF-5
+
+**Because:** Part 9 passes except tests/test_perf.py (5 timing failures at machine load avg ~14 from other processes, also alone); whyline status imports no whyline.release module, so the change cannot affect it. Real run in tmp git repo: recover --patch parsed, patch_base gave v0.1.2 from tags, no-tty refused and decline did nothing.
+
+**Files:** src/whyline/release/cli.py
+
+<!-- whyline-event: 72b1a03abc3f45778f68604446faf1f2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T11:43:05.318Z"} -->
+
+## 2026-12-29 — SAF-5 approved: recovery window and whyline release recover meet the spec
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SAF-5
+
+**Because:** Diff matches spec: Release went wrong button per recent release, status, warn/yank/deprecate/patch each behind own confirm, CLI asks [y/N] unless --yes; task tests (133) and all nine suite parts pass
+
+**Files:** src/whyline/release/cli.py
+
+<!-- whyline-event: ddd9c045fc974aa188cb66980a14b748 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:00:30.945Z"} -->

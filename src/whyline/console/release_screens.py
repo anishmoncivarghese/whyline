@@ -28,6 +28,8 @@ from whyline.release import conflicts as release_conflicts
 from whyline.release import notes as release_notes
 from whyline.release import plan as release_plan
 from whyline.release import ready as release_ready
+from whyline.release import record as release_record
+from whyline.release import recover as release_recover
 from whyline.release import rehearse as release_rehearse
 from whyline.release import resolve as release_resolve
 from whyline.release import setup_github
@@ -86,6 +88,7 @@ def _custom_text(entries) -> str:
 class ReleaseChoice:
     version: str
     mode: str
+    notes_hint: str = ""
 
 
 def next_versions(current: str) -> dict[str, str]:
@@ -169,11 +172,26 @@ class ReleaseScreen(ModalScreen):
         enabled_agents: tuple[str, ...] | None = None,
         resolve_run: release_ready.Run | None = None,
         resolve_fetch: release_ready.Fetch | None = None,
+        recent_releases: Callable[[], list[str]] | None = None,
+        recover_status: Callable[..., release_recover.Status] | None = None,
+        recover_warn: Callable[..., str] | None = None,
+        recover_yank_steps: Callable[[str, str, str], release_recover.Steps] | None = None,
+        recover_wait_yanked: Callable[..., bool] | None = None,
+        recover_deprecate_npm: Callable[..., str] | None = None,
+        recover_patch_base: Callable[..., release_recover.PatchBase] | None = None,
     ) -> None:
         super().__init__()
         self.root = Path(root)
         self._resolve_run = resolve_run
         self._resolve_fetch = resolve_fetch
+        self._recent_releases_fn = recent_releases
+        self._recover_status = recover_status
+        self._recover_warn = recover_warn
+        self._recover_yank_steps = recover_yank_steps
+        self._recover_wait_yanked = recover_wait_yanked
+        self._recover_deprecate_npm = recover_deprecate_npm
+        self._recover_patch_base = recover_patch_base
+        self._recover_buttons: dict[str, str] = {}
         self._resolve_buttons: dict[str, release_ready.ReadyItem] = {}
         self._resolve_gen = 0
         self._target_check = target_check
@@ -302,6 +320,17 @@ class ReleaseScreen(ModalScreen):
                             yield Static("", id="release-history-text", markup=False)
                         yield Static("", id="release-source", markup=False)
                         yield Static("", id="release-steps", markup=False)
+                        recent = self._recent_releases()
+                        self._recover_buttons.clear()
+                        if recent:
+                            with Vertical(id="release-recent"):
+                                yield Label("Recent releases", id="release-recent-title")
+                                for idx, ver in enumerate(recent):
+                                    btn_id = f"release-recover-{idx}"
+                                    self._recover_buttons[btn_id] = ver
+                                    with Horizontal(classes="rs-row"):
+                                        yield Static(f"v{ver}", markup=False)
+                                        yield Button("Release went wrong…", id=btn_id)
                 with TabPane("Set up", id="setup-tab"):
                     yield from self._compose_setup()
             with Horizontal(id="rs-confirm", classes="-hidden"):
@@ -385,6 +414,8 @@ class ReleaseScreen(ModalScreen):
             self._run_check()
         elif button_id in self._resolve_buttons:
             self._open_resolve(self._resolve_buttons[button_id])
+        elif button_id in self._recover_buttons:
+            self._open_recover(self._recover_buttons[button_id])
         elif button_id in ("release-security", "rs-sec-open"):
             self._open_security()
         elif button_id == "rs-sec-copy":
@@ -470,6 +501,52 @@ class ReleaseScreen(ModalScreen):
             self.query_one("#rs-gh-branch-confirm", Vertical).add_class("-hidden")
         elif button_id == "rs-gh-branch-undo":
             self._start_branch_unprotect()
+
+    def _recent_releases(self) -> list[str]:
+        """Recent release versions from record.versions, falling back to git v* tags."""
+        if self._recent_releases_fn is not None:
+            try:
+                return list(self._recent_releases_fn())[:5]
+            except Exception:  # noqa: BLE001
+                return []
+        try:
+            recorded = release_record.versions(self.root, self._config())
+        except Exception:  # noqa: BLE001
+            recorded = []
+        if recorded:
+            return recorded[:5]
+        run = self._resolve_run or release_ready.default_run
+        try:
+            proc = run(["git", "tag", "--list", "v*", "--sort=-v:refname"], cwd=self.root)
+        except Exception:  # noqa: BLE001
+            return []
+        if getattr(proc, "returncode", 1) != 0:
+            return []
+        out = str(getattr(proc, "stdout", "") or "")
+        tags = [line.strip().lstrip("v") for line in out.splitlines() if line.strip()]
+        return [t for t in tags if t][:5]
+
+    def _open_recover(self, version: str) -> None:
+        self.app.push_screen(
+            ReleaseRecoverScreen(
+                self.root,
+                version,
+                config=self._config(),
+                load_status=self._recover_status,
+                do_warn=self._recover_warn,
+                get_yank_steps=self._recover_yank_steps,
+                do_wait_yanked=self._recover_wait_yanked,
+                do_deprecate_npm=self._recover_deprecate_npm,
+                load_patch_base=self._recover_patch_base,
+                start_patch=self._start_patch_release,
+                open_url=self._open_url,
+            )
+        )
+
+    def _start_patch_release(self, version: str, notes_hint: str) -> None:
+        choice = ReleaseChoice(version=version, mode=self.chosen_mode(), notes_hint=notes_hint)
+        self.dismiss(None)
+        self._start_release(choice)
 
     def action_close(self) -> None:
         if self._has_unsaved():
@@ -2968,6 +3045,346 @@ class ReleaseCleanupScreen(ModalScreen):
             parts.append("Errors:\n" + "\n".join(f"- {err}" for err in result.errors))
         self.query_one("#release-cleanup-status", Static).update("\n".join(parts))
         self.query_one("#release-cleanup-run", Button).disabled = True
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+_DOCKER_RECOVER_STEPS = (
+    "Docker recovery steps:\n"
+    "  1. Re-tag the previous good image as :latest and push it.\n"
+    "  2. Do not delete the bad version tag if users may have pinned it; "
+    "ship a patched tag instead."
+)
+_HOMEBREW_RECOVER_STEPS = (
+    "Homebrew recovery steps:\n"
+    "  1. Update the formula in your Homebrew tap repository to point to the "
+    "previous good release or the new patch release.\n"
+    "  2. Commit and push the updated formula."
+)
+
+
+class ReleaseRecoverScreen(ModalScreen):
+    """Recovery actions when a published release went wrong.
+
+    Each action asks for confirmation before running.
+    """
+
+    BINDINGS = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    ReleaseRecoverScreen { align: center middle; }
+    #recover-box {
+        width: 90%;
+        max-width: 100;
+        height: 90%;
+        border: round $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #recover-body { height: 1fr; }
+    #recover-actions { height: auto; margin-top: 1; }
+    .recover-section { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
+    .recover-confirm { height: auto; margin-top: 1; }
+    .-hidden { display: none; }
+    """
+
+    def __init__(
+        self,
+        root: Path | str,
+        version: str,
+        *,
+        config: release_config.ReleaseConfig | None = None,
+        load_status: Callable[..., release_recover.Status] | None = None,
+        do_warn: Callable[..., str] | None = None,
+        get_yank_steps: Callable[[str, str, str], release_recover.Steps] | None = None,
+        do_wait_yanked: Callable[..., bool] | None = None,
+        do_deprecate_npm: Callable[..., str] | None = None,
+        load_patch_base: Callable[..., release_recover.PatchBase] | None = None,
+        start_patch: Callable[[str, str], object] | None = None,
+        open_url: Callable[[str], object] | None = None,
+    ) -> None:
+        super().__init__()
+        self.root = Path(root)
+        self._version = version.strip().lstrip("v")
+        self._cfg = config or release_config.load(self.root)
+        self._load_status = load_status or release_recover.status
+        self._do_warn = do_warn or release_recover.warn
+        self._get_yank_steps = get_yank_steps or release_recover.yank_steps
+        self._do_wait_yanked = do_wait_yanked or release_recover.wait_yanked
+        self._do_deprecate_npm = do_deprecate_npm or release_recover.deprecate_npm
+        self._load_patch_base = load_patch_base or release_recover.patch_base
+        self._start_patch = start_patch
+        self._open_url = open_url
+        self._status = self._load_status(self.root, self._cfg, self._version)
+        self._patch_base = self._load_patch_base(self.root, self._version)
+        self._yank_steps: release_recover.Steps | None = None
+
+    def compose(self) -> ComposeResult:
+        from whyline.release import cli as release_cli
+
+        st = self._status
+        base = self._patch_base
+        with Vertical(id="recover-box"):
+            yield Label(f"Release went wrong: v{self._version}", id="recover-title")
+            with VerticalScroll(id="recover-body"):
+                yield Static(
+                    release_cli.format_recovery_status(st),
+                    id="recover-status",
+                    markup=False,
+                )
+                yield Static("", id="recover-result", markup=False)
+
+                if st.github.exists:
+                    with Vertical(id="recover-warn-section", classes="recover-section"):
+                        yield Label("Warn users")
+                        yield Input(
+                            placeholder="Reason for warning users",
+                            id="recover-warn-reason",
+                        )
+                        yield Checkbox(
+                            "Mark as pre-release",
+                            st.github.prerelease,
+                            id="recover-warn-prerelease",
+                        )
+                        yield Button("Warn users", id="recover-warn-btn")
+                        with Horizontal(
+                            id="recover-warn-confirm",
+                            classes="recover-confirm -hidden",
+                        ):
+                            yield Static(
+                                f"Update GitHub release v{self._version}?",
+                                id="recover-warn-confirm-text",
+                                markup=False,
+                            )
+                            yield Button(
+                                "Confirm warn",
+                                id="recover-warn-confirm-yes",
+                                variant="warning",
+                            )
+                            yield Button("Cancel", id="recover-warn-confirm-no")
+
+                if st.pypi.configured and st.pypi.exists:
+                    with Vertical(id="recover-pypi-section", classes="recover-section"):
+                        yield Label("Yank from PyPI")
+                        yield Input(
+                            placeholder="Reason for yanking from PyPI",
+                            id="recover-pypi-reason",
+                        )
+                        yield Button("Yank from PyPI", id="recover-pypi-btn")
+                        with Vertical(
+                            id="recover-pypi-confirm",
+                            classes="recover-confirm -hidden",
+                        ):
+                            yield Static("", id="recover-pypi-steps", markup=False)
+                            with Horizontal():
+                                yield Button("Open the page", id="recover-pypi-open")
+                                yield Button(
+                                    "Confirm & wait for PyPI",
+                                    id="recover-pypi-confirm-yes",
+                                    variant="warning",
+                                )
+                                yield Button("Cancel", id="recover-pypi-confirm-no")
+
+                if st.npm.configured and st.npm.exists:
+                    with Vertical(id="recover-npm-section", classes="recover-section"):
+                        yield Label("Deprecate on npm")
+                        yield Input(
+                            placeholder="Reason for deprecating on npm",
+                            id="recover-npm-reason",
+                        )
+                        yield Button("Deprecate on npm", id="recover-npm-btn")
+                        with Horizontal(
+                            id="recover-npm-confirm",
+                            classes="recover-confirm -hidden",
+                        ):
+                            yield Static(
+                                f"Deprecate {st.npm.name}@{self._version} on npm?",
+                                id="recover-npm-confirm-text",
+                                markup=False,
+                            )
+                            yield Button(
+                                "Confirm deprecate",
+                                id="recover-npm-confirm-yes",
+                                variant="warning",
+                            )
+                            yield Button("Cancel", id="recover-npm-confirm-no")
+
+                if self._cfg.targets.docker:
+                    with Vertical(id="recover-docker-section", classes="recover-section"):
+                        yield Static(
+                            _DOCKER_RECOVER_STEPS,
+                            id="recover-docker-steps",
+                            markup=False,
+                        )
+
+                if self._cfg.targets.homebrew:
+                    with Vertical(id="recover-homebrew-section", classes="recover-section"):
+                        yield Static(
+                            _HOMEBREW_RECOVER_STEPS,
+                            id="recover-homebrew-steps",
+                            markup=False,
+                        )
+
+                with Vertical(id="recover-patch-section", classes="recover-section"):
+                    yield Label("Ship a fix")
+                    yield Static(
+                        release_cli.format_patch_base(base),
+                        id="recover-patch-base",
+                        markup=False,
+                    )
+                    patch_label = (
+                        f"Start patch release v{base.next_patch}"
+                        if base.next_patch
+                        else "Start patch release"
+                    )
+                    yield Button(
+                        patch_label,
+                        id="recover-patch-btn",
+                        variant="primary",
+                        disabled=not base.next_patch,
+                    )
+                    with Horizontal(
+                        id="recover-patch-confirm",
+                        classes="recover-confirm -hidden",
+                    ):
+                        yield Static(
+                            f"Start patch release v{base.next_patch}?",
+                            id="recover-patch-confirm-text",
+                            markup=False,
+                        )
+                        yield Button(
+                            "Confirm patch release",
+                            id="recover-patch-confirm-yes",
+                            variant="primary",
+                        )
+                        yield Button("Cancel", id="recover-patch-confirm-no")
+
+            with Horizontal(id="recover-actions"):
+                yield Button("Close", id="recover-close")
+
+    def _set_result(self, text: str) -> None:
+        try:
+            self.query_one("#recover-result", Static).update(text)
+        except NoMatches:
+            return
+
+    def _open(self, url: str) -> None:
+        if not url:
+            return
+        opener = self._open_url or (lambda target: subprocess.run(["open", target], check=False))
+        try:
+            opener(url)
+        except OSError:
+            pass
+
+    def _reason_for_patch(self) -> str:
+        for input_id in ("#recover-warn-reason", "#recover-pypi-reason", "#recover-npm-reason"):
+            try:
+                val = self.query_one(input_id, Input).value.strip()
+            except NoMatches:
+                continue
+            if val:
+                return release_recover.patch_notes_hint(self._version, val)
+        return self._patch_base.notes_hint
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        bid = event.button.id or ""
+        if bid == "recover-close":
+            self.action_close()
+        elif bid == "recover-warn-btn":
+            self.query_one("#recover-warn-confirm").remove_class("-hidden")
+        elif bid == "recover-warn-confirm-no":
+            self.query_one("#recover-warn-confirm").add_class("-hidden")
+        elif bid == "recover-warn-confirm-yes":
+            self.query_one("#recover-warn-confirm").add_class("-hidden")
+            reason = self.query_one("#recover-warn-reason", Input).value.strip()
+            prerelease = self.query_one("#recover-warn-prerelease", Checkbox).value
+            try:
+                detail = self._do_warn(
+                    self.root,
+                    self._version,
+                    reason,
+                    prerelease=prerelease,
+                    cfg=self._cfg,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._set_result(f"Error: {exc}")
+            else:
+                self._set_result(detail)
+        elif bid == "recover-pypi-btn":
+            reason = self.query_one("#recover-pypi-reason", Input).value.strip()
+            steps = self._get_yank_steps(self._status.pypi.name, self._version, reason)
+            self._yank_steps = steps
+            body = "\n".join(f"{i}. {line}" for i, line in enumerate(steps.steps, 1))
+            self.query_one("#recover-pypi-steps", Static).update(body)
+            self.query_one("#recover-pypi-confirm").remove_class("-hidden")
+        elif bid == "recover-pypi-confirm-no":
+            self.query_one("#recover-pypi-confirm").add_class("-hidden")
+        elif bid == "recover-pypi-open":
+            if self._yank_steps is not None:
+                self._open(self._yank_steps.url)
+        elif bid == "recover-pypi-confirm-yes":
+            self.query_one("#recover-pypi-confirm").add_class("-hidden")
+            reason = self.query_one("#recover-pypi-reason", Input).value.strip()
+            self._set_result("Waiting for PyPI to show it as yanked…")
+            self.run_worker(
+                lambda: self._wait_yanked_in_thread(reason),
+                thread=True,
+                exclusive=True,
+                group="recover-pypi-wait",
+                name="recover-pypi-wait",
+            )
+        elif bid == "recover-npm-btn":
+            self.query_one("#recover-npm-confirm").remove_class("-hidden")
+        elif bid == "recover-npm-confirm-no":
+            self.query_one("#recover-npm-confirm").add_class("-hidden")
+        elif bid == "recover-npm-confirm-yes":
+            self.query_one("#recover-npm-confirm").add_class("-hidden")
+            reason = self.query_one("#recover-npm-reason", Input).value.strip()
+            try:
+                detail = self._do_deprecate_npm(
+                    self._status.npm.name,
+                    self._version,
+                    reason,
+                    root=self.root,
+                    cfg=self._cfg,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._set_result(f"Error: {exc}")
+            else:
+                self._set_result(detail)
+        elif bid == "recover-patch-btn":
+            self.query_one("#recover-patch-confirm").remove_class("-hidden")
+        elif bid == "recover-patch-confirm-no":
+            self.query_one("#recover-patch-confirm").add_class("-hidden")
+        elif bid == "recover-patch-confirm-yes":
+            self.query_one("#recover-patch-confirm").add_class("-hidden")
+            hint = self._reason_for_patch()
+            next_v = self._patch_base.next_patch
+            self.dismiss(None)
+            if self._start_patch is not None and next_v:
+                self._start_patch(next_v, hint)
+
+    def _wait_yanked_in_thread(self, reason: str) -> None:
+        name = self._status.pypi.name
+        try:
+            ok = self._do_wait_yanked(
+                name,
+                self._version,
+                root=self.root,
+                cfg=self._cfg,
+                reason=reason,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.app.call_from_thread(self._set_result, f"Error: {exc}")
+            return
+        msg = (
+            f"Confirmed {name} {self._version} is yanked on PyPI."
+            if ok
+            else f"Timed out waiting for {name} {self._version} to show as yanked on PyPI."
+        )
+        self.app.call_from_thread(self._set_result, msg)
 
     def action_close(self) -> None:
         self.dismiss(None)

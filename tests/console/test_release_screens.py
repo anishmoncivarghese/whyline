@@ -1556,3 +1556,234 @@ async def test_tui_rehearse_button_calls_rehearse_run_and_release_now(tmp_path, 
 
     assert called == ["1.2.4"]
     assert started_release == [ReleaseChoice("3.1.0", "ask")]
+
+
+def _recover_status(*, github_exists: bool = True, pypi_exists: bool = True, npm_exists: bool = True):
+    from whyline.release import recover
+
+    return recover.Status(
+        version="1.2.3",
+        github=recover.GitHubStatus(
+            exists=github_exists,
+            prerelease=False,
+            has_notice=False,
+            url="https://github.com/org/repo/releases/tag/v1.2.3" if github_exists else "",
+        ),
+        pypi=recover.PyPIStatus(
+            configured=pypi_exists,
+            name="demo-pkg" if pypi_exists else "",
+            exists=pypi_exists,
+            yanked=False,
+        ),
+        npm=recover.NpmStatus(
+            configured=npm_exists,
+            name="demo-pkg" if npm_exists else "",
+            exists=npm_exists,
+            deprecated=False,
+        ),
+    )
+
+
+def _recover_patch_base():
+    from whyline.release import recover
+
+    return recover.PatchBase(
+        version="1.2.3",
+        bad_tag="v1.2.3",
+        previous_tag="v1.2.2",
+        branch_contains_bad_tag=True,
+        next_patch="1.2.4",
+        notes_hint="Fixes a problem in v1.2.3: ",
+    )
+
+
+async def test_recover_actions_ask_first(tmp_path):
+    from whyline.console.release_screens import ReleaseRecoverScreen
+    from whyline.release import recover
+
+    calls: list[str] = []
+    app = App()
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = ReleaseRecoverScreen(
+            tmp_path,
+            "1.2.3",
+            config=release_config.ReleaseConfig(mode="ask"),
+            load_status=lambda *a, **k: _recover_status(),
+            do_warn=lambda *a, **k: calls.append("warn") or "ok",
+            get_yank_steps=lambda name, v, reason: recover.Steps(
+                name=name,
+                version=v,
+                reason=reason,
+                url=f"https://pypi.org/manage/project/{name}/release/{v}/",
+                steps=("Open page", "Click Yank"),
+            ),
+            do_wait_yanked=lambda *a, **k: calls.append("yank") or True,
+            do_deprecate_npm=lambda *a, **k: calls.append("npm") or "ok",
+            load_patch_base=lambda *a, **k: _recover_patch_base(),
+            start_patch=lambda v, hint: calls.append(f"patch:{v}"),
+        )
+        app.push_screen(screen)
+        await pilot.pause()
+
+        screen.query_one("#recover-warn-btn", Button).press()
+        await pilot.pause()
+        assert not screen.query_one("#recover-warn-confirm").has_class("-hidden")
+
+        screen.query_one("#recover-pypi-btn", Button).press()
+        await pilot.pause()
+        assert not screen.query_one("#recover-pypi-confirm").has_class("-hidden")
+
+        screen.query_one("#recover-npm-btn", Button).press()
+        await pilot.pause()
+        assert not screen.query_one("#recover-npm-confirm").has_class("-hidden")
+
+        screen.query_one("#recover-patch-btn", Button).press()
+        await pilot.pause()
+        assert not screen.query_one("#recover-patch-confirm").has_class("-hidden")
+
+        assert calls == []
+
+
+async def test_recover_screen_actions_call_functions_and_open_url(tmp_path):
+    from whyline.console.release_screens import ReleaseRecoverScreen
+    from whyline.release import recover
+
+    calls: list[tuple] = []
+    opened: list[str] = []
+    app = App()
+    cfg = release_config.ReleaseConfig(
+        mode="ask",
+        targets=release_config.Targets(github=True, pypi=True, npm=True, docker=True, homebrew=True),
+    )
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = ReleaseRecoverScreen(
+            tmp_path,
+            "1.2.3",
+            config=cfg,
+            load_status=lambda *a, **k: _recover_status(),
+            do_warn=lambda r, v, reason, prerelease=False, cfg=None: calls.append(
+                ("warn", v, reason, prerelease)
+            ) or f"Warned v{v}",
+            get_yank_steps=lambda name, v, reason: recover.Steps(
+                name=name,
+                version=v,
+                reason=reason,
+                url=f"https://pypi.org/manage/project/{name}/release/{v}/",
+                steps=("Open page", "Click Yank"),
+            ),
+            do_wait_yanked=lambda name, v, **kw: calls.append(
+                ("wait_yanked", name, v, kw.get("reason"))
+            ) or True,
+            do_deprecate_npm=lambda name, v, reason, **kw: calls.append(
+                ("deprecate_npm", name, v, reason)
+            ) or f"Deprecated {name}@{v}",
+            load_patch_base=lambda *a, **k: _recover_patch_base(),
+            open_url=opened.append,
+        )
+        app.push_screen(screen)
+        await pilot.pause()
+
+        assert "Docker recovery steps" in str(
+            screen.query_one("#recover-docker-steps", Static).render()
+        )
+        assert "Homebrew recovery steps" in str(
+            screen.query_one("#recover-homebrew-steps", Static).render()
+        )
+
+        # Warn
+        screen.query_one("#recover-warn-reason", Input).value = "crash on boot"
+        screen.query_one("#recover-warn-prerelease", Checkbox).value = True
+        screen.query_one("#recover-warn-btn", Button).press()
+        await pilot.pause()
+        screen.query_one("#recover-warn-confirm-yes", Button).press()
+        await pilot.pause()
+
+        # PyPI yank: open page + confirm wait
+        screen.query_one("#recover-pypi-reason", Input).value = "bad wheel"
+        screen.query_one("#recover-pypi-btn", Button).press()
+        await pilot.pause()
+        screen.query_one("#recover-pypi-open", Button).press()
+        await pilot.pause()
+        screen.query_one("#recover-pypi-confirm-yes", Button).press()
+        for _ in range(20):
+            await pilot.pause(0.05)
+            if any(c[0] == "wait_yanked" for c in calls):
+                break
+
+        # npm deprecate
+        screen.query_one("#recover-npm-reason", Input).value = "bad tar"
+        screen.query_one("#recover-npm-btn", Button).press()
+        await pilot.pause()
+        screen.query_one("#recover-npm-confirm-yes", Button).press()
+        await pilot.pause()
+
+    assert opened == ["https://pypi.org/manage/project/demo-pkg/release/1.2.3/"]
+    assert calls == [
+        ("warn", "1.2.3", "crash on boot", True),
+        ("wait_yanked", "demo-pkg", "1.2.3", "bad wheel"),
+        ("deprecate_npm", "demo-pkg", "1.2.3", "bad tar"),
+    ]
+
+
+async def test_recover_screen_no_github_release_shows_only_what_applies(tmp_path):
+    from whyline.console.release_screens import ReleaseRecoverScreen
+
+    app = App()
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = ReleaseRecoverScreen(
+            tmp_path,
+            "1.2.3",
+            config=release_config.ReleaseConfig(mode="ask"),
+            load_status=lambda *a, **k: _recover_status(
+                github_exists=False, pypi_exists=False, npm_exists=False
+            ),
+            load_patch_base=lambda *a, **k: _recover_patch_base(),
+        )
+        app.push_screen(screen)
+        await pilot.pause()
+
+        assert list(screen.query("#recover-warn-section")) == []
+        assert list(screen.query("#recover-pypi-section")) == []
+        assert list(screen.query("#recover-npm-section")) == []
+        assert list(screen.query("#recover-patch-section")) != []
+
+
+async def test_release_screen_recent_releases_and_patch_starts_with_hint(tmp_path):
+    from whyline.console.release_screens import ReleaseChoice, ReleaseRecoverScreen
+
+    started: list[ReleaseChoice] = []
+    app = App()
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = ReleaseScreen(
+            tmp_path,
+            start_release=started.append,
+            config=release_config.ReleaseConfig(mode="ask"),
+            current_version="1.2.3",
+            released=lambda _v: True,
+            steps=lambda _v: [],
+            source_text=lambda: "",
+            recent_releases=lambda: ["1.2.3", "1.2.2"],
+            recover_status=lambda *a, **k: _recover_status(
+                github_exists=True, pypi_exists=False, npm_exists=False
+            ),
+            recover_patch_base=lambda *a, **k: _recover_patch_base(),
+        )
+        app.push_screen(screen)
+        await pilot.pause()
+
+        btn = screen.query_one("#release-recover-0", Button)
+        assert "Release went wrong" in str(btn.label)
+        btn.press()
+        await pilot.pause()
+        assert isinstance(app.screen, ReleaseRecoverScreen)
+
+        recover_screen = app.screen
+        recover_screen.query_one("#recover-warn-reason", Input).value = "broken login"
+        recover_screen.query_one("#recover-patch-btn", Button).press()
+        await pilot.pause()
+        recover_screen.query_one("#recover-patch-confirm-yes", Button).press()
+        await pilot.pause()
+
+    assert started == [
+        ReleaseChoice("1.2.4", "ask", notes_hint="Fixes a problem in v1.2.3: broken login")
+    ]
