@@ -57936,3 +57936,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ddd9c045fc974aa188cb66980a14b748 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:00:30.945Z"} -->
+
+## 2026-12-29 — Pass SAF-6 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** SAF-6
+
+**Because:** Only README.md and docs/release.md changed; docs claims (--rehearse, recover flags --warn/--prerelease/--yank/--deprecate/--patch/--yes, record=false, 'chore: record release v<version>' commit, 10-minute yank wait, notice text, patch notes hint, detached worktree) match src/whyline/release; real run of recover in a temp git repo with temp HOME had no traceback; all nine suite parts passed.
+
+**Files:** docs/release.md, README.md
+
+<!-- whyline-event: d57505abeba0466eab340880b53e8c8d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:19:20.214Z"} -->
+
+## 2026-12-29 — Approve SAF-6 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SAF-6
+
+**Because:** Diff limited to README.md and docs/release.md; covers release record and record=false, Rehearse (runs/doesn't run), Release went wrong's three actions, why nothing is deleted, and yank semantics for existing installs; tester verified claims against src/whyline/release and ran a real recover in a temp repo; docs-only so the full-suite exemption applies and all nine parts already passed.
+
+**Files:** docs/release.md, README.md
+
+<!-- whyline-event: 039cfb88c0144e95bdde3dc8136982b6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:19:35.415Z"} -->

@@ -137,6 +137,14 @@ idea → brainstorm → spec and plan → implement → test → review → veri
   before it runs (options that only open, copy, set the version or recheck act directly), never
   pushes or deletes, and most can be undone; the same is in
   `whyline release resolve`.
+  **Rehearse** (`whyline release run --rehearse`) dry-runs all reversible steps
+  in a temporary worktree without pushing, tagging or publishing, and offers
+  **Release now** when it passes. Finished releases commit a redacted JSON
+  record beside the notes (`docs/releases/v<version>.json`; disable with
+  `record = false`). If a published version has a problem, **Release went
+  wrong…** (`whyline release recover <version>`) offers confirmed,
+  non-destructive recovery — warn users on GitHub, yank on PyPI or deprecate on
+  npm, and ship a patch fix — without deleting tags or releases.
   Per-target setup, all four notes-summary forms, fallback groups, how to
   check each target by hand and a troubleshooting list are in
   [docs/release.md](docs/release.md).

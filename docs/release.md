@@ -359,6 +359,91 @@ history, Check every commit (and turning it off), the code check's rules and
 inline allow, licence checking, GitHub protection and the deep audit are in
 [docs/security.md](security.md).
 
+## Rehearse
+
+Press **Rehearse** in the Release window (or run `whyline release run --rehearse`
+from a terminal) to dry-run a release before publishing anything.
+
+- **What it runs:** whyline creates a detached temporary git worktree at `HEAD`
+  and runs every reversible step up to the first irreversible one — Ready
+  checks, local checks, version bump, release notes drafting and checking, the
+  security scan summary, and any local package build — using in-memory state so
+  `.git/whyline-release/` in your checkout is untouched. When it finishes, the
+  temporary worktree is removed and pruned, leaving your repository clean.
+- **What it doesn't run:** nothing irreversible runs — no push, no release
+  branch or pull request, no tag, no GitHub release, and no publishing to PyPI,
+  npm, Docker, Homebrew or Custom targets. Instead, the result lists what the
+  real release *would* do next, alongside the commits, drafted notes, check
+  results, security counts and built artifacts.
+
+When a rehearsal passes in the console, the result window offers **Release now**
+to start the real release directly.
+
+## Release record
+
+While a release runs, whyline updates a working record in
+`.git/whyline-release/record.json`. When the release finishes, it writes the
+final JSON record beside the release notes (`docs/releases/v<version>.json`,
+matching **Notes path** with `.json`) and commits it (`chore: record release
+v<version>`). The commit is not pushed on its own; it goes up with the next
+release.
+
+The record captures the version, commit, branch, start and finish times, mode,
+each step's state and confirmation, local check commands (exit code and
+duration), security check counts, the release notes summary, built artifacts
+(name, size and SHA-256), published target URLs, CI runs and any later recovery
+actions. Every string is redacted with the secret scanner (`[REDACTED]`) and has
+home-directory paths replaced with `~`.
+
+To turn the committed record off, set `record = false` under `[release]` in
+`.whyline/release.toml`.
+
+## Release went wrong
+
+In the Release window, **Recent releases** lists recorded versions with a
+**Release went wrong…** button on each. From a terminal, run
+`whyline release recover <version>` to inspect status, or pass an action flag
+(it asks `[y/N]` unless you pass `--yes`).
+
+The window shows the version's current status on GitHub, PyPI and npm, and
+offers three actions, each behind its own confirmation:
+
+1. **Warn users** (`--warn "<reason>" [--prerelease]`): prepends a
+   `> **Do not use this version.** <reason>` notice to the top of the GitHub
+   release notes (replacing an existing notice rather than stacking), and
+   optionally marks the GitHub release as a pre-release.
+2. **Yank from PyPI / Deprecate on npm** (`--yank "<reason>"`,
+   `--deprecate "<reason>"`): for PyPI, shows the exact steps and opens the
+   PyPI manage page, then waits up to 10 minutes for PyPI to report the version
+   as yanked; for npm, runs `npm deprecate <name>@<version> <reason>`. When
+   Docker or Homebrew are enabled, the window also shows the manual steps to
+   re-tag `:latest` or update the tap formula.
+3. **Ship a fix** (`--patch`): reports the previous release tag, whether the
+   current branch contains the bad tag, and the next patch version, then starts
+   the patch release with a pre-filled notes hint
+   (`Fixes a problem in v<bad>: <reason>`).
+
+Each recovery action records a `whyline note` (role `release`) and appends an
+entry to `docs/releases/v<version>.json`.
+
+### Why nothing is deleted
+
+Recovery never deletes git tags, never force-pushes, and never deletes GitHub
+releases or published package versions. People, lockfiles, CI pipelines and
+mirrors may already point at that tag or artifact; deleting or rewriting
+history breaks reproducible builds and hides what happened. Marking the release
+as bad and shipping a fixed patch version keeps history honest and recoverable.
+
+### What yanking means for people who already installed it
+
+Yanking a version on PyPI does not uninstall it from machines that already have
+it, and does not delete the files from PyPI. New installs (`pip install`,
+`uv tool install`) skip the yanked version and pick another release instead.
+Anyone who already installed the yanked version keeps running it until they
+upgrade, and anyone who pinned that exact version (`==X.Y.Z`) can still install
+it with a warning. Pair a yank with **Warn users** and **Ship a fix** so
+affected users know to upgrade.
+
 ## When CI fails
 
 When CI (or a PyPI, npm or Docker publish run) fails, the failure screen says
