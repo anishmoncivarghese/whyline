@@ -57764,3 +57764,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 498261afa16a48eb8d3da6910a46d823 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T03:18:58.325Z"} -->
+
+## 2026-12-29 — Run release rehearsals in a detached temp worktree with engine rehearsal=True
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SAF-2
+
+**Because:** Isolates version bump, notes, commit, checks, and security scan from the main checkout while keeping state and record strictly in memory and slicing the plan before the first irreversible step
+
+**Rejected:**
+
+- Dry-run flag inside every release step — would duplicate branching logic across all steps and risk missing side effects in the real checkout
+
+**Files:** src/whyline/release/rehearse.py, src/whyline/release/engine.py
+
+<!-- whyline-event: 0632b9c549044e2aa43fd9a2145d6900 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T03:31:59.290Z"} -->
+
+## 2026-12-29 — SAF-2 passes testing: rehearsal leaves no trace, stops before irreversible step, reports failures
+
+**Actor:** claude
+**Role:** tester
+**Task:** SAF-2
+
+**Because:** 29 task tests pass, a real run in a tmp git repo (real git, no network) left status/refs/worktrees/state unchanged and reported the missing GitHub as a failed Check ready step without crashing; all nine suite parts pass
+
+**Files:** src/whyline/release/rehearse.py
+
+<!-- whyline-event: e336276c40be4667bebc5966da7c0fee -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T03:49:23.418Z"} -->
+
+## 2026-12-29 — SAF-2 approved: rehearsal in detached temp worktree, in-memory engine state, stops before first irreversible step
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SAF-2
+
+**Because:** Task tests and release suite pass; diff matches spec (worktree removed in finally, rehearsal flag skips state/record writes, refusal via engine guard); no leaks found
+
+**Files:** src/whyline/release/rehearse.py
+
+<!-- whyline-event: f2a6dade0eef476290dfd90ffe35223b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T03:53:07.435Z"} -->

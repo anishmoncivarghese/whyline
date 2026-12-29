@@ -104,6 +104,7 @@ def run(
     pid_alive: Callable[[int], bool] = _pid_alive,
     auto_run: Callable[..., object] | None = None,
     say: Callable[[str], None] | None = None,
+    rehearsal: bool = False,
 ) -> Result:
     """Run a plan from the start (steps already done are skipped by their check)."""
     if mode not in MODES:
@@ -115,9 +116,10 @@ def run(
         mode=mode,
         started=now().isoformat(timespec="seconds"),
     )
-    release_record.start(root, plan.version, mode=mode, started=state.started, resume=False)
+    if not rehearsal:
+        release_record.start(root, plan.version, mode=mode, started=state.started, resume=False)
     return _drive(root, plan.steps, state, confirm, on_progress, cancel_event, now,
-                  auto_run, say, confirm_source)
+                  auto_run, say, confirm_source, rehearsal=rehearsal)
 
 
 def resume(
@@ -255,6 +257,8 @@ def _drive(
     auto_run: Callable[..., object] | None = None,
     say: Callable[[str], None] | None = None,
     confirm_source: str = "",
+    *,
+    rehearsal: bool = False,
 ) -> Result:
     cancel = cancel_event or threading.Event()
     started_at = now()
@@ -268,6 +272,18 @@ def _drive(
     state.data = {}
     state.failure = {}
 
+    def save_state() -> None:
+        if not rehearsal:
+            release_state.save(root, state)
+
+    def record_step(step: Step, status: str, started: str, confirmed_by: str = "") -> None:
+        if not rehearsal:
+            release_record.step(
+                root, step.id, step.title, status,
+                started=started, finished=now().isoformat(timespec="seconds"),
+                confirmed_by=confirmed_by,
+            )
+
     def stop(status: str, message: str, failed_id: str = "", failure: object = None,
              kind: str = "", data: dict | None = None) -> Result:
         state.running = False
@@ -276,14 +292,14 @@ def _drive(
         state.reason = message
         state.kind = kind
         state.data = dict(data or {})
-        release_state.save(root, state)
+        save_state()
         return Result(status, message, failed_id)
 
     def report(title: str, detail: str, step_started: datetime) -> None:
         if on_progress is not None:
             on_progress(Progress(len(state.done), total, title, detail, started_at, step_started))
 
-    release_state.save(root, state)
+    save_state()
     for step in steps:
         if step.id in state.done:
             continue
@@ -295,18 +311,12 @@ def _drive(
         try:
             already = bool(step.done_check())
         except Exception as exc:  # noqa: BLE001 - a broken check fails the step
-            release_record.step(
-                root, step.id, step.title, FAILED,
-                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
-            )
+            record_step(step, FAILED, step_started_iso)
             return stop(FAILED, f"{step.title} failed: {exc}", step.id)
         if already:
             state.done.append(step.id)
-            release_state.save(root, state)
-            release_record.step(
-                root, step.id, step.title, "skipped",
-                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
-            )
+            save_state()
+            record_step(step, "skipped", step_started_iso)
             continue
         confirmed_by = ""
         if step.always_confirm or (
@@ -314,10 +324,7 @@ def _drive(
             and (state.mode == "step" or (state.mode == "ask" and not confirmed))
         ):
             if not confirm(step):
-                release_record.step(
-                    root, step.id, step.title, PAUSED,
-                    started=step_started_iso, finished=now().isoformat(timespec="seconds"),
-                )
+                record_step(step, PAUSED, step_started_iso)
                 return stop(PAUSED, f"You stopped before {step.title}.")
             confirmed_by = confirm_source or "terminal"
             if not step.always_confirm:
@@ -328,33 +335,25 @@ def _drive(
         try:
             outcome = step.run(cancel)
         except Exception as exc:  # noqa: BLE001 - any step error stops the run
-            release_record.step(
-                root, step.id, step.title, FAILED,
-                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
-                confirmed_by=confirmed_by,
-            )
+            record_step(step, FAILED, step_started_iso, confirmed_by=confirmed_by)
             failure = getattr(exc, "failure", None)
             result = stop(FAILED, f"{step.title} failed: {exc}", step.id, failure,
                           str(getattr(exc, "kind", "") or ""), getattr(exc, "data", None))
+            if rehearsal:
+                return result
             return _auto_rerun(root, result, failure, steps, state, confirm, on_progress,
                                cancel, now, auto_run, say, confirm_source)
         if outcome is False:
-            release_record.step(
-                root, step.id, step.title, FAILED,
-                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
-                confirmed_by=confirmed_by,
-            )
+            record_step(step, FAILED, step_started_iso, confirmed_by=confirmed_by)
             return stop(FAILED, f"{step.title} did not finish.", step.id)
         state.done.append(step.id)
-        release_state.save(root, state)
-        release_record.step(
-            root, step.id, step.title, DONE,
-            started=step_started_iso, finished=now().isoformat(timespec="seconds"),
-            confirmed_by=confirmed_by,
-        )
+        save_state()
+        record_step(step, DONE, step_started_iso, confirmed_by=confirmed_by)
     finished_at = now()
     report("Done", "Finished", finished_at)
-    release_record.finish(root, finished=finished_at.isoformat(timespec="seconds"))
+    if not rehearsal:
+        release_record.finish(root, finished=finished_at.isoformat(timespec="seconds"))
     state.running = False
-    release_state.clear(root)
+    if not rehearsal:
+        release_state.clear(root)
     return Result(DONE, "The release finished.")

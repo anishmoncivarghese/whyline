@@ -331,3 +331,25 @@ def test_state_stores_kind_and_data_and_old_files_load_empty(root):
         '{"version": "1.0", "step_ids": ["a"], "reason": "old"}', encoding="utf-8")
     old = state.load(root)
     assert old.reason == "old" and old.kind == "" and old.data == {}
+
+
+def test_rehearsal_keeps_state_in_memory(root):
+    from whyline.release import record as release_record
+
+    calls = []
+    result = engine.run(root, Plan("1.0", make(calls, "ab")), mode="auto", rehearsal=True)
+    assert result.status == engine.DONE
+    assert calls == ["a", "b"]
+    assert not state.path(root).exists()
+    assert not release_record.working_path(root).exists()
+
+    # Failure in rehearsal also leaves no state or record file behind.
+    result = engine.run(root, Plan("1.0", make([], "ab", fail="b")), mode="auto", rehearsal=True)
+    assert result.status == engine.FAILED
+    assert not state.path(root).exists()
+    assert not release_record.working_path(root).exists()
+
+    # A live release still blocks a rehearsal.
+    state.save(root, state.State("1.0", ["a"], running=True, pid=os.getpid()))
+    with pytest.raises(AlreadyReleasing):
+        engine.run(root, Plan("1.0", make([], "a")), mode="auto", rehearsal=True)
