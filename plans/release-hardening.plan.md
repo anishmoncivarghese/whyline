@@ -157,7 +157,7 @@ Rules every task keeps:
 - Each Recover action runs only after its own confirm. SAF-4, `test_recover_actions_ask_first`.
 - The release record holds no secret and no home path. SAF-1, `test_record_is_clean`.
 
-- [ ] SAF-1: A record of each release
+- [x] SAF-1: A record of each release
   Create `src/whyline/release/record.py` and `tests/release/test_record.py`. Edit `src/whyline/release/engine.py`, `src/whyline/release/plan.py` and their tests.
   1. `record.path(root, cfg, version) -> Path`: beside the notes, `docs/releases/v<version>.json` (the notes path with `.json`).
   2. `Record`: `version`, `commit`, `branch`, `started`, `finished`, `mode`, `steps` (id, title, state, started, finished, confirmed_by where a confirm was asked: `console`, `terminal`, `telegram` or `auto`), `checks` (command, exit code, seconds), `security` (counts per kind and level, and the allowed count; no finding text), `notes` (the `Checked.summary` when available), `artifacts` (file name, size, sha256), `targets` (name, state, url), `ci` (workflow, run id, url, attempts).
