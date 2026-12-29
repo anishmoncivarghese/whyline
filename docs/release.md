@@ -44,9 +44,14 @@ whyline keeps only your choices in `.whyline/release.toml`; see
 ### PyPI
 
 - **Publishes:** adds `release-pypi.yml` (or uses an existing workflow that
-  runs on tags and uses `pypa/gh-action-pypi-publish`). The tag push starts it,
-  the step waits for that run, then Verify waits up to 5 minutes for the
-  version to appear on pypi.org.
+  runs on tags and uses `pypa/gh-action-pypi-publish`). The generated template
+  enables PyPI attestations (`attestations: true`), adds GitHub build
+  provenance (`actions/attest-build-provenance` with `attestations: write`),
+  builds a CycloneDX 1.5 SBOM (`whyline release sbom --out dist-sbom/`) and
+  uploads it to the GitHub release. The tag push starts it, the step waits for
+  that run, then Verify waits up to 5 minutes for the version to appear on
+  pypi.org and checks that provenance attestations are present (missing
+  attestations warn and never fail the release).
 - **One-time setup:** **Add workflow**, commit it, then on pypi.org open
   *Publishing* and add a trusted publisher with the Owner, Repository,
   Workflow file name and Environment (`pypi`) that Set up shows. A brand new
@@ -117,10 +122,24 @@ whyline keeps only your choices in `.whyline/release.toml`; see
 
 ### Release options
 
-**Branch**, **Checks** (one command per line, run before the push), **CI jobs
-to ignore**, **Notes path** (default `docs/releases/v{version}.md`) and
-**After-commands** are on the same Set up tab. Save asks before you close
-with unsaved changes.
+**Branch**, **Checks** (one command per line, run before the push), **Warning
+checks** (`warn_checks`), **CI jobs to ignore**, **Notes path** (default
+`docs/releases/v{version}.md`) and **After-commands** are on the same Set up
+tab. Save asks before you close with unsaved changes.
+
+**Suggested checks and warning checks.** Set up → Checks looks for existing
+tool configuration in the repository — `[tool.ruff]` or `ruff.toml` (`uv run
+ruff check .`), `[tool.mypy]` or `mypy.ini` (`uv run mypy .`),
+`pyrightconfig.json` (`uv run pyright`), an ESLint config (`npx eslint .`), and
+`tsconfig.json` (`npx tsc --noEmit`) — and suggests any that are not already in
+**Checks**. Nothing is suggested for tools without a config. Each suggestion
+offers **Try it** (runs it once and shows the last 20 lines) and **Add**. If a
+check passes when tried, **Add** places it in `checks` (blocking). If it fails
+today, **Add** places it in `warn_checks` so it runs after `checks`, logs
+failures as warnings and records them in the release record without stopping a
+release; move it to **Checks** once it passes. From a terminal:
+`whyline release settings checks suggest` and
+`whyline release settings checks add "<command>" [--warn]`.
 
 **CI jobs to ignore** takes one name per line: either a job's name as GitHub
 shows it, such as `test (windows-latest, 3.13)`, or a whole workflow's name,
@@ -397,6 +416,110 @@ home-directory paths replaced with `~`.
 
 To turn the committed record off, set `record = false` under `[release]` in
 `.whyline/release.toml`.
+
+## Supply chain and project files
+
+**Release → Set up → Workflows** checks your GitHub Actions workflows and
+offers diffs to harden them. Nothing is rewritten until you preview the diff
+and press **Apply** (or answer `y` on the command line); edits are left
+uncommitted for you to review and commit. Workflow files are edited line by
+line so comments, key order and line endings outside the changed lines stay
+byte-for-byte intact.
+
+### Pinned GitHub Actions
+
+A workflow line like `uses: actions/checkout@v4` points at a mutable git tag
+that can be moved to different code after you reviewed it. Pinning to a full
+40-character commit SHA (`uses: actions/checkout@<sha> # v4`) locks the
+workflow to that exact commit.
+
+- **Scanning and pinning:** whyline scans `.github/workflows/*.yml` and
+  `*.yaml` (skipping local `./…` actions and `docker://…` references). Ready
+  lists unpinned actions as a warning that never blocks. In **Release → Set up
+  → Workflows**, **Pin…** resolves each tag via `gh api`, shows a unified diff
+  touching only the `uses:` lines, and applies it only after **Apply**. A tag
+  that cannot be resolved is left unchanged and reported.
+- **How to update a pin:** either merge the pull requests opened by Dependabot
+  (recommended), or replace the commit SHA with the new release's SHA and
+  update the `# <tag>` comment (or change the ref to `@<new-tag>` and run
+  **Pin…** / `whyline release setup workflows --pin` again).
+- **CLI:** `whyline release setup workflows` lists findings;
+  `whyline release setup workflows --pin [--yes]` prints the diff and asks.
+
+### Workflow permissions
+
+Without an explicit `permissions:` block, GitHub Actions jobs inherit the
+repository's default `GITHUB_TOKEN` permissions, which are often broader than
+read-only test jobs need. **Release → Set up → Workflows** flags any workflow
+with no top-level `permissions:` key (workflows where every job sets its own
+`permissions` are reported as fine) and offers **Set read-only…**, which
+previews inserting `permissions:\n  contents: read` before `jobs:`. CLI:
+`whyline release setup workflows --permissions [--yes]`.
+
+### Dependabot
+
+Pinned actions and dependencies stay current when Dependabot opens weekly
+update pull requests. **Release → Set up → Workflows** offers **Add…** to
+create `.github/dependabot.yml` with `github-actions` weekly, plus `pip`/`uv`
+when `pyproject.toml` is present and `npm` when `package.json` is present. If
+`.github/dependabot.yml` already exists, whyline offers only the missing
+ecosystems as an appended block rather than replacing your file. CLI:
+`whyline release setup workflows --dependabot [--yes]`.
+
+### Attestations and how to check them
+
+The PyPI publish template (`release-pypi.yml`) enables PyPI attestations
+(`attestations: true` on `pypa/gh-action-pypi-publish`) and GitHub build
+provenance (`attestations: write` plus `actions/attest-build-provenance` for
+`dist/*`). If your repository has an existing customised publish workflow
+without them, **Release → Set up** shows **Show the change** with a diff (or
+the lines to add by hand if the publish job cannot be placed safely) and
+applies it only after you confirm.
+
+During release **Verify**, whyline checks
+`https://pypi.org/integrity/<name>/<version>/<file>/provenance` and reports
+missing attestations as a warning, never a failed release.
+
+**How a user can check attestations:**
+
+- **With GitHub CLI:** download a wheel, sdist or release artifact and run
+  `gh attestation verify <file> --repo <owner>/<repo>`.
+- **On PyPI:** open the release on pypi.org and check the **Verified**
+  provenance badge on each file, or fetch
+  `https://pypi.org/integrity/<name>/<version>/<file>/provenance` (HTTP 200
+  returns the signed provenance bundle).
+
+### SBOM
+
+Whyline builds a CycloneDX 1.5 JSON Software Bill of Materials
+(`<name>-<version>.cdx.json`) directly from the lockfiles it already reads,
+with no external tool required. It lists the project as the top component and
+each lockfile dependency once with its version and Package URL
+(`pkg:pypi/<name>@<version>` or `pkg:npm/<name>@<version>`).
+
+The PyPI workflow template runs `whyline release sbom --out dist-sbom/` and
+uploads the generated `.cdx.json` file to the GitHub release. From a terminal,
+run `whyline release sbom [--out DIR]` to generate it locally.
+
+### `SECURITY.md` and generated `CHANGELOG.md`
+
+- **`SECURITY.md`:** when the repository has no `SECURITY.md`, **Release → Set
+  up** offers **Add…**. You enter your reporting contact (it is never copied
+  silently from git config), preview the file — supported versions (`the latest
+  release`), how to report (GitHub's private vulnerability reporting when
+  enabled, or your contact), and what to expect — and press **Create**. CLI:
+  `whyline release setup security-md --contact "<text>" [--yes]`.
+- **Generated `CHANGELOG.md`:** **Release → Set up** offers **Build from
+  release notes…** to preview and create `CHANGELOG.md` from your release notes
+  files (`## v<version> — <tag date>`, newest first, with each file's
+  `# v<version>` title removed and `No notes.` for versions without notes).
+  Pressing **Create and keep it updated** sets `changelog = true` under
+  `[release]` in `.whyline/release.toml`, so each future release's commit step
+  regenerates `CHANGELOG.md` with the new version in the same commit as the
+  version bump. A `CHANGELOG.md` that whyline did not create (no whyline marker
+  comment on line 1) is never overwritten: Set up tells you and offers
+  `CHANGELOG.whyline.md` instead. CLI:
+  `whyline release setup changelog [--yes]`.
 
 ## Release went wrong
 

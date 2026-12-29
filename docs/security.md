@@ -192,6 +192,33 @@ the right plan; you then see "not available for this repository" and nothing
 breaks. GitHub's push protection is a second net, not a replacement for the
 local scan, which runs before anything is pushed.
 
+## Supply chain and workflow checks
+
+In **Release → Set up → Workflows** (CLI: `whyline release setup workflows`),
+whyline also checks your GitHub Actions workflows and project security files,
+always showing a diff and waiting for confirmation before writing anything:
+
+- **Pinned actions (`--pin`):** flags `uses: owner/repo@tag` lines in
+  `.github/workflows/*.yml` and `*.yaml` (also shown as a non-blocking warning
+  in Release Ready) and pins them to full 40-character commit SHAs with a
+  `# <tag>` comment. Update pins via Dependabot pull requests or by re-running
+  **Pin…**.
+- **Read-only permissions (`--permissions`):** flags workflows with no
+  top-level `permissions:` block (unless every job sets its own) and offers to
+  insert `permissions: { contents: read }`.
+- **Dependabot (`--dependabot`):** offers `.github/dependabot.yml` (or appends
+  missing ecosystems) for `github-actions` and your package manager.
+- **Attestations and SBOM:** the PyPI publish template enables PyPI
+  attestations and GitHub build provenance (verifiable with
+  `gh attestation verify <file> --repo <owner>/<repo>` or on PyPI) and attaches
+  a CycloneDX 1.5 SBOM (`whyline release sbom`) to the GitHub release.
+- **`SECURITY.md`:** `whyline release setup security-md --contact "<text>"` (or
+  **Release → Set up → Add…**) creates a `SECURITY.md` with your chosen
+  contact.
+
+See [Supply chain and project files](release.md#supply-chain-and-project-files)
+for full details.
+
 ## Deep audit
 
 On demand via **Security… → Audit → Run deep audit**, or

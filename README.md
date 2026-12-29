@@ -145,6 +145,13 @@ idea → brainstorm → spec and plan → implement → test → review → veri
   wrong…** (`whyline release recover <version>`) offers confirmed,
   non-destructive recovery — warn users on GitHub, yank on PyPI or deprecate on
   npm, and ship a patch fix — without deleting tags or releases.
+  **Release → Set up → Workflows** (`whyline release setup workflows`) previews
+  and applies diffs to pin GitHub Actions to commit SHAs, add read-only
+  `permissions`, and configure Dependabot; the PyPI template publishes with
+  build attestations and attaches a CycloneDX 1.5 SBOM (`whyline release sbom`);
+  Set up also suggests lint/type checks from your existing configs (adding
+  failing ones as non-blocking `warn_checks`), and offers `SECURITY.md` and a
+  generated `CHANGELOG.md` kept up to date on each release.
   Per-target setup, all four notes-summary forms, fallback groups, how to
   check each target by hand and a troubleshooting list are in
   [docs/release.md](docs/release.md).

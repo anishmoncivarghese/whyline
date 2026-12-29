@@ -58237,3 +58237,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 76695070dcbe4470b6e74b7677932cc2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T16:00:14.023Z"} -->
+
+## 2026-12-29 — Pass SUP-6 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-6
+
+**Because:** Only README.md, docs/release.md, docs/security.md changed; documented commands (setup workflows --pin/--permissions/--dependabot, setup security-md --contact, setup changelog, release sbom --out, settings checks suggest/add --warn) exist; real run in a pytest tmp_path git repo with temp HOME: permissions diff, dependabot.yml, SECURITY.md, CycloneDX file, ruff suggestion, CHANGELOG.md all worked with no traceback; all nine suite parts exit 0.
+
+**Files:** docs/release.md, docs/security.md, README.md
+
+<!-- whyline-event: f74ba1751f9f4072bbe7183b69514c67 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T16:51:49.677Z"} -->
+
+## 2026-12-29 — Approve SUP-6 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SUP-6
+
+**Because:** Diff limited to README.md, docs/release.md, docs/security.md; covers pin rationale and update, permissions, Dependabot, attestations and how to verify, SBOM, suggested/warn checks, SECURITY.md and changelog; documented CLI flags confirmed via --help; docs-only so full-suite exemption applies (tester already ran all nine parts).
+
+**Files:** docs/release.md, docs/security.md, README.md
+
+<!-- whyline-event: 505337ec10c64f5082213a668e5072cb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T16:52:08.146Z"} -->
