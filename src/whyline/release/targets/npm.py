@@ -4,6 +4,7 @@ that the version shows up on the npm registry."""
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -81,7 +82,7 @@ def deprecated_status(name: str, version: str, *, run: Run) -> tuple[bool, bool,
     """Return (exists, deprecated, message) via `npm view <pkg>@<version> deprecated`."""
     try:
         proc = run(["npm", "view", f"{name}@{version}", "deprecated"])
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         return False, False, ""
     if getattr(proc, "returncode", 1) != 0:
         return False, False, ""

@@ -141,13 +141,33 @@ def dependabot_path(root: Path | str) -> Path:
     return yml
 
 
-def _dependabot_entry(ecosystem: str) -> str:
+def _dependabot_entry(ecosystem: str, indent: str = "  ") -> str:
     return (
-        f'  - package-ecosystem: "{ecosystem}"\n'
-        f'    directory: "/"\n'
-        f"    schedule:\n"
-        f'      interval: "weekly"\n'
+        f'{indent}- package-ecosystem: "{ecosystem}"\n'
+        f'{indent}  directory: "/"\n'
+        f"{indent}  schedule:\n"
+        f'{indent}    interval: "weekly"\n'
     )
+
+
+def _extend_dependabot(before: str, addition: str) -> str:
+    """`before` with `addition` at the end of its `updates:` list, wherever that is."""
+    lines = before.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    start = next((n for n, line in enumerate(lines) if re.match(r"updates\s*:", line)), None)
+    if start is None:
+        return "".join(lines) + "updates:\n" + addition
+    if re.match(r"updates\s*:\s*\[\s*\]", lines[start]):
+        lines[start] = "updates:\n"
+    end = start + 1
+    for n in range(start + 1, len(lines)):
+        text = lines[n]
+        if text.strip() and not text.startswith((" ", "-", "#")):
+            break
+        if text.strip() and not text.startswith("#"):
+            end = n + 1
+    return "".join([*lines[:end], addition, *lines[end:]])
 
 
 def _wanted_ecosystems(root: Path) -> list[str]:
@@ -176,7 +196,8 @@ def dependabot_text(root: Path | str) -> str:
             missing.append(eco)
         if not missing:
             return ""
-        return "".join(_dependabot_entry(eco) for eco in missing)
+        item = re.search(r"^([ ]*)-\s*package-ecosystem", existing, re.MULTILINE)
+        return "".join(_dependabot_entry(eco, item.group(1) if item else "  ") for eco in missing)
     body = "".join(_dependabot_entry(eco) for eco in wanted)
     return f"version: 2\nupdates:\n{body}"
 
@@ -191,8 +212,7 @@ def dependabot_diff(root: Path | str) -> str:
     rel = path.relative_to(root_path).as_posix()
     if path.is_file():
         before = path.read_text(encoding="utf-8")
-        sep = "" if (not before or before.endswith("\n")) else "\n"
-        after = before + sep + addition
+        after = _extend_dependabot(before, addition)
         before_lines = before.splitlines(keepends=True)
         after_lines = after.splitlines(keepends=True)
         return "".join(
@@ -214,8 +234,7 @@ def apply_dependabot(root: Path | str) -> Path | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file():
         before = path.read_text(encoding="utf-8")
-        sep = "" if (not before or before.endswith("\n")) else "\n"
-        path.write_text(before + sep + addition, encoding="utf-8")
+        path.write_text(_extend_dependabot(before, addition), encoding="utf-8")
     else:
         path.write_text(addition, encoding="utf-8")
     return path
@@ -226,19 +245,31 @@ ATTEST_PROVENANCE_ACTION = (
     "actions/attest-build-provenance@c074443f1aee8d4aeeae555aebba3282517141b2 # v2.2.3"
 )
 
-ATTESTATION_MANUAL_LINES = (
-    "permissions:\n"
-    "  attestations: write\n"
-    "\n"
-    "steps:\n"
-    f"  - uses: {ATTEST_PROVENANCE_ACTION}\n"
-    "    with:\n"
-    "      subject-path: dist/*\n"
-    "  - run: whyline release sbom --out dist-sbom/\n"
-    '  - run: gh release upload "${GITHUB_REF_NAME}" dist-sbom/*.cdx.json --clobber\n'
-    "    env:\n"
-    "      GH_TOKEN: ${{ github.token }}\n"
+# whyline isn't on a GitHub runner, and pipx is. The release may be made a moment after the
+# tag that starts this workflow, so the upload waits for it (up to 5 minutes).
+_SBOM_STEPS = (
+    "- run: pipx run whyline release sbom --out dist-sbom/",
+    "- run: |",
+    '    for i in $(seq 1 20); do gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && break; sleep 15; done',
+    '    gh release upload "$GITHUB_REF_NAME" dist-sbom/*.cdx.json --clobber',
+    "  env:",
+    "    GH_TOKEN: ${{ github.token }}",
 )
+_PROVENANCE_STEP = (
+    f"- uses: {ATTEST_PROVENANCE_ACTION}",
+    "  with:",
+    "    subject-path: dist/*",
+)
+# What the added steps need: the signing identity, the release upload and the attestation.
+_PERMISSIONS = ("id-token", "contents", "attestations")
+
+ATTESTATION_MANUAL_LINES = "\n".join((
+    "permissions:",
+    *(f"  {scope}: write" for scope in _PERMISSIONS),
+    "",
+    "steps:",
+    *(f"  {line}" for line in (*_PROVENANCE_STEP, *_SBOM_STEPS)),
+)) + "\n"
 
 
 @dataclass(frozen=True)
@@ -309,6 +340,23 @@ def _find_publish_job(lines: list[str]) -> tuple[int, int, int] | None:
     return None
 
 
+def _top_level_permissions(lines: list[str]) -> set[str] | None:
+    """The scopes the whole workflow sets (none when it sets no block); None if on one line."""
+    scopes: set[str] = set()
+    inside = False
+    for line in lines:
+        stripped = line.split("#")[0].strip()
+        if not stripped:
+            continue
+        if _indent(line) == 0:
+            inside = stripped.startswith("permissions")
+            if inside and stripped.replace(" ", "") != "permissions:":
+                return None
+        elif inside:
+            scopes.add(stripped.split(":")[0].strip())
+    return scopes
+
+
 def _patch_publish_workflow(text: str) -> str | None:
     """Return updated workflow text with attestations and SBOM added, or None if unplaceable."""
     eol = _detect_eol(text)
@@ -343,11 +391,15 @@ def _patch_publish_workflow(text: str) -> str | None:
         stripped = lines[idx].strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if _indent(lines[idx]) <= steps_indent:
+        # `- ` items may sit at the same indent as `steps:` itself
+        if _indent(lines[idx]) < steps_indent or (
+                _indent(lines[idx]) == steps_indent and not stripped.startswith("- ")):
             steps_end = idx
             break
 
     job_text = "".join(lines[job_start:job_end])
+    if "actions/checkout" not in job_text:
+        return None  # no lockfile here to list, and no repository for `gh release`
     step_indent = steps_indent + 2
     for idx in range(steps_idx + 1, steps_end):
         stripped = lines[idx].strip()
@@ -362,22 +414,9 @@ def _patch_publish_workflow(text: str) -> str | None:
     extra_steps: list[str] = []
     si = " " * step_indent
     if "actions/attest-build-provenance" not in job_text:
-        extra_steps.extend(
-            [
-                f"{si}- uses: {ATTEST_PROVENANCE_ACTION}{eol}",
-                f"{si}  with:{eol}",
-                f"{si}    subject-path: dist/*{eol}",
-            ]
-        )
+        extra_steps.extend(f"{si}{line}{eol}" for line in _PROVENANCE_STEP)
     if "whyline release sbom" not in job_text:
-        extra_steps.extend(
-            [
-                f"{si}- run: whyline release sbom --out dist-sbom/{eol}",
-                f'{si}- run: gh release upload "${{GITHUB_REF_NAME}}" dist-sbom/*.cdx.json --clobber{eol}',
-                f"{si}  env:{eol}",
-                f"{si}    GH_TOKEN: ${{{{ github.token }}}}{eol}",
-            ]
-        )
+        extra_steps.extend(f"{si}{line}{eol}" for line in _SBOM_STEPS)
     if extra_steps:
         insert_at = steps_end
         while insert_at > steps_idx + 1 and not lines[insert_at - 1].strip():
@@ -418,31 +457,41 @@ def _patch_publish_workflow(text: str) -> str | None:
                     )
                 break
 
-    # 3. Add `attestations: write` to the publish job's permissions
-    if not re.search(r"^\s*attestations\s*:\s*write\b", job_text, re.MULTILINE):
-        if perm_idx is not None and perm_indent is not None:
-            perm_end = perm_idx + 1
-            entry_indent = perm_indent + 2
-            for j in range(perm_idx + 1, job_end):
-                s = lines[j].strip()
-                if not s or s.startswith("#"):
-                    continue
-                j_ind = _indent(lines[j])
-                if j_ind <= perm_indent:
-                    break
-                entry_indent = j_ind
-                perm_end = j + 1
-            insertions.append((perm_end, [f"{' ' * entry_indent}attestations: write{eol}"]))
-        else:
-            pi = " " * steps_indent
-            insertions.append(
-                (steps_idx, [f"{pi}permissions:{eol}", f"{pi}  attestations: write{eol}"])
-            )
-
-    if not insertions:
-        return text
-
+    # 3. The job's permissions. A block that isn't there, or that is written on one line
+    # (`permissions: write-all`), can't be extended line by line.
     out = list(lines)
+    if perm_idx is not None and perm_indent is not None:
+        if lines[perm_idx].split("#")[0].strip() != "permissions:":
+            return None
+        perm_end = perm_idx + 1
+        entry_indent = perm_indent + 2
+        have: set[str] = set()
+        for j in range(perm_idx + 1, job_end):
+            s = lines[j].strip()
+            if not s or s.startswith("#"):
+                continue
+            if _indent(lines[j]) <= perm_indent:
+                break
+            entry_indent = _indent(lines[j])
+            perm_end = j + 1
+            m = re.match(r"^([a-z-]+)\s*:\s*([a-z]+)", s)
+            if m and m.group(1) in _PERMISSIONS:
+                have.add(m.group(1))
+                if m.group(2) != "write":
+                    out[j] = re.sub(r":\s*[a-z]+", ": write", lines[j], count=1)
+        missing = [scope for scope in _PERMISSIONS if scope not in have]
+        if missing:
+            insertions.append(
+                (perm_end, [f"{' ' * entry_indent}{scope}: write{eol}" for scope in missing]))
+    else:
+        # A job's own block replaces the workflow's, so it must not drop anything set there.
+        top = _top_level_permissions(lines)
+        if top is None or top - set(_PERMISSIONS):
+            return None
+        pi = " " * steps_indent
+        insertions.append((steps_idx, [
+            f"{pi}permissions:{eol}", *(f"{pi}  {scope}: write{eol}" for scope in _PERMISSIONS)]))
+
     for pos, new_lines in sorted(insertions, key=lambda item: item[0], reverse=True):
         if pos > 0 and out[pos - 1] and not out[pos - 1].endswith(("\n", "\r")):
             out[pos - 1] = out[pos - 1] + eol

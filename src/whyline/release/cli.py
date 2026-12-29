@@ -97,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
                           help="what to do when GitHub had no runner for a job")
     settings.add_argument("--warn", action="store_true",
                           help="with 'checks add', add to warn_checks instead of checks")
-    settings.add_argument("setting", nargs="?", choices=("notes-review", "notes-reviewer", "checks"))
+    settings.add_argument("setting", nargs="?", choices=("notes-review", "notes-reviewer", "checks", "record"))
     settings.add_argument("value", nargs="?")
     settings.add_argument("extra", nargs="?")
     notes = sub.add_parser("notes", help="Check release notes")
@@ -289,6 +289,11 @@ def _confirmers(args, bring_text: str = "", *, root: Path | None = None,
     return confirm, confirm_notes
 
 
+def _source(args) -> str:
+    """Where this command's confirmations come from, for the release record."""
+    return "telegram" if getattr(args, "confirm_via", "terminal") == "telegram" else "terminal"
+
+
 def _progress_printer():
     last: list[tuple] = []
 
@@ -335,7 +340,7 @@ def run_auto(root: Path, cfg, *, bump: str, say, on_progress=None,
     if version is None:
         version = _next_version(root, cfg, args)
     plan = _plan(root, cfg, version, args)
-    result = engine.run(root, plan, mode="auto", confirm=lambda step: True,
+    result = engine.run(root, plan, mode="auto", confirm=lambda step: True, confirm_source="auto",
                         on_progress=on_progress, say=say)
     return AutoResult(result.status, result.message, result.failed_id, version)
 
@@ -412,7 +417,11 @@ def _run(args, root: Path, cfg) -> int:
         version = _next_version(root, cfg, args)
         if args.no_bring_in:
             cfg = release_config.ReleaseConfig(**{**cfg.__dict__, "bring_in_main": False})
-        result = release_rehearse.run(root, cfg, version, on_progress=_progress_printer())
+        try:
+            result = release_rehearse.run(root, cfg, version, on_progress=_progress_printer())
+        except (RuntimeError, OSError) as error:
+            _err(str(error))
+            return EXIT_ERROR
         print(format_rehearsal(result))
         return EXIT_OK if result.ok else EXIT_ERROR
     mode = args.mode or cfg.mode
@@ -439,7 +448,7 @@ def _run(args, root: Path, cfg) -> int:
                                 say=print, on_progress=_progress_printer(), version=version))
     plan = _plan(root, cfg, version, args, done_lines)
     confirm, _ = _confirmers(args, bring_text, root=root, version=version, done_lines=done_lines)
-    result = engine.run(root, plan, mode=mode, confirm=confirm,
+    result = engine.run(root, plan, mode=mode, confirm=confirm, confirm_source=_source(args),
                         on_progress=_progress_printer(), say=print)
     return _finish(result)
 
@@ -473,7 +482,8 @@ def _resume(args, root: Path, cfg) -> int:
     plan = _plan(root, cfg, saved.version, args)
     confirm, _ = _confirmers(args, root=root, version=saved.version)
     result = engine.resume(root, {s.id: s for s in plan.steps}, version=saved.version,
-                           confirm=confirm, on_progress=_progress_printer(), say=print)
+                           confirm=confirm, confirm_source=_source(args),
+                           on_progress=_progress_printer(), say=print)
     return _finish(result)
 
 
@@ -505,7 +515,7 @@ def _rerun(args, root: Path, cfg) -> int:
     try:
         result = engine.rerun_and_resume(
             root, {s.id: s for s in plan.steps}, run=release_ready.default_run,
-            confirm=confirm, on_progress=_progress_printer())
+            confirm=confirm, confirm_source=_source(args), on_progress=_progress_printer())
     except github.StepError as error:
         print(str(error), file=sys.stderr)
         return EXIT_ERROR
@@ -572,6 +582,11 @@ def _settings(args, root: Path, cfg) -> int:
             print("notes-reviewer needs an agent name or any", file=sys.stderr)
             return EXIT_USAGE
         cfg = replace(cfg, notes_reviewer="" if args.value == "any" else args.value)
+    elif args.setting == "record":
+        if args.value not in ("on", "off"):
+            print("record needs on or off", file=sys.stderr)
+            return EXIT_USAGE
+        cfg = replace(cfg, record=args.value == "on")
     if args.on_no_runner is not None:
         cfg = replace(cfg, on_no_runner=args.on_no_runner)
     if args.setting is not None or args.on_no_runner is not None:
@@ -661,10 +676,17 @@ def _setup_workflows(args, root: Path, cfg) -> int:
             print("Workflows look good.")
         return EXIT_OK
 
+    unresolved = False
     if args.pin:
         changes = release_pins.plan(root, run=release_ready.default_run)
+        planned = {(c.file, c.line) for c in changes}
+        for use in release_pins.scan(root):
+            if use.applicable and not use.pinned and (use.file, use.line) not in planned:
+                print(f"Couldn't check {use.action}@{use.ref} on GitHub; left as it is "
+                      f"({use.file.as_posix()}:{use.line})")
+                unresolved = True
         if not changes:
-            print("Nothing to pin.")
+            print("Nothing was pinned." if unresolved else "Nothing to pin.")
         else:
             print(release_pins.diff(root, changes), end="")
             stop = _go_ahead(args, "Apply these pin changes?")
@@ -1244,6 +1266,9 @@ def _recover(args, root: Path, cfg) -> int:
         stop = _go_ahead(args, f"Start patch release v{base.next_patch}?")
         if stop is not None:
             return stop
+        reason = args.warn or args.yank or args.deprecate or ""
+        release_notes.save_hint(root, base.next_patch,
+                                release_recover.patch_notes_hint(version, reason))
         patch_args = argparse.Namespace(
             release_command="run",
             version=base.next_patch,

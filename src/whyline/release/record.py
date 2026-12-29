@@ -11,8 +11,8 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -408,6 +408,16 @@ def hash_artifact(file_path: Path) -> ArtifactRecord:
     return ArtifactRecord(name=p.name, size=size, sha256=h.hexdigest())
 
 
+def security_counts(findings: Iterable[object], allowed: int) -> SecurityRecord:
+    """How many findings of each kind and level, with none of their text."""
+    counts: dict[str, dict[str, int]] = {}
+    for finding in findings:
+        kind = counts.setdefault(str(getattr(finding, "kind", "")), {})
+        level = str(getattr(finding, "severity", ""))
+        kind[level] = kind.get(level, 0) + 1
+    return SecurityRecord(counts, allowed)
+
+
 def _git_info(root: Path, run: Callable[..., object] = default_run) -> tuple[str, str]:
     commit = ""
     branch = ""
@@ -444,21 +454,13 @@ def start(
         branch = branch or git_branch
     existing = load_working(root) if resume else None
     if existing is not None and existing.version == version:
-        rec = Record(
-            version=existing.version,
+        rec = replace(
+            existing,
             commit=commit or existing.commit,
             branch=branch or existing.branch,
             started=existing.started or started or _now_iso(),
             finished="",
             mode=mode or existing.mode,
-            steps=existing.steps,
-            checks=existing.checks,
-            security=existing.security,
-            notes=existing.notes,
-            artifacts=existing.artifacts,
-            targets=existing.targets,
-            ci=existing.ci,
-            recovery=existing.recovery,
         )
     else:
         rec = Record(
@@ -502,23 +504,17 @@ def step(
             break
     else:
         steps.append(entry)
-    rec = Record(
-        version=existing.version,
-        commit=existing.commit,
-        branch=existing.branch,
-        started=existing.started,
-        finished=existing.finished,
-        mode=existing.mode,
-        steps=tuple(steps),
-        checks=existing.checks,
-        security=existing.security,
-        notes=existing.notes,
-        artifacts=existing.artifacts,
-        targets=existing.targets,
-        ci=existing.ci,
-    )
+    rec = replace(existing, steps=tuple(steps))
     _write_json(working_path(root), rec)
     return rec
+
+
+def _with(items: tuple, new: object | None, key: str) -> tuple:
+    """`items` with `new` added, in place of an earlier entry for the same thing."""
+    if new is None:
+        return items
+    kept = tuple(i for i in items if getattr(i, key) != getattr(new, key))
+    return (*kept, new)
 
 
 def update(
@@ -535,25 +531,16 @@ def update(
     existing = load_working(root)
     if existing is None:
         return None
-    checks = (*existing.checks, check) if check is not None else existing.checks
-    artifacts = (*existing.artifacts, artifact) if artifact is not None else existing.artifacts
-    targets = (*existing.targets, target) if target is not None else existing.targets
-    ci_runs = (*existing.ci, ci) if ci is not None else existing.ci
-    rec = Record(
-        version=existing.version,
-        commit=existing.commit,
-        branch=existing.branch,
-        started=existing.started,
-        finished=existing.finished,
-        mode=existing.mode,
-        steps=existing.steps,
-        checks=checks,
+    if existing.finished:
+        return None  # a Ready check after the release is not part of it
+    rec = replace(
+        existing,
+        checks=_with(existing.checks, check, "command"),
         security=security if security is not None else existing.security,
         notes=notes if notes is not None else existing.notes,
-        artifacts=artifacts,
-        targets=targets,
-        ci=ci_runs,
-        recovery=existing.recovery,
+        artifacts=_with(existing.artifacts, artifact, "name"),
+        targets=_with(existing.targets, target, "name"),
+        ci=_with(existing.ci, ci, "run_id"),
     )
     _write_json(working_path(root), rec)
     return rec
@@ -575,21 +562,7 @@ def finish(
         git_commit, git_branch = _git_info(root, run=run)
         commit = commit or git_commit or existing.commit
         branch = branch or git_branch or existing.branch
-    rec = Record(
-        version=existing.version,
-        commit=commit,
-        branch=branch,
-        started=existing.started,
-        finished=finished or _now_iso(),
-        mode=existing.mode,
-        steps=existing.steps,
-        checks=existing.checks,
-        security=existing.security,
-        notes=existing.notes,
-        artifacts=existing.artifacts,
-        targets=existing.targets,
-        ci=existing.ci,
-    )
+    rec = replace(existing, commit=commit, branch=branch, finished=finished or _now_iso())
     _write_json(working_path(root), rec)
     return rec
 
@@ -640,21 +613,6 @@ def append_recovery(
     if existing is None:
         rec = Record(version=version, recovery=(entry,))
     else:
-        rec = Record(
-            version=existing.version,
-            commit=existing.commit,
-            branch=existing.branch,
-            started=existing.started,
-            finished=existing.finished,
-            mode=existing.mode,
-            steps=existing.steps,
-            checks=existing.checks,
-            security=existing.security,
-            notes=existing.notes,
-            artifacts=existing.artifacts,
-            targets=existing.targets,
-            ci=existing.ci,
-            recovery=(*existing.recovery, entry),
-        )
+        rec = replace(existing, recovery=(*existing.recovery, entry))
     _write_json(dest, rec)
     return rec

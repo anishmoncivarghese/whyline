@@ -266,6 +266,8 @@ whyline security status
 whyline security hook install | uninstall | status
 whyline security audit [--agent NAME] [--full]
 whyline security settings audit-scope changed | full
+whyline security settings code block-high | warn | off
+whyline security settings licences warn | off
 whyline security licences [--all]
 ```
 

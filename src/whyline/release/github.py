@@ -280,12 +280,20 @@ def build_steps(
             raise StepError(f"git commit failed: {_fail_text(proc)}")
         release_config.clear_pending(root)
 
+    def run_recorded(command: str) -> tuple[int, list[str]]:
+        """Run a check and put its result in the release record."""
+        started = time.monotonic()
+        code, lines = run_shell(command, root, lambda line: detail(f"{command}: {line}"))
+        release_record.update(root, check=release_record.CheckRecord(
+            command=command, exit_code=code, seconds=time.monotonic() - started))
+        return code, lines
+
     def checks(cancel: threading.Event) -> bool | None:
         for command in cfg.checks:
             if cancel.is_set():
                 return False
             detail(f"Running {command}")
-            code, lines = run_shell(command, root, lambda line: detail(f"{command}: {line}"))
+            code, lines = run_recorded(command)
             if code != 0:
                 tail = _tail(chr(10).join(lines))
                 raise StepError(f"Check failed: {command}\n{tail}", kind="check-failed",
@@ -295,13 +303,7 @@ def build_steps(
             if cancel.is_set():
                 return False
             detail(f"Running {command} (warning only)")
-            started = time.monotonic()
-            code, lines = run_shell(command, root, lambda line: detail(f"{command}: {line}"))
-            elapsed = time.monotonic() - started
-            release_record.update(
-                root,
-                check=release_record.CheckRecord(command=command, exit_code=code, seconds=elapsed),
-            )
+            code, lines = run_recorded(command)
             if code != 0:
                 tail = _tail(chr(10).join(lines))
                 msg = f"Warning: check failed: {command}"
@@ -364,7 +366,7 @@ def build_steps(
             if cancel.is_set():
                 return False
             runs = slow.poll(root, run, ["run", "list", "--commit", sha, "--json",
-                                         "databaseId,name,status,conclusion,url"])
+                                         "databaseId,name,status,conclusion,url,attempt"])
             if runs is None:
                 if now() - started >= CI_TIMEOUT_SECONDS:
                     raise _ci_timeout(sha, "")
@@ -381,6 +383,12 @@ def build_steps(
             elapsed = now() - started
             if runs and finished == len(runs):
                 detail(f"{finished} of {len(runs)} checks")
+                for item in runs:
+                    release_record.update(root, ci=release_record.CiRecord(
+                        workflow=str(item.get("name") or ""),
+                        run_id=item.get("databaseId") or "",
+                        url=str(item.get("url") or ""),
+                        attempts=int(item.get("attempt") or 1)))
                 return None
             if not runs and elapsed >= NO_CI_SECONDS:
                 if not pushed():
@@ -557,6 +565,8 @@ def build_steps(
             kind = "release-exists" if "already exists" in text else ""
             raise StepError(f"gh release create failed: {_fail_text(proc)}", kind=kind,
                             data={"tag": tag} if kind else None)
+        release_record.update(root, target=release_record.TargetRecord(
+            "GitHub", "published", _out(proc).splitlines()[-1] if _out(proc) else ""))
 
     if is_protected:
         user_merges = who == "you"

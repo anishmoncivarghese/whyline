@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import threading
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from whyline.release import engine, github, notes as release_notes, plan as release_plan
 from whyline.release import ready as release_ready
 from whyline.release import record as release_record
+from whyline.release import source as source_mod
 from whyline.release import targets
 from whyline.release.config import ReleaseConfig
 from whyline.release.engine import AlreadyReleasing, Plan, Progress, Step
-from whyline.security import scan as security_scan
+from whyline.security import contents
 
 
 @dataclass(frozen=True)
@@ -125,52 +127,31 @@ def _artifact_file_count(path: Path) -> int:
     return 1
 
 
-def _collect_artifacts(root: Path) -> tuple[ArtifactInfo, ...]:
-    dist = root / "dist"
-    if not dist.is_dir():
-        return ()
-    items: list[ArtifactInfo] = []
-    for child in sorted(dist.iterdir()):
-        if child.is_file():
-            try:
-                size = child.stat().st_size
-            except OSError:
-                size = 0
-            items.append(ArtifactInfo(
-                name=child.name,
-                size=size,
-                file_count=_artifact_file_count(child),
-            ))
-    return tuple(items)
+def _build_artifacts(root: Path, out: Path, cfg: ReleaseConfig) -> tuple[ArtifactInfo, ...]:
+    """Build the packages as the contents check does, and describe the files."""
+    out.mkdir(parents=True, exist_ok=True)
+    if cfg.security.contents != "off":
+        # contents reported a build that fails; here it only means nothing to list
+        if contents._is_python_project(root):
+            contents._call(subprocess.run, ["uv", "build", "--out-dir", str(out)], root)
+        if contents._is_npm_project(root):
+            contents._call(subprocess.run, ["npm", "pack", "--pack-destination", str(out)], root)
+    found = sorted(p for folder in (out, root / "dist") if folder.is_dir()
+                   for p in folder.iterdir() if p.is_file() and not p.name.startswith("."))
+    return tuple(ArtifactInfo(p.name, p.stat().st_size, _artifact_file_count(p)) for p in found)
 
 
-def _security_counts(
-    root: Path,
-    cfg: ReleaseConfig,
-    run: Callable[..., object],
-    fetch: release_ready.Fetch,
-    cancel: threading.Event,
-) -> SecurityCounts:
-    report = security_scan.run(
-        root,
-        "release",
-        cfg.security,
-        run=run,
-        fetch=fetch,
-        branch=cfg.branch,
-        cancel_event=cancel,
-    )
-    high = sum(1 for f in report.findings if getattr(f, "severity", "") == "high")
-    medium = sum(1 for f in report.findings if getattr(f, "severity", "") == "medium")
-    low = sum(1 for f in report.findings if getattr(f, "severity", "") == "low")
+def _security_counts(record: release_record.SecurityRecord) -> SecurityCounts:
+    """The counts of the scan Ready made. It passed, so none of them blocks."""
+    levels: dict[str, int] = {}
+    for kinds in record.counts.values():
+        for level, count in kinds.items():
+            levels[level] = levels.get(level, 0) + count
+    total = sum(levels.values())
     return SecurityCounts(
-        blocking=len(report.decision.blocking),
-        warning=len(report.decision.warning),
-        total=len(report.findings),
-        high=high,
-        medium=medium,
-        low=low,
-    )
+        blocking=0, warning=max(0, total - record.allowed), total=total,
+        high=levels.get("high", 0) + levels.get("critical", 0),
+        medium=levels.get("medium", 0), low=levels.get("low", 0))
 
 
 def _would_lines(
@@ -179,18 +160,20 @@ def _would_lines(
     version: str,
     remaining_steps: list[Step],
     run: Callable[..., object],
+    behind: int = 0,
 ) -> tuple[str, ...]:
     lines: list[str] = []
     tag = f"v{version}"
     branch = cfg.branch
     count = _commits_to_push(root, cfg, run)
+    if behind:
+        noun = "commit" if behind == 1 else "commits"
+        lines.append(f"Bring in {behind} {noun} from {branch}")
     seen_targets: set[str] = set()
 
     for step in remaining_steps:
         sid = step.id
-        if sid == "bring-in-main":
-            lines.append(f"Bring in {branch}")
-        elif sid == "push":
+        if sid == "push":
             if count > 0:
                 noun = "commit" if count == 1 else "commits"
                 lines.append(f"Push {count} {noun} to origin/{branch}")
@@ -281,6 +264,23 @@ def run(
                 )
             return True
 
+        # Bringing in main can't be undone in the user's checkout, but here it is a merge
+        # in a throwaway copy, so it is rehearsed: left in the plan, it would be the first
+        # irreversible step and nothing after it would run.
+        behind = 0
+        bring = source_mod.should_bring_in_main(root, cfg, run=run)
+        cfg = replace(cfg, bring_in_main=False)
+        if bring:
+            try:
+                behind = source_mod.merge_main(
+                    wt_path, cfg, f"merge: {cfg.branch} for v{version}", run=run, fetch=fetch)
+            except (RuntimeError, github.StepError) as error:
+                return Rehearsal(
+                    ok=False, stopped_at="", version=version, commits=(),
+                    failed=FailedStep(title="Bring in main", reason=str(error)),
+                    notes=RehearsalNotes(), checks=(), security=SecurityCounts(),
+                    artifacts=(), would=())
+
         effective_ready = ready_check or (
             lambda: release_ready.check(wt_path, cfg, version, run=run, fetch=fetch)
         )
@@ -314,6 +314,8 @@ def run(
         step_titles = {s.id: s.title for s in rehearsal_steps}
         commits_before = _commit_subjects(wt_path, cfg, run)
 
+        # Kept in the worktree's own git folder, which goes when the worktree does.
+        release_record.start(wt_path, version, mode="auto", run=run)
         result = engine.run(
             wt_path,
             Plan(full_plan.version, rehearsal_steps),
@@ -338,15 +340,12 @@ def run(
             summary = working.notes if working is not None else notes_info.summary
             notes_info = RehearsalNotes(text=text, summary=summary)
 
-        sec_counts = SecurityCounts()
-        if not cancel.is_set():
-            try:
-                sec_counts = _security_counts(wt_path, cfg, run, fetch, cancel)
-            except Exception:  # noqa: BLE001 - security summary should not mask step results
-                sec_counts = SecurityCounts()
+        working = release_record.load_working(wt_path)
+        sec_counts = _security_counts(working.security) if working is not None else SecurityCounts()
 
-        artifacts = _collect_artifacts(wt_path)
-        would = _would_lines(wt_path, cfg, version, remaining_steps, run)
+        artifacts = (_build_artifacts(wt_path, tmp_dir / "dist", cfg)
+                     if result.status == engine.DONE else ())
+        would = _would_lines(wt_path, cfg, version, remaining_steps, run, behind)
 
         failed: FailedStep | None = None
         if result.status == engine.FAILED:

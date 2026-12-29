@@ -409,12 +409,17 @@ def check(
         lines = text.splitlines()
         try:
             tree = ast.parse(text, filename=rel)
-        except SyntaxError as exc:
-            lineno = exc.lineno or 1
+        except (SyntaxError, ValueError, RecursionError) as exc:
+            # ValueError: a null byte on Python 3.11
+            lineno = getattr(exc, "lineno", None) or 1
             if not _is_inline_allowed(lines, lineno, "unparsed"):
                 findings.append(_make_finding("unparsed", rel, lineno, lines))
             continue
         checker = _Checker(rel, lines)
-        checker.visit(tree)
+        try:
+            checker.visit(tree)
+        except RecursionError:
+            findings.append(_make_finding("unparsed", rel, 1, lines))
+            continue
         findings.extend(checker.findings)
     return findings

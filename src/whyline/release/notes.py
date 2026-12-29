@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from whyline.gitdir import release_dir
 from whyline.release.config import ReleaseConfig
 from whyline.release.ready import default_run
 from whyline.security.rules import Rule, RuleSet, load_rules
@@ -623,6 +625,43 @@ def draft(
             say(UNUSABLE)
         return fallback(version, commits)
     return marked + "\n"
+
+
+def _hint_file(root: Path) -> Path:
+    return release_dir(root) / "notes-hint.json"
+
+
+def save_hint(root: Path, version: str, hint: str) -> None:
+    """Keep the first line for the next notes of `version`; it outlives a stop before that step."""
+    path = _hint_file(root)
+    if not hint.strip():
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": version, "hint": " ".join(hint.split())}),
+                    encoding="utf-8")
+
+
+def take_hint(root: Path, version: str) -> str:
+    """The saved first line for `version`, or ''. It is used once."""
+    path = _hint_file(root)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict) or data.get("version") != version:
+        return ""
+    path.unlink(missing_ok=True)
+    return str(data.get("hint") or "")
+
+
+def with_hint(text: str, hint: str) -> str:
+    """`text` with `hint` as its first paragraph, under the version title when there is one."""
+    if hint in text:
+        return text
+    lines = text.strip("\n").splitlines()
+    head = [lines.pop(0), ""] if lines and lines[0].startswith("# ") else []
+    return "\n".join([*head, hint, "", *lines]).replace("\n\n\n", "\n\n") + "\n"
 
 
 def write(root: Path, cfg: ReleaseConfig, version: str, text: str) -> Path | None:

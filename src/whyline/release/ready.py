@@ -396,6 +396,10 @@ def _security(root, cfg, version, run, **_):
     from whyline.security import scan
 
     report = scan.run(root, "release", cfg.security, branch=cfg.branch)
+    from whyline.release import record  # it imports this module
+
+    record.update(root, security=record.security_counts(
+        report.findings, len(report.decision.allowed)))
     good, text = scan.ready_text(report)
     return ReadyItem("security", good, text, "" if good else _SECURITY_FIX)
 

@@ -12,6 +12,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from whyline.release import record as release_record
 from whyline.release import config as release_config
 from whyline.release import setup_github, targets, workflows
 from whyline.release.config import ReleaseConfig
@@ -235,6 +236,18 @@ class PyPITarget:
             return 200
         return int(result)
 
+    def release_url(self, root: Path, version: str) -> str:
+        name = project_name(root)
+        return f"https://pypi.org/project/{name}/{version}/" if name else ""
+
+    def _record(self, root: Path, data: dict | None) -> None:
+        """Put the files PyPI serves, with their hashes, in the release record."""
+        for entry in (data or {}).get("urls") or []:
+            digests = entry.get("digests") if isinstance(entry, dict) else None
+            if isinstance(digests, dict) and digests.get("sha256") and entry.get("filename"):
+                release_record.update(root, artifact=release_record.ArtifactRecord(
+                    str(entry["filename"]), int(entry.get("size") or 0), str(digests["sha256"])))
+
     def _check_attestations(self, name: str, version: str, data: dict | None) -> str:
         """Check PyPI provenance for each release file; returns a warning or empty string."""
         if not isinstance(data, dict):
@@ -272,6 +285,7 @@ class PyPITarget:
                 except OSError:
                     status, data = 0, None
                 if status == 200:
+                    self._record(root, data)
                     return True, self._check_attestations(name, version, data)
             if waited >= VERIFY_SECONDS:
                 return False, f"{version} is not on PyPI after 5 minutes"

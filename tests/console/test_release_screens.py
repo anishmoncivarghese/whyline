@@ -1625,6 +1625,14 @@ async def test_recover_actions_ask_first(tmp_path):
         app.push_screen(screen)
         await pilot.pause()
 
+        # No reason typed: nothing to confirm yet.
+        screen.query_one("#recover-warn-btn", Button).press()
+        await pilot.pause()
+        assert screen.query_one("#recover-warn-confirm").has_class("-hidden")
+        assert "Type a reason" in str(screen.query_one("#recover-result", Static).render())
+        for box in ("#recover-warn-reason", "#recover-pypi-reason", "#recover-npm-reason"):
+            screen.query_one(box, Input).value = "crash"
+
         screen.query_one("#recover-warn-btn", Button).press()
         await pilot.pause()
         assert not screen.query_one("#recover-warn-confirm").has_class("-hidden")
@@ -1697,6 +1705,8 @@ async def test_recover_screen_actions_call_functions_and_open_url(tmp_path):
         await pilot.pause()
         screen.query_one("#recover-warn-confirm-yes", Button).press()
         await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
 
         # PyPI yank: open page + confirm wait
         screen.query_one("#recover-pypi-reason", Input).value = "bad wheel"
@@ -1715,6 +1725,8 @@ async def test_recover_screen_actions_call_functions_and_open_url(tmp_path):
         screen.query_one("#recover-npm-btn", Button).press()
         await pilot.pause()
         screen.query_one("#recover-npm-confirm-yes", Button).press()
+        await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
         await pilot.pause()
 
     assert opened == ["https://pypi.org/manage/project/demo-pkg/release/1.2.3/"]
@@ -1775,6 +1787,8 @@ async def test_release_screen_recent_releases_and_patch_starts_with_hint(tmp_pat
         assert "Release went wrong" in str(btn.label)
         btn.press()
         await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
         assert isinstance(app.screen, ReleaseRecoverScreen)
 
         recover_screen = app.screen
@@ -1827,6 +1841,8 @@ async def test_nothing_written_before_yes(tmp_path: Path):
         # 1. Pin: preview + Cancel writes nothing
         app.screen.query_one("#rs-wf-pin", Button).press()
         await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
         assert sha in app.screen.query_one("#rs-wf-diff-view", TextArea).text
         assert wf.read_text(encoding="utf-8") == original_wf
         app.screen.query_one("#rs-wf-cancel", Button).press()
@@ -1853,6 +1869,8 @@ async def test_nothing_written_before_yes(tmp_path: Path):
 
         # Now Apply each and verify done line + uncommitted message
         app.screen.query_one("#rs-wf-pin", Button).press()
+        await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
         await pilot.pause()
         app.screen.query_one("#rs-wf-apply", Button).press()
         await pilot.pause()
@@ -1899,6 +1917,8 @@ async def test_failing_suggestion_is_warn(tmp_path):
         # Try ruff (fails) -> shows last 20 lines, then Add -> warn_checks with exact message
         app.screen.query_one("#rs-suggest-try-0", Button).press()
         await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
         out = _text(app, "#rs-suggest-output")
         assert "err line 30" in out
         assert "err line 11" in out
@@ -1915,6 +1935,8 @@ async def test_failing_suggestion_is_warn(tmp_path):
 
         # Try tsc (passes) -> Add -> checks
         app.screen.query_one("#rs-suggest-try-1", Button).press()
+        await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
         await pilot.pause()
         app.screen.query_one("#rs-suggest-add-1", Button).press()
         await pilot.pause()

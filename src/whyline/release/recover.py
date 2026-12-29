@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import tempfile
 import time
 from collections.abc import Callable
@@ -14,11 +15,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from whyline.release import config as release_config
 from whyline.release import record as release_record
 from whyline.release import version as release_version
 from whyline.release.config import ReleaseConfig
 from whyline.release.github import POLL_SECONDS, StepError
-from whyline.release.ready import Run, default_run
+from whyline.release.ready import Run, _dirty_paths, default_run
 from whyline.release.targets import npm as npm_target
 from whyline.release.targets import pypi as pypi_target
 
@@ -61,7 +63,7 @@ def has_notice(body: str) -> bool:
 
 def apply_notice(body: str, reason: str) -> str:
     """Prepend or replace the warning notice at the top of a release body."""
-    notice = f"{_NOTICE_PREFIX} {reason.strip()}".rstrip()
+    notice = f"{_NOTICE_PREFIX} {' '.join(reason.split())}".rstrip()  # one line: it is replaced
     lines = body.splitlines()
     idx = 0
     while idx < len(lines) and not lines[idx].strip():
@@ -157,6 +159,7 @@ def _record_action(
         "--task",
         f"recover-v{v}",
     ]
+    before = _dirty(root, run)
     try:
         run(note_args, cwd=root)
     except Exception:  # noqa: BLE001 - best-effort note
@@ -172,6 +175,19 @@ def _record_action(
             detail=detail,
         ),
     )
+    # The next release (the fix, usually) commits these; without this its Ready check
+    # would stop on the files this action just wrote.
+    for path in sorted(_dirty(root, run) - before):
+        release_config.add_pending(Path(root), path)
+
+
+def _dirty(root: Path, run: Run) -> set[str]:
+    try:
+        proc = run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=root)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    out = getattr(proc, "stdout", "") if _ok(proc) else ""
+    return set(_dirty_paths(out)) if isinstance(out, str) else set()
 
 
 def status(
@@ -194,7 +210,7 @@ def status(
             ["gh", "release", "view", tag, "--json", "isPrerelease,body,url"],
             cwd=root,
         )
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         proc = None
     if proc is not None and _ok(proc):
         try:
@@ -352,7 +368,8 @@ def deprecate_npm(
 def patch_notes_hint(version: str, reason: str) -> str:
     """First notes line hint for a patch release fixing a bad version."""
     v = _clean_version(version)
-    return f"Fixes a problem in v{v}: {reason.strip()}"
+    text = " ".join(reason.split())
+    return f"Fixes a problem in v{v}: {text}" if text else f"Fixes a problem in v{v}."
 
 
 def patch_base(
@@ -391,5 +408,5 @@ def patch_base(
         previous_tag=previous_tag,
         branch_contains_bad_tag=branch_contains_bad_tag,
         next_patch=next_patch,
-        notes_hint=f"Fixes a problem in {bad_tag}: ",
+        notes_hint=patch_notes_hint(v, ""),
     )

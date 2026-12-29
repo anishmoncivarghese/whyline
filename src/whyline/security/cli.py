@@ -41,6 +41,10 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     scope_p = settings_sub.add_parser("audit-scope", help="Set the deep audit scope (changed or full)")
     scope_p.add_argument("scope", choices=st.AUDIT_SCOPE)
     sub.add_parser("status", help="Settings, tools found, rules, last history scan")
+    code_p = settings_sub.add_parser("code", help="Set the check for risky Python patterns")
+    code_p.add_argument("level", choices=st.CODE)
+    lic_level = settings_sub.add_parser("licences", help="Warn about flagged licences, or don't")
+    lic_level.add_argument("level", choices=st.LICENCES)
     lic_p = sub.add_parser("licences", help="List dependency licences (flagged only by default)")
     lic_p.add_argument("--all", action="store_true", help="show every dependency, not only flagged licences")
     hook_p = sub.add_parser("hook", help="Check every commit with a pre-commit hook")
@@ -227,6 +231,10 @@ def _settings(args) -> int:
         st.set_audit_scope(root, args.scope)
         print(f"audit_scope: {args.scope}")
         return EXIT_OK
+    if args.settings_command in ("code", "licences"):
+        st.set_level(root, args.settings_command, args.level)
+        print(f"{args.settings_command}: {args.level}")
+        return EXIT_OK
     return EXIT_ERROR
 
 
@@ -279,7 +287,7 @@ def _status(args) -> int:
     root = _root()
     settings, _ = _settings_and_branch(root)
     print("Settings:")
-    for key in ("secrets", "dependencies", "contents", "licences", "audit", "audit_scope", "pre_commit"):
+    for key in ("secrets", "dependencies", "contents", "code", "licences", "audit", "audit_scope", "pre_commit"):
         print(f"  {key}: {getattr(settings, key)}")
     tools = external.available()
     print("Tools:")

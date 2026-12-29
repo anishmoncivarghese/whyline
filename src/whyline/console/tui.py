@@ -7250,6 +7250,7 @@ class WhylineConsoleApp(App):
         )
         from whyline.release import config as release_config
         from whyline.release import engine as release_engine
+        from whyline.release import notes as release_notes
         from whyline.release import plan as release_plan
         from whyline.release import ready as release_ready
 
@@ -7325,6 +7326,8 @@ class WhylineConsoleApp(App):
 
         try:
             cfg = replace(release_config.load(root), mode=choice.mode)
+            if getattr(choice, "notes_hint", ""):
+                release_notes.save_hint(root, choice.version, choice.notes_hint)
             built = release_plan.build(
                 root, cfg, choice.version,
                 ask_agent=getattr(self, "_release_ask_agent", None),
@@ -7337,17 +7340,18 @@ class WhylineConsoleApp(App):
                 result = rerunner(
                     root, {step.id: step for step in steps},
                     run=getattr(self, "_release_run", release_ready.default_run),
-                    mode=choice.mode, confirm=confirm, on_progress=on_progress,
-                    cancel_event=cancel)
+                    mode=choice.mode, confirm=confirm, confirm_source="console",
+                    on_progress=on_progress, cancel_event=cancel)
             elif resume:
                 result = engine.resume(
                     root, {step.id: step for step in steps}, version=choice.version,
-                    mode=choice.mode, confirm=confirm, on_progress=on_progress,
-                    cancel_event=cancel)
+                    mode=choice.mode, confirm=confirm, confirm_source="console",
+                    on_progress=on_progress, cancel_event=cancel)
             else:
                 result = engine.run(
                     root, release_engine.Plan(built.version, steps), mode=choice.mode,
-                    confirm=confirm, on_progress=on_progress, cancel_event=cancel)
+                    confirm=confirm, confirm_source="console",
+                    on_progress=on_progress, cancel_event=cancel)
         except Exception as exc:  # a broken setup must not end the console
             result = release_engine.Result("error", str(exc))
         cleanup_candidates = release_plan.CleanupCandidates()

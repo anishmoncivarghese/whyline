@@ -285,6 +285,10 @@ def render(cfg: ReleaseConfig) -> str:
         f"history_scanned = {_quote(s.history_scanned)}",
         f"pre_commit = {_flag(s.pre_commit)}",
         f"audit = {_quote(s.audit)}",
+        f"audit_scope = {_quote(s.audit_scope)}",
+        f"code = {_quote(s.code)}",
+        f"licences = {_quote(s.licences)}",
+        "flag_licences = [" + ", ".join(_quote(p) for p in s.flag_licences) + "]",
         "skip_paths = [" + ", ".join(_quote(p) for p in s.skip_paths) + "]",
     ]
     return "\n".join(lines) + "\n"
@@ -356,7 +360,6 @@ def detect(root: Path) -> ReleaseConfig:
     docker = (root / "Dockerfile").is_file()
 
     checks: tuple[str, ...] = ()
-    warn_checks: tuple[str, ...] = ()
     uv_project = pypi and ((root / "uv.lock").is_file() or "uv" in pyproject.get("tool", {}))
     scripts = package.get("scripts") if package else None
     if uv_project:

@@ -379,6 +379,9 @@ def build(
             say=say,
         )
         release_record.update(root, notes=result.summary)
+        hint = notes.take_hint(root, version)
+        if hint:
+            result = replace(result, text=notes.with_hint(result.text, hint))
         written = notes.write(root, cfg, version, result.text)
         if written is not None and cfg.mode == "ask":
             say(f"Release notes written to {written}")
@@ -403,8 +406,14 @@ def build(
                 good, text = target.verify(root, cfg, version, run=run, fetch=fetch)
             except Exception as error:  # a broken check counts as a failed one
                 good, text = False, str(error) or type(error).__name__
+            url = getattr(target, "release_url", None)
+            release_record.update(root, target=release_record.TargetRecord(
+                target.title, "published" if good else "failed",
+                url(root, version) if good and url else ""))
             if not good:
                 failed.append(f"{target.title}: {text}" if text else target.title)
+            elif text:
+                say(text)
         if failed:
             raise StepError("Verify failed for " + "; ".join(failed))
 

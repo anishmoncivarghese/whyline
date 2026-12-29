@@ -79,7 +79,9 @@ def validate(settings: SecuritySettings) -> None:
 def parse(table: object) -> SecuritySettings:
     if not isinstance(table, dict):
         raise SettingsError("security must be a table")
-    base = SecuritySettings()
+    # The hook and the audit are on for a config written for the first time. A table
+    # from before that (it never named them) keeps what it meant then: both off.
+    base = SecuritySettings(pre_commit=False, audit="off") if table else SecuritySettings()
     values = {}
     for key in ("secrets", "dependencies", "contents", "history_scanned", "audit", "audit_scope", "code", "licences"):
         value = table.get(key, getattr(base, key))
@@ -105,92 +107,32 @@ def parse(table: object) -> SecuritySettings:
     return settings
 
 
-def set_audit_scope(root: Path | str, scope: str) -> SecuritySettings:
-    """Save `security.audit_scope` (`changed` or `full`) into `.whyline/release.toml`.
+def set_level(root: Path | str, key: str, value: str) -> SecuritySettings:
+    """Save one `[security]` choice into `.whyline/release.toml`.
 
-    Both the CLI (`whyline security settings audit-scope`) and the Console
-    Security screen call this function.
+    `whyline security settings` and the Console both save through this.
     """
-    if scope not in AUDIT_SCOPE:
-        raise SettingsError(
-            f"security.audit_scope must be one of {', '.join(AUDIT_SCOPE)}, not {scope!r}"
-        )
+    choices = _CHOICES[key]
+    if value not in choices:
+        raise SettingsError(f"security.{key} must be one of {', '.join(choices)}, not {value!r}")
     from dataclasses import replace
 
     from whyline.release import config as release_config
 
-    root_path = Path(root)
-    cfg = release_config.load(root_path)
-    new_sec = replace(cfg.security, audit_scope=scope)
-    release_config.save(root_path, replace(cfg, security=new_sec))
-    config_file = root_path / release_config.CONFIG_PATH
-    text = config_file.read_text(encoding="utf-8")
-    line = f"audit_scope = {release_config._quote(scope)}"
-    lines = text.splitlines()
-    in_security = False
-    replaced = False
-    out: list[str] = []
-    for raw in lines:
-        stripped = raw.strip()
-        if stripped.startswith("["):
-            if in_security and not replaced:
-                out.append(line)
-                replaced = True
-            in_security = stripped == "[security]"
-        elif in_security and stripped.startswith("audit_scope") and "=" in stripped:
-            out.append(line)
-            replaced = True
-            continue
-        out.append(raw)
-    if not replaced:
-        if not in_security:
-            out.append("")
-            out.append("[security]")
-        out.append(line)
-    release_config._write_atomic(config_file, "\n".join(out) + "\n")
-    return new_sec
+    cfg = release_config.load(Path(root))
+    updated = replace(cfg.security, **{key: value})
+    release_config.save(Path(root), replace(cfg, security=updated))
+    return updated
+
+
+def set_audit_scope(root: Path | str, scope: str) -> SecuritySettings:
+    """Save `security.audit_scope` (`changed` or `full`)."""
+    return set_level(root, "audit_scope", scope)
 
 
 def set_licences(root: Path | str, value: str) -> SecuritySettings:
-    """Save `security.licences` (`warn` or `off`) into `.whyline/release.toml`."""
-    if value not in LICENCES:
-        raise SettingsError(
-            f"security.licences must be one of {', '.join(LICENCES)}, not {value!r}"
-        )
-    from dataclasses import replace
-
-    from whyline.release import config as release_config
-
-    root_path = Path(root)
-    cfg = release_config.load(root_path)
-    new_sec = replace(cfg.security, licences=value)
-    release_config.save(root_path, replace(cfg, security=new_sec))
-    config_file = root_path / release_config.CONFIG_PATH
-    text = config_file.read_text(encoding="utf-8")
-    line = f"licences = {release_config._quote(value)}"
-    lines = text.splitlines()
-    in_security = False
-    replaced = False
-    out: list[str] = []
-    for raw in lines:
-        stripped = raw.strip()
-        if stripped.startswith("["):
-            if in_security and not replaced:
-                out.append(line)
-                replaced = True
-            in_security = stripped == "[security]"
-        elif in_security and stripped.startswith("licences") and "=" in stripped:
-            out.append(line)
-            replaced = True
-            continue
-        out.append(raw)
-    if not replaced:
-        if not in_security:
-            out.append("")
-            out.append("[security]")
-        out.append(line)
-    release_config._write_atomic(config_file, "\n".join(out) + "\n")
-    return new_sec
+    """Save `security.licences` (`warn` or `off`)."""
+    return set_level(root, "licences", value)
 
 
 # --- the allowlist -------------------------------------------------------------

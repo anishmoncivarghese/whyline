@@ -388,7 +388,10 @@ from a terminal) to dry-run a release before publishing anything.
   checks, local checks, version bump, release notes drafting and checking, the
   security scan summary, and any local package build — using in-memory state so
   `.git/whyline-release/` in your checkout is untouched. When it finishes, the
-  temporary worktree is removed and pruned, leaving your repository clean.
+  temporary worktree is removed and pruned, leaving your repository clean. On a
+  branch other than main, it first merges `origin/<main>` into that temporary
+  copy, as the real release would, and reports a conflict. Only committed work
+  is rehearsed, and fetching updates `origin/<main>` as any `git fetch` does.
 - **What it doesn't run:** nothing irreversible runs — no push, no release
   branch or pull request, no tag, no GitHub release, and no publishing to PyPI,
   npm, Docker, Homebrew or Custom targets. Instead, the result lists what the
@@ -409,13 +412,17 @@ release.
 
 The record captures the version, commit, branch, start and finish times, mode,
 each step's state and confirmation, local check commands (exit code and
-duration), security check counts, the release notes summary, built artifacts
+duration), security check counts, the release notes summary, the files PyPI serves
 (name, size and SHA-256), published target URLs, CI runs and any later recovery
 actions. Every string is redacted with the secret scanner (`[REDACTED]`) and has
 home-directory paths replaced with `~`.
 
-To turn the committed record off, set `record = false` under `[release]` in
-`.whyline/release.toml`.
+If you release from a branch other than main, the record's commit is on that
+branch, so it reaches main when you next merge or release from there.
+
+To turn the committed record off, untick **Keep a record of each release** in
+**Release → Set up**, or run `whyline release settings record off`. It is
+`record` under `[release]` in `.whyline/release.toml`.
 
 ## Supply chain and project files
 
@@ -474,7 +481,10 @@ provenance (`attestations: write` plus `actions/attest-build-provenance` for
 `dist/*`). If your repository has an existing customised publish workflow
 without them, **Release → Set up** shows **Show the change** with a diff (or
 the lines to add by hand if the publish job cannot be placed safely) and
-applies it only after you confirm.
+applies it only after you confirm. The added steps sign files and upload to the
+GitHub release, so the job gets `id-token: write`, `contents: write` and
+`attestations: write`. Files in a private repository can be attested only on a
+GitHub plan that includes it.
 
 During release **Verify**, whyline checks
 `https://pypi.org/integrity/<name>/<version>/<file>/provenance` and reports
@@ -497,7 +507,8 @@ with no external tool required. It lists the project as the top component and
 each lockfile dependency once with its version and Package URL
 (`pkg:pypi/<name>@<version>` or `pkg:npm/<name>@<version>`).
 
-The PyPI workflow template runs `whyline release sbom --out dist-sbom/` and
+The PyPI workflow template runs `pipx run whyline release sbom --out dist-sbom/`
+(needs whyline 0.3.94 or later on PyPI) and
 uploads the generated `.cdx.json` file to the GitHub release. From a terminal,
 run `whyline release sbom [--out DIR]` to generate it locally.
 
@@ -523,7 +534,7 @@ run `whyline release sbom [--out DIR]` to generate it locally.
 
 ## Release went wrong
 
-In the Release window, **Recent releases** lists recorded versions with a
+In the Release window, **Recent releases** lists the latest five versions with a
 **Release went wrong…** button on each. From a terminal, run
 `whyline release recover <version>` to inspect status, or pass an action flag
 (it asks `[y/N]` unless you pass `--yes`).
@@ -544,10 +555,13 @@ offers three actions, each behind its own confirmation:
 3. **Ship a fix** (`--patch`): reports the previous release tag, whether the
    current branch contains the bad tag, and the next patch version, then starts
    the patch release with a pre-filled notes hint
-   (`Fixes a problem in v<bad>: <reason>`).
+   (`Fixes a problem in v<bad>: <reason>`), which becomes the first line of the
+   release notes. In the terminal the reason is the one given to `--warn`,
+   `--yank` or `--deprecate` in the same command.
 
 Each recovery action records a `whyline note` (role `release`) and appends an
-entry to `docs/releases/v<version>.json`.
+entry to `docs/releases/v<version>.json`. The next release commits both files,
+so they don't hold up the fix.
 
 ### Why nothing is deleted
 

@@ -549,7 +549,7 @@ class ReleaseScreen(ModalScreen):
             self.query_one("#rs-pf-changelog-box", Vertical).add_class("-hidden")
 
     def _recent_releases(self) -> list[str]:
-        """Recent release versions from record.versions, falling back to git v* tags."""
+        """Recent release versions from record.versions, and git v* tags."""
         if self._recent_releases_fn is not None:
             try:
                 return list(self._recent_releases_fn())[:5]
@@ -559,31 +559,52 @@ class ReleaseScreen(ModalScreen):
             recorded = release_record.versions(self.root, self._config())
         except Exception:  # noqa: BLE001
             recorded = []
-        if recorded:
-            return recorded[:5]
         run = self._resolve_run or release_ready.default_run
+        tags: list[str] = []
         try:
             proc = run(["git", "tag", "--list", "v*", "--sort=-v:refname"], cwd=self.root)
+            if getattr(proc, "returncode", 1) == 0:
+                out = str(getattr(proc, "stdout", "") or "")
+                tags = [line.strip().lstrip("v") for line in out.splitlines() if line.strip()]
         except Exception:  # noqa: BLE001
-            return []
-        if getattr(proc, "returncode", 1) != 0:
-            return []
-        out = str(getattr(proc, "stdout", "") or "")
-        tags = [line.strip().lstrip("v") for line in out.splitlines() if line.strip()]
-        return [t for t in tags if t][:5]
+            pass
+        # A release from before records, or whose record is on another branch, has only a tag.
+        found = {v for v in (*recorded, *tags) if v}
+        return sorted(found, key=release_record._version_sort_key, reverse=True)[:5]
 
     def _open_recover(self, version: str) -> None:
+        """Look the version up on GitHub, PyPI and npm off the UI thread, then open the window."""
+        cfg = self._config()
+        load_status = self._recover_status or release_recover.status
+        load_base = self._recover_patch_base or release_recover.patch_base
+
+        def work() -> None:
+            try:
+                status = load_status(self.root, cfg, version)
+                base = load_base(self.root, version)
+            except Exception as exc:  # noqa: BLE001 - shown instead of closing the console
+                self.app.call_from_thread(
+                    self.app.notify, f"Could not look up v{version}: {exc}", severity="error",
+                    markup=False)
+                return
+            self.app.call_from_thread(self._show_recover, version, cfg, status, base)
+
+        self.run_worker(work, thread=True, exclusive=True, group="recover-open")
+
+    def _show_recover(self, version: str, cfg, status, base) -> None:
+        if not self.is_current:
+            return
         self.app.push_screen(
             ReleaseRecoverScreen(
                 self.root,
                 version,
-                config=self._config(),
-                load_status=self._recover_status,
+                config=cfg,
+                load_status=lambda *_a, **_k: status,
                 do_warn=self._recover_warn,
                 get_yank_steps=self._recover_yank_steps,
                 do_wait_yanked=self._recover_wait_yanked,
                 do_deprecate_npm=self._recover_deprecate_npm,
-                load_patch_base=self._recover_patch_base,
+                load_patch_base=lambda *_a, **_k: base,
                 start_patch=self._start_patch_release,
                 open_url=self._open_url,
             )
@@ -642,6 +663,7 @@ class ReleaseScreen(ModalScreen):
                            id="rs-after-plan")
             yield Checkbox("Bring in main before releasing", cfg.bring_in_main,
                            id="rs-bring-in")
+            yield Checkbox("Keep a record of each release", cfg.record, id="rs-record")
             yield Checkbox("Check release notes with a second agent", cfg.notes_review,
                            id="rs-notes-review")
             yield Label("Reviewer")
@@ -797,17 +819,34 @@ class ReleaseScreen(ModalScreen):
             return self._try_check(command)
         proc = subprocess.run(
             command, shell=True, cwd=self.root, capture_output=True, text=True, check=False,
+            encoding="utf-8", errors="replace", timeout=600,
         )
         out = (proc.stdout or "") + (proc.stderr or "")
         return proc.returncode, out
 
     def _try_suggestion(self, idx: int, suggestion: release_ready.Suggestion) -> None:
-        code, output = self._run_try_check(suggestion.command)
-        self._suggest_results[idx] = code
-        tail = "\n".join(output.splitlines()[-PREVIEW_LINES:])
-        self.query_one("#rs-suggest-output", Static).update(tail)
-        status = f"{suggestion.name}: passed" if code == 0 else f"{suggestion.name}: failed (exit {code})"
-        self.query_one("#rs-suggest-msg", Static).update(status)
+        button = self.query_one(f"#rs-suggest-try-{idx}", Button)
+        button.disabled = True
+        self.query_one("#rs-suggest-msg", Static).update(f"Running {suggestion.command}…")
+
+        def show(code: int, output: str) -> None:
+            if not self.is_mounted:
+                return
+            button.disabled = False
+            self._suggest_results[idx] = code
+            tail = "\n".join(output.splitlines()[-PREVIEW_LINES:])
+            self.query_one("#rs-suggest-output", Static).update(tail)
+            status = "passed" if code == 0 else f"failed (exit {code})"
+            self.query_one("#rs-suggest-msg", Static).update(f"{suggestion.name}: {status}")
+
+        def work() -> None:
+            try:
+                code, output = self._run_try_check(suggestion.command)
+            except Exception as exc:  # noqa: BLE001 - a check that can't run is a failed one
+                code, output = 1, str(exc)
+            self.app.call_from_thread(show, code, output)
+
+        self.run_worker(work, thread=True, group=f"suggest-try-{idx}")
 
     def _add_suggestion(self, idx: int, suggestion: release_ready.Suggestion) -> None:
         code = self._suggest_results.get(idx)
@@ -895,12 +934,21 @@ class ReleaseScreen(ModalScreen):
 
     def _preview_wf_pin(self) -> None:
         run = self._pins_run or release_ready.default_run
-        changes = release_pins.plan(self.root, run=run)
-        if not changes:
-            self.query_one("#rs-wf-msg", Static).update("Could not resolve any unpinned actions.")
-            return
-        diff_text = release_pins.diff(self.root, changes)
-        self._show_wf_diff("Pin actions", diff_text, ("pin", changes))
+        self.query_one("#rs-wf-msg", Static).update("Asking GitHub for the commits…")
+
+        def show(changes: list[release_pins.Change]) -> None:
+            if not self.is_mounted:
+                return
+            if not changes:
+                self.query_one("#rs-wf-msg", Static).update(
+                    "Could not resolve any unpinned actions.")
+                return
+            self._show_wf_diff("Pin actions", release_pins.diff(self.root, changes),
+                               ("pin", changes))
+
+        self.run_worker(
+            lambda: self.app.call_from_thread(show, release_pins.plan(self.root, run=run)),
+            thread=True, exclusive=True, group="wf-pin")
 
     def _preview_wf_permissions(self, btn_id: str, rel_file: Path) -> None:
         try:
@@ -947,8 +995,11 @@ class ReleaseScreen(ModalScreen):
             changes = payload
             release_pins.apply(self.root, changes)
             changed_files = sorted({c.file.as_posix() for c in changes})
-            self.query_one("#rs-wf-text-pin", Static).update("✓ Actions pinned (done)")
-            self.query_one("#rs-wf-pin", Button).add_class("-hidden")
+            left = sum(u.applicable and not u.pinned for u in release_pins.scan(self.root))
+            self.query_one("#rs-wf-text-pin", Static).update(
+                f"✓ Pinned {len(changes)}; {left} could not be looked up" if left
+                else "✓ Actions pinned (done)")
+            self.query_one("#rs-wf-pin", Button).set_class(not left, "-hidden")
         elif kind == "permissions":
             btn_id, changes = payload
             release_pins.apply(self.root, changes)
@@ -1036,6 +1087,10 @@ class ReleaseScreen(ModalScreen):
     def _create_security_md(self) -> None:
         contact = self.query_one("#rs-pf-security-contact", Input).value
         private = self.query_one("#rs-pf-security-private", Checkbox).value
+        if not contact.strip() and not private:
+            self.query_one("#rs-pf-msg", Static).update(
+                "Type a security contact, or use GitHub's private reporting.")
+            return
         text = release_projectfiles.security_text(contact, private_reporting=private)
         release_projectfiles.write_security_md(self.root, text)
         self.query_one("#rs-pf-security-box", Vertical).add_class("-hidden")
@@ -1092,6 +1147,7 @@ class ReleaseScreen(ModalScreen):
             branch=self.query_one("#rs-branch", Input).value.strip() or base.branch,
             start_after_plan=self.query_one("#rs-after-plan", Checkbox).value,
             bring_in_main=self.query_one("#rs-bring-in", Checkbox).value,
+            record=self.query_one("#rs-record", Checkbox).value,
             notes_review=self.query_one("#rs-notes-review", Checkbox).value,
             notes_reviewer=str(self.query_one("#rs-notes-reviewer", Select).value or ""),
             checks=_lines(self.query_one("#rs-checks", TextArea).text),
@@ -3615,6 +3671,25 @@ class ReleaseRecoverScreen(ModalScreen):
             with Horizontal(id="recover-actions"):
                 yield Button("Close", id="recover-close")
 
+    _REASONS = {
+        "recover-warn-btn": "#recover-warn-reason",
+        "recover-pypi-btn": "#recover-pypi-reason",
+        "recover-npm-btn": "#recover-npm-reason",
+    }
+
+    def _act(self, doing: str, action: Callable[[], str]) -> None:
+        """Run one recovery action off the UI thread and show what came of it."""
+        self._set_result(doing)
+
+        def work() -> None:
+            try:
+                text = action()
+            except Exception as exc:  # noqa: BLE001 - shown in the window
+                text = f"Error: {exc}"
+            self.app.call_from_thread(self._set_result, text)
+
+        self.run_worker(work, thread=True, group="recover-action")
+
     def _set_result(self, text: str) -> None:
         try:
             self.query_one("#recover-result", Static).update(text)
@@ -3645,6 +3720,8 @@ class ReleaseRecoverScreen(ModalScreen):
         bid = event.button.id or ""
         if bid == "recover-close":
             self.action_close()
+        elif bid in self._REASONS and not self.query_one(self._REASONS[bid], Input).value.strip():
+            self._set_result("Type a reason first; users see it.")
         elif bid == "recover-warn-btn":
             self.query_one("#recover-warn-confirm").remove_class("-hidden")
         elif bid == "recover-warn-confirm-no":
@@ -3653,18 +3730,8 @@ class ReleaseRecoverScreen(ModalScreen):
             self.query_one("#recover-warn-confirm").add_class("-hidden")
             reason = self.query_one("#recover-warn-reason", Input).value.strip()
             prerelease = self.query_one("#recover-warn-prerelease", Checkbox).value
-            try:
-                detail = self._do_warn(
-                    self.root,
-                    self._version,
-                    reason,
-                    prerelease=prerelease,
-                    cfg=self._cfg,
-                )
-            except Exception as exc:  # noqa: BLE001
-                self._set_result(f"Error: {exc}")
-            else:
-                self._set_result(detail)
+            self._act("Updating the GitHub release…", lambda: self._do_warn(
+                self.root, self._version, reason, prerelease=prerelease, cfg=self._cfg))
         elif bid == "recover-pypi-btn":
             reason = self.query_one("#recover-pypi-reason", Input).value.strip()
             steps = self._get_yank_steps(self._status.pypi.name, self._version, reason)
@@ -3695,18 +3762,8 @@ class ReleaseRecoverScreen(ModalScreen):
         elif bid == "recover-npm-confirm-yes":
             self.query_one("#recover-npm-confirm").add_class("-hidden")
             reason = self.query_one("#recover-npm-reason", Input).value.strip()
-            try:
-                detail = self._do_deprecate_npm(
-                    self._status.npm.name,
-                    self._version,
-                    reason,
-                    root=self.root,
-                    cfg=self._cfg,
-                )
-            except Exception as exc:  # noqa: BLE001
-                self._set_result(f"Error: {exc}")
-            else:
-                self._set_result(detail)
+            self._act("Deprecating on npm…", lambda: self._do_deprecate_npm(
+                self._status.npm.name, self._version, reason, root=self.root, cfg=self._cfg))
         elif bid == "recover-patch-btn":
             self.query_one("#recover-patch-confirm").remove_class("-hidden")
         elif bid == "recover-patch-confirm-no":

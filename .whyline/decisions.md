@@ -58263,3 +58263,71 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 505337ec10c64f5082213a668e5072cb -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T16:52:08.146Z"} -->
+
+## 2026-12-29 — Rehearse merges origin/main inside its throwaway worktree instead of leaving Bring in main in the plan
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** release-hardening
+
+**Because:** the worktree is detached, so Bring in main was always the first irreversible step and a rehearsal with default settings ran nothing and still reported ok
+
+**Rejected:**
+
+- Drop bring-in-main and rehearse HEAD only — a branch behind main fails Ready, which the real release would not
+
+**Files:** src/whyline/release/rehearse.py
+
+<!-- whyline-event: eca9591647754d0d97b422e8a710a1c1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T17:21:24.500Z"} -->
+
+## 2026-12-29 — The PyPI template runs whyline through pipx, with contents: write, and waits for the GitHub release
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** release-hardening
+
+**Because:** whyline is not on a runner, the upload was refused with contents: read, and the release is created just after the tag that starts the workflow
+
+**Rejected:**
+
+- uvx — a user's own publish job may not install uv, while GitHub runners ship pipx
+
+**Files:** src/whyline/release/workflows.py
+
+<!-- whyline-event: f6e73c12170b44c4b4b759d7fda35b31 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T17:21:24.678Z"} -->
+
+## 2026-12-29 — Files a recovery action writes are marked pending for the next release
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** release-hardening
+
+**Because:** the note and the record made the tree dirty, so Ready refused the very fix release Release went wrong starts
+
+**Rejected:**
+
+- Commit them at once — a recovery would then add commits the user did not ask for
+
+**Files:** src/whyline/release/recover.py
+
+<!-- whyline-event: 4cf75f554ab34654992b331a162228fc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T17:21:24.854Z"} -->
+
+## 2026-12-29 — The release record lists the files PyPI serves, not local builds
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** release-hardening
+
+**Because:** Ready builds before the version bump, so those names and hashes are not what users download
+
+**Rejected:**
+
+- Hash the contents check's build — wrong version in the file names
+
+**Files:** src/whyline/release/targets/pypi.py
+
+<!-- whyline-event: b64fc4a4538b46ba8afbe53faaf2dad4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T17:21:25.031Z"} -->

@@ -38,6 +38,7 @@ DEP_LEVELS = (("block", "block"), ("block-high", "block-high"), ("warn", "warn")
 AUDIT_LEVELS = tuple((v, v) for v in st.AUDIT)
 AUDIT_SCOPE_LEVELS = (("Changed files", "changed"), ("Everything", "full"))
 LICENCE_LEVELS = tuple((v, v) for v in st.LICENCES)
+CODE_LEVELS = tuple((v, v) for v in st.CODE)
 AUDIT_NOTICE = ("The deep audit uses your main agent, may take a long time and many tokens, "
                 "and a single run finds only part of what repeated runs do.")
 
@@ -620,6 +621,8 @@ def compose_security_setup(settings: SecuritySettings,
                  id="rs-sec-dependencies")
     yield Label("Package contents")
     yield Select(BLOCK_LEVELS, value=settings.contents, allow_blank=False, id="rs-sec-contents")
+    yield Label("Risky Python patterns")
+    yield Select(CODE_LEVELS, value=settings.code, allow_blank=False, id="rs-sec-code")
     yield Label("Dependency licences")
     yield Select(LICENCE_LEVELS, value=settings.licences, allow_blank=False, id="rs-sec-licences")
     yield Checkbox("Check every commit", settings.pre_commit, id="rs-sec-pre-commit")
@@ -645,6 +648,7 @@ def collect_security(screen, base: SecuritySettings) -> SecuritySettings:
         secrets=pick("secrets", BLOCK_LEVELS),
         dependencies=pick("dependencies", DEP_LEVELS),
         contents=pick("contents", BLOCK_LEVELS),
+        code=pick("code", CODE_LEVELS),
         licences=pick("licences", LICENCE_LEVELS),
         audit=pick("audit", AUDIT_LEVELS),
         pre_commit=screen.query_one("#rs-sec-pre-commit", Checkbox).value,
