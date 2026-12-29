@@ -19,7 +19,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from whyline.gitdir import release_dir
-from whyline.security import audit, contents, deps, external, lockfiles, secrets
+from whyline.security import audit, code, contents, deps, external, lockfiles, secrets
 from whyline.security import hook as security_hook
 from whyline.security import settings as st
 from whyline.security.findings import Finding
@@ -92,6 +92,8 @@ def run(
             found.extend(contents.check(root, run=run))
         if scope in ("release", "all") and settings.dependencies != "off":
             found.extend(_deps(root, settings, run, fetch, tools, now, report))
+        if scope in ("release", "all") and settings.code != "off":
+            found.extend(_code(root, scope, settings, run, report))
         report.cancelled = bool(cancel_event is not None and cancel_event.is_set())
         exempt = _exempt(root)
         report.findings = found
@@ -146,6 +148,43 @@ def _deps(root, settings, run, fetch, tools, now, report):
         report.notes.extend(notes)
         found = external.merge(found, outside)
     return found
+
+
+def _code(root: Path, scope: str, settings: SecuritySettings, run: Callable, report: ScanReport) -> list[Finding]:
+    files: list[str] | None = None
+    if scope == "release":
+        files = _files_since_last_tag(root, run)
+    return code.check(root, files, skip_paths=settings.skip_paths, run=run, notes=report.notes)
+
+
+def _files_since_last_tag(root: Path, run: Callable) -> list[str] | None:
+    """Files changed since the latest tag, or None (all tracked files) when there is no tag."""
+    try:
+        tag_res = run(
+            ["git", "describe", "--tags", "--abbrev=0"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if getattr(tag_res, "returncode", 1) != 0:
+        return None
+    tag = (getattr(tag_res, "stdout", "") or "").strip()
+    if not tag:
+        return None
+    try:
+        diff_res = run(
+            ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{tag}..HEAD"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if getattr(diff_res, "returncode", 1) != 0:
+        return None
+    return [line.strip() for line in (getattr(diff_res, "stdout", "") or "").splitlines() if line.strip()]
 
 
 def _exempt(root: Path) -> Callable[[Finding], bool]:
@@ -308,7 +347,12 @@ def run_audit(
 
 # --- the Release Ready items ---------------------------------------------------
 
-_BLOCK_LABEL = (("secret", "secrets"), ("dependency", "dependencies"), ("contents", "contents"))
+_BLOCK_LABEL = (
+    ("secret", "secrets"),
+    ("dependency", "dependencies"),
+    ("contents", "contents"),
+    ("code", "code"),
+)
 
 
 def ready_text(report: ScanReport) -> tuple[bool, str]:

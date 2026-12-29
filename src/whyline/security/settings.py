@@ -15,6 +15,7 @@ SECRETS = ("block", "warn", "off")
 DEPENDENCIES = ("block", "block-high", "warn", "off")
 CONTENTS = ("block", "warn", "off")
 AUDIT = ("off", "warn", "block-confirmed")
+CODE = ("block-high", "warn", "off")
 
 ALLOW_PATH = Path(".whyline") / "security-allow.toml"
 IGNORE_FILE = "security-ignore-once.json"
@@ -35,6 +36,7 @@ class SecuritySettings:
     history_scanned: str = ""
     pre_commit: bool = True
     audit: str = "off"
+    code: str = "warn"
     skip_paths: tuple[str, ...] = DEFAULT_SKIP_PATHS
 
 
@@ -43,6 +45,7 @@ _CHOICES = {
     "dependencies": DEPENDENCIES,
     "contents": CONTENTS,
     "audit": AUDIT,
+    "code": CODE,
 }
 
 
@@ -66,7 +69,7 @@ def parse(table: object) -> SecuritySettings:
         raise SettingsError("security must be a table")
     base = SecuritySettings()
     values = {}
-    for key in ("secrets", "dependencies", "contents", "history_scanned", "audit"):
+    for key in ("secrets", "dependencies", "contents", "history_scanned", "audit", "code"):
         value = table.get(key, getattr(base, key))
         if not isinstance(value, str):
             raise SettingsError(f"security.{key} must be a string")
@@ -210,6 +213,10 @@ def _level(finding: Finding, settings: SecuritySettings) -> str:
         if settings.dependencies == "block-high":
             return "block" if finding.severity in _HIGH else "warn"
         return settings.dependencies
+    if finding.kind == "code":
+        if settings.code == "block-high":
+            return "block" if finding.severity in _HIGH else "warn"
+        return settings.code
     # audit: findings that reach here are the confirmed ones
     return "block" if settings.audit == "block-confirmed" else settings.audit
 

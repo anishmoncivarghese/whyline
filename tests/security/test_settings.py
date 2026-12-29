@@ -37,7 +37,13 @@ def test_finding_rejects_unknown_values():
 def test_parse_defaults_and_errors():
     assert st.parse({}) == SecuritySettings()
     assert st.parse({"secrets": "off", "pre_commit": True}).pre_commit is True
-    for bad in ({"secrets": "x"}, {"audit": "block"}, {"pre_commit": "yes"}, {"history_scanned": 5}):
+    for bad in (
+        {"secrets": "x"},
+        {"audit": "block"},
+        {"code": "block"},
+        {"pre_commit": "yes"},
+        {"history_scanned": 5},
+    ):
         with pytest.raises(SettingsError):
             st.parse(bad)
     with pytest.raises(SettingsError):
@@ -98,6 +104,12 @@ def test_decide_per_setting():
     assert decide(every, off) == st.Decision()
     assert decide([aud], SecuritySettings(audit="warn")).warnings == (aud,)
     assert decide([aud], SecuritySettings(audit="block-confirmed")).blocking == (aud,)
+    code_hi = finding("code", "high", fp="ch")
+    code_med = finding("code", "medium", fp="cm")
+    assert decide([code_hi, code_med], SecuritySettings(code="warn")).warnings == (code_hi, code_med)
+    d_code = decide([code_hi, code_med], SecuritySettings(code="block-high"))
+    assert d_code.blocking == (code_hi,) and d_code.warnings == (code_med,)
+    assert decide([code_hi, code_med], SecuritySettings(code="off")) == st.Decision()
 
 
 def test_decide_exempt_findings_are_allowed():

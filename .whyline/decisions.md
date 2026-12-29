@@ -57536,3 +57536,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ea82886a94ff463392d81cfe47d4990d -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:49:02.468Z"} -->
+
+## 2026-12-28 — Implement AST-based built-in code check and wire into security scan gate
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SEA-3
+
+**Because:** Parsing Python files with ast avoids false positives in comments/docstrings/strings, normalising the source line keeps fingerprints stable across line shifts, and checking git diff since the last tag in release scope (falling back to all tracked files) matches the release gate
+
+**Rejected:**
+
+- Regex-based scanning — flags comments, docstrings, and string literals
+
+**Files:** src/whyline/security/code.py, src/whyline/security/scan.py, src/whyline/security/settings.py, src/whyline/security/findings.py
+
+<!-- whyline-event: 8621e97ad89d4971becacbf6452cb4fe -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:51:53.837Z"} -->
+
+## 2026-12-28 — SEA-3 fails: code.check skips files in dot-directories
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-3
+
+**Because:** rel = raw_rel.lstrip('./') strips leading dots, so .github/x.py becomes github/x.py, is_file() is false and the file is silently skipped; reproduced with real git in tmp_path
+
+**Files:** src/whyline/security/code.py
+
+<!-- whyline-event: 4e6cb2aacf9c4445a9b7d70f36f038a9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:52:30.730Z"} -->
+
+## 2026-12-28 — Strip only leading ./ prefixes in code.check instead of lstrip('./')
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SEA-3
+
+**Because:** lstrip('./') removed leading dots from dot-directories such as .github/x.py, turning them into nonexistent paths and silently skipping them
+
+**Rejected:**
+
+- Keep lstrip('./') — silently skips tracked Python files in dot-directories
+
+**Files:** src/whyline/security/code.py, tests/security/test_code.py
+
+<!-- whyline-event: 5b42ecc1ba384d159c90345060e6674b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T22:53:28.592Z"} -->
+
+## 2026-12-28 — SEA-3 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-3
+
+**Because:** Real git run in tmp_path fired all 10 rules, incl. dot-directory .github/x.py; tests, inline allow, skip paths ok; all nine suite parts exit 0
+
+**Files:** src/whyline/security/code.py
+
+<!-- whyline-event: 33cc31217c3c46f7b0fece2df5fb87eb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T23:35:48.836Z"} -->
+
+## 2026-12-28 — SEA-3 approved: AST code check, setting and gate meet the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SEA-3
+
+**Because:** Ten rules, inline allow, skip paths, 1 MB skip, unparsed finding, fingerprint on normalised line, code=block-high/warn/off wired into scan and decide; dot-directory fix in place; all nine suite parts exit 0
+
+**Files:** src/whyline/security/code.py
+
+<!-- whyline-event: 50e15b8ec91d412ab68fd49eec7c2295 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-28T23:59:12.658Z"} -->

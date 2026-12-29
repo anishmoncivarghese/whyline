@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
-KINDS = ("secret", "dependency", "contents", "audit")
+KINDS = ("secret", "dependency", "contents", "audit", "code")
 SEVERITIES = ("critical", "high", "medium", "low", "unknown")
 SOURCES = ("builtin", "gitleaks", "betterleaks", "osv-scanner", "audit")
 
