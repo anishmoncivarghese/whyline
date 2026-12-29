@@ -258,7 +258,7 @@ Rules every task keeps:
 - A suggested check that fails today is added as a warning, not a blocker. SUP-4, `test_failing_suggestion_is_warn`.
 - The SBOM lists every dependency in the lockfile once, with its version. SUP-3, `test_sbom_matches_lockfile`.
 
-- [ ] SUP-1: Find and pin unpinned actions
+- [x] SUP-1: Find and pin unpinned actions
   Create `src/whyline/release/pins.py` and `tests/release/test_pins.py` only.
   1. `pins.scan(root) -> list[Use]` over `.github/workflows/*.yml` and `*.yaml`: each `uses: owner/repo[/path]@ref` line with its file, line number, action, ref and whether the ref is a full 40-character commit sha. Local actions (`./…`) and Docker references (`docker://…`) are listed as not applicable.
   2. `pins.resolve(action, ref, *, run) -> str | None`: the commit sha the tag or branch points at, from `gh api repos/<owner>/<repo>/commits/<ref> --jq .sha`. None on any failure.
