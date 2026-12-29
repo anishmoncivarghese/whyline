@@ -341,3 +341,212 @@ def test_apply_rejects_stale_plan_without_modifying_file(tmp_path: Path) -> None
         pins.apply(tmp_path, [stale_change])
 
     assert wf.read_text(encoding="utf-8") == original
+
+
+def test_permissions_insert_position(tmp_path: Path) -> None:
+    content = (
+        "name: CI\n"
+        "on: [push]\n"
+        "\n"
+        "jobs:\n"
+        "  test:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - run: echo ok\n"
+    )
+    wf = _write_workflow(tmp_path, "ci.yml", content)
+
+    findings = pins.permissions(tmp_path)
+    assert len(findings) == 1
+    assert findings[0].file == Path(".github/workflows/ci.yml")
+    assert findings[0].message == "ci.yml has no permissions set"
+
+    change = pins.add_permissions(tmp_path, findings[0].file)
+    assert change.line == 4
+    unified = pins.diff(tmp_path, [change])
+    assert "+permissions:" in unified
+    assert "+  contents: read" in unified
+
+    pins.apply(tmp_path, [change])
+    after = wf.read_text(encoding="utf-8")
+    expected = (
+        "name: CI\n"
+        "on: [push]\n"
+        "\n"
+        "permissions:\n"
+        "  contents: read\n"
+        "jobs:\n"
+        "  test:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - run: echo ok\n"
+    )
+    assert after == expected
+    assert pins.permissions(tmp_path) == []
+
+
+def test_per_job_permissions_reported_fine(tmp_path: Path) -> None:
+    per_job = (
+        "name: PerJob\n"
+        "on: [push]\n"
+        "jobs:\n"
+        "  build:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "    steps:\n"
+        "      - run: echo build\n"
+        "  lint:\n"
+        "    permissions: read-all\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - run: echo lint\n"
+    )
+    _write_workflow(tmp_path, "per_job.yml", per_job)
+    assert pins.permissions(tmp_path) == []
+
+    partial = (
+        "name: Partial\n"
+        "on: [push]\n"
+        "jobs:\n"
+        "  build:\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "    runs-on: ubuntu-latest\n"
+        "  lint:\n"
+        "    runs-on: ubuntu-latest\n"
+    )
+    _write_workflow(tmp_path, "partial.yml", partial)
+    findings = pins.permissions(tmp_path)
+    assert [f.file.name for f in findings] == ["partial.yml"]
+
+
+def test_dependabot_new_and_extended(tmp_path: Path) -> None:
+    from whyline.release import workflows
+
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"name": "demo"}\n', encoding="utf-8")
+
+    text = workflows.dependabot_text(tmp_path)
+    assert "version: 2" in text
+    assert 'package-ecosystem: "github-actions"' in text
+    assert 'package-ecosystem: "pip"' in text
+    assert 'package-ecosystem: "npm"' in text
+
+    # With uv.lock present, uv is offered instead of pip
+    (tmp_path / "uv.lock").write_text("", encoding="utf-8")
+    text_uv = workflows.dependabot_text(tmp_path)
+    assert 'package-ecosystem: "uv"' in text_uv
+    assert 'package-ecosystem: "pip"' not in text_uv
+
+    # Existing dependabot.yml is extended with only missing ecosystems, not replaced
+    dep = tmp_path / ".github" / "dependabot.yml"
+    dep.parent.mkdir(parents=True, exist_ok=True)
+    existing = (
+        "# custom header\n"
+        "version: 2\n"
+        "updates:\n"
+        '  - package-ecosystem: "github-actions"\n'
+        '    directory: "/"\n'
+        "    schedule:\n"
+        '      interval: "monthly"\n'
+    )
+    dep.write_text(existing, encoding="utf-8")
+
+    append_block = workflows.dependabot_text(tmp_path)
+    assert "version: 2" not in append_block
+    assert "github-actions" not in append_block
+    assert 'package-ecosystem: "uv"' in append_block
+    assert 'package-ecosystem: "npm"' in append_block
+
+    workflows.apply_dependabot(tmp_path)
+    final = dep.read_text(encoding="utf-8")
+    assert final.startswith(existing)
+    assert 'interval: "monthly"' in final
+    assert 'package-ecosystem: "uv"' in final
+    assert 'package-ecosystem: "npm"' in final
+    assert workflows.dependabot_text(tmp_path) == ""
+
+
+def test_ready_item_warns_never_blocks(tmp_path: Path) -> None:
+    from whyline.release import config as release_config
+    from whyline.release import ready as release_ready
+
+    _write_workflow(
+        tmp_path,
+        "ci.yml",
+        "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n",
+    )
+
+    def ok_run(cmd: list[str], **_kwargs: object) -> SimpleNamespace:
+        if cmd[:2] == ["git", "remote"]:
+            return SimpleNamespace(returncode=0, stdout="https://github.com/acme/demo.git\n", stderr="")
+        if cmd[:2] == ["git", "rev-parse"] and "--verify" in cmd:
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    items = release_ready.check(
+        tmp_path,
+        release_config.ReleaseConfig(),
+        "0.1.0",
+        run=ok_run,
+        fetch=lambda _r, _b: None,
+    )
+    pin_items = [i for i in items if i.key == "unpinned-actions"]
+    assert len(pin_items) == 1
+    assert pin_items[0].ok is True
+    assert "1 action is not pinned" in pin_items[0].text
+    assert release_ready.ok(pin_items) is True
+
+
+def test_nothing_written_before_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from whyline.release import cli as release_cli
+    from whyline.release import ready as release_ready
+
+    original_wf = (
+        "name: CI\n"
+        "on: [push]\n"
+        "jobs:\n"
+        "  test:\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+    )
+    wf = _write_workflow(tmp_path, "ci.yml", original_wf)
+    dep = tmp_path / ".github" / "dependabot.yml"
+
+    run, _ = _fake_run({("actions/checkout", "v4"): SHA_CHECKOUT})
+    monkeypatch.setattr(release_cli, "_root", lambda: tmp_path)
+    monkeypatch.setattr(release_cli, "_interactive", lambda: True)
+    monkeypatch.setattr(release_ready, "default_run", run)
+
+    # Findings listing writes nothing
+    assert release_cli.main(["setup", "workflows"]) == release_cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "1 action is not pinned" in out
+    assert "ci.yml has no permissions set" in out
+    assert "No Dependabot file" in out
+    assert wf.read_text(encoding="utf-8") == original_wf
+    assert not dep.exists()
+
+    # Answering "n" to each of --pin, --permissions, --dependabot writes nothing
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    for flag in ("--pin", "--permissions", "--dependabot"):
+        rc = release_cli.main(["setup", "workflows", flag])
+        assert rc == release_cli.EXIT_ERROR
+        out = capsys.readouterr().out
+        assert "--- " in out and "+++ " in out
+        assert wf.read_text(encoding="utf-8") == original_wf
+        assert not dep.exists()
+
+    # --yes applies each of --pin, --permissions, --dependabot
+    assert release_cli.main(["setup", "workflows", "--pin", "--yes"]) == release_cli.EXIT_OK
+    assert SHA_CHECKOUT in wf.read_text(encoding="utf-8")
+
+    assert release_cli.main(["setup", "workflows", "--permissions", "--yes"]) == release_cli.EXIT_OK
+    assert "permissions:\n  contents: read\njobs:\n" in wf.read_text(encoding="utf-8")
+
+    assert release_cli.main(["setup", "workflows", "--dependabot", "--yes"]) == release_cli.EXIT_OK
+    assert dep.is_file()
+    assert 'package-ecosystem: "github-actions"' in dep.read_text(encoding="utf-8")

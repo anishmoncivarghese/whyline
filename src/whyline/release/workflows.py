@@ -3,6 +3,7 @@ template, and wait for the run a tag push starts."""
 
 from __future__ import annotations
 
+import difflib
 import re
 import threading
 import time
@@ -124,3 +125,96 @@ def _timeout(name: str, url: str) -> StepError:
     minutes = TAG_RUN_TIMEOUT_SECONDS // 60
     return StepError(f"{name} is still running after {minutes} minutes; resume to keep waiting",
                      kind="publish-timeout", data={"url": url, "minutes": minutes})
+
+
+_ECOSYSTEM_RE = re.compile(r'package-ecosystem\s*:\s*["\']?([A-Za-z0-9_-]+)["\']?')
+
+
+def dependabot_path(root: Path | str) -> Path:
+    """Return the existing Dependabot config path, or `.github/dependabot.yml`."""
+    root_path = Path(root)
+    yml = root_path / ".github" / "dependabot.yml"
+    yaml = root_path / ".github" / "dependabot.yaml"
+    if not yml.exists() and yaml.exists():
+        return yaml
+    return yml
+
+
+def _dependabot_entry(ecosystem: str) -> str:
+    return (
+        f'  - package-ecosystem: "{ecosystem}"\n'
+        f'    directory: "/"\n'
+        f"    schedule:\n"
+        f'      interval: "weekly"\n'
+    )
+
+
+def _wanted_ecosystems(root: Path) -> list[str]:
+    ecosystems = ["github-actions"]
+    if (root / "pyproject.toml").is_file():
+        ecosystems.append("uv" if (root / "uv.lock").is_file() else "pip")
+    if (root / "package.json").is_file():
+        ecosystems.append("npm")
+    return ecosystems
+
+
+def dependabot_text(root: Path | str) -> str:
+    """Return a `.github/dependabot.yml` for `root`, or an appended block for missing ecosystems."""
+    root_path = Path(root)
+    wanted = _wanted_ecosystems(root_path)
+    path = dependabot_path(root_path)
+    if path.is_file():
+        existing = path.read_text(encoding="utf-8")
+        present = {m.group(1).lower() for m in _ECOSYSTEM_RE.finditer(existing)}
+        missing: list[str] = []
+        for eco in wanted:
+            if eco in present:
+                continue
+            if eco in ("pip", "uv") and ({"pip", "uv"} & present):
+                continue
+            missing.append(eco)
+        if not missing:
+            return ""
+        return "".join(_dependabot_entry(eco) for eco in missing)
+    body = "".join(_dependabot_entry(eco) for eco in wanted)
+    return f"version: 2\nupdates:\n{body}"
+
+
+def dependabot_diff(root: Path | str) -> str:
+    """Return a unified diff for creating or extending `.github/dependabot.yml`."""
+    root_path = Path(root)
+    addition = dependabot_text(root_path)
+    if not addition:
+        return ""
+    path = dependabot_path(root_path)
+    rel = path.relative_to(root_path).as_posix()
+    if path.is_file():
+        before = path.read_text(encoding="utf-8")
+        sep = "" if (not before or before.endswith("\n")) else "\n"
+        after = before + sep + addition
+        before_lines = before.splitlines(keepends=True)
+        after_lines = after.splitlines(keepends=True)
+        return "".join(
+            difflib.unified_diff(before_lines, after_lines, fromfile=f"a/{rel}", tofile=f"b/{rel}")
+        )
+    after_lines = addition.splitlines(keepends=True)
+    return "".join(
+        difflib.unified_diff([], after_lines, fromfile="/dev/null", tofile=f"b/{rel}")
+    )
+
+
+def apply_dependabot(root: Path | str) -> Path | None:
+    """Create or extend `.github/dependabot.yml`; returns the written path or None."""
+    root_path = Path(root)
+    addition = dependabot_text(root_path)
+    if not addition:
+        return None
+    path = dependabot_path(root_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        before = path.read_text(encoding="utf-8")
+        sep = "" if (not before or before.endswith("\n")) else "\n"
+        path.write_text(before + sep + addition, encoding="utf-8")
+    else:
+        path.write_text(addition, encoding="utf-8")
+    return path

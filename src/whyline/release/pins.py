@@ -8,9 +8,13 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from whyline.release.ready import Run, default_run
+from whyline.release import ready as release_ready
+from whyline.release.ready import ReadyItem, Run, default_run
 
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+_TOP_PERMISSIONS_RE = re.compile(r"^permissions\s*:(?:\s|$)")
+_TOP_JOBS_RE = re.compile(r"^jobs\s*:(?:\s*(?:#.*)?)?$")
+_KEY_RE = re.compile(r"^(?P<indent>[ \t]*)(?P<key>[^:#\s][^:#]*?)\s*:(?:\s|$)")
 _BLOCK_SCALAR_RE = re.compile(
     r"^(?P<indent>[ \t]*)(?:-\s+)?(?:[^:#\n]+:\s*)?[|>][+-]?[1-9]?[+-]?\s*(?:#.*)?$"
 )
@@ -45,16 +49,24 @@ class Use:
 
 
 @dataclass(frozen=True)
+class Finding:
+    """A workflow file missing a top-level ``permissions:`` block."""
+
+    file: Path
+    message: str = ""
+
+
+@dataclass(frozen=True)
 class Change:
-    """A planned single-line rewrite pinning one ``uses:`` reference."""
+    """A planned rewrite in a workflow file (pinning ``uses:`` or adding ``permissions:``)."""
 
     file: Path
     line: int
     old: str
     new: str
-    action: str
-    ref: str
-    sha: str
+    action: str = ""
+    ref: str = ""
+    sha: str = ""
 
 
 def _split_line_ending(raw_line: str) -> tuple[str, str]:
@@ -282,6 +294,147 @@ def plan(root: Path | str, *, run: Run = default_run) -> list[Change]:
     return changes
 
 
+def _iter_active_lines(lines: list[str]):
+    """Yield ``(lineno, line_no_eol, eol)`` for YAML lines outside comments/block scalars/quotes."""
+    block_indent: int | None = None
+    in_quote: str | None = None
+
+    for lineno, raw_line in enumerate(lines, start=1):
+        line, eol = _split_line_ending(raw_line)
+        stripped = line.strip()
+
+        if block_indent is not None:
+            if not stripped or _indent_width(line) > block_indent:
+                continue
+            block_indent = None
+
+        if in_quote is not None:
+            if _has_closing_quote(line, in_quote):
+                in_quote = None
+            continue
+
+        if not stripped or stripped.startswith("#"):
+            continue
+
+        bm = _BLOCK_SCALAR_RE.match(line)
+        if bm:
+            block_indent = len(bm.group("indent"))
+            yield lineno, line, eol
+            continue
+
+        yield lineno, line, eol
+        in_quote = _find_unclosed_quote(line)
+
+
+def _has_permissions(lines: list[str]) -> bool:
+    """Return True if the workflow sets top-level ``permissions:`` or every job sets its own."""
+    in_jobs = False
+    job_indent: int | None = None
+    prop_indent: int | None = None
+    jobs_seen = 0
+    current_job_has_perm = False
+    all_jobs_have_perm = True
+
+    for _, line, _ in _iter_active_lines(lines):
+        indent = _indent_width(line)
+        if indent == 0:
+            if _TOP_PERMISSIONS_RE.match(line):
+                return True
+            if in_jobs:
+                if jobs_seen > 0 and not current_job_has_perm:
+                    all_jobs_have_perm = False
+                in_jobs = False
+            if _TOP_JOBS_RE.match(line):
+                in_jobs = True
+                job_indent = None
+                prop_indent = None
+            continue
+
+        if not in_jobs:
+            continue
+
+        if job_indent is None:
+            job_indent = indent
+
+        if indent == job_indent:
+            m = _KEY_RE.match(line)
+            if m:
+                if jobs_seen > 0 and not current_job_has_perm:
+                    all_jobs_have_perm = False
+                jobs_seen += 1
+                current_job_has_perm = False
+                prop_indent = None
+            continue
+
+        if indent > job_indent:
+            if prop_indent is None:
+                prop_indent = indent
+            if indent == prop_indent:
+                m = _KEY_RE.match(line)
+                if m and m.group("key") == "permissions":
+                    current_job_has_perm = True
+
+    if in_jobs and jobs_seen > 0 and not current_job_has_perm:
+        all_jobs_have_perm = False
+
+    return jobs_seen > 0 and all_jobs_have_perm
+
+
+def permissions(root: Path | str) -> list[Finding]:
+    """Return workflows with no top-level ``permissions:`` key (unless every job sets its own)."""
+    root_path = Path(root)
+    findings: list[Finding] = []
+    for path in _iter_workflow_files(root_path):
+        lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
+        if not _has_permissions(lines):
+            rel = path.relative_to(root_path)
+            findings.append(Finding(file=rel, message=f"{rel.name} has no permissions set"))
+    return findings
+
+
+def add_permissions(root: Path | str, file: Path | str) -> Change:
+    """Plan inserting ``permissions:\\n  contents: read\\n`` before the top-level ``jobs:`` line."""
+    root_path = Path(root)
+    file_path = Path(file)
+    if file_path.is_absolute():
+        rel = file_path.relative_to(root_path)
+        full = file_path
+    else:
+        rel = file_path
+        full = root_path / rel
+
+    lines = full.read_bytes().decode("utf-8").splitlines(keepends=True)
+    for lineno, line, eol in _iter_active_lines(lines):
+        if _indent_width(line) == 0 and _TOP_JOBS_RE.match(line):
+            line_eol = eol or "\n"
+            return Change(
+                file=rel,
+                line=lineno,
+                old=line,
+                new=f"permissions:{line_eol}  contents: read{line_eol}{line}",
+            )
+    raise PinApplyError(f"{rel}: no top-level jobs: line found")
+
+
+def _ready_unpinned_actions(root: Path, cfg, version: str, run: Run) -> ReadyItem | None:
+    """Informational Ready item warning about unpinned actions; never blocks a release."""
+    unpinned = [u for u in scan(root) if u.applicable and not u.pinned]
+    if not unpinned:
+        return None
+    n = len(unpinned)
+    noun = "action is" if n == 1 else "actions are"
+    return ReadyItem(
+        "unpinned-actions",
+        True,
+        f"Warning: {n} {noun} not pinned",
+        "Run: whyline release setup workflows --pin",
+    )
+
+
+release_ready.register_ready("unpinned-actions", _ready_unpinned_actions)
+release_ready._ALWAYS = release_ready._ALWAYS | {"unpinned-actions"}
+
+
 def _group_changes(changes: list[Change]) -> dict[Path, list[Change]]:
     grouped: dict[Path, list[Change]] = defaultdict(list)
     for change in changes:
@@ -312,18 +465,19 @@ def _build_updated_lines(
 
 
 def diff(root: Path | str, changes: list[Change]) -> str:
-    """Return a unified diff for the planned pin changes."""
+    """Return a unified diff for the planned workflow changes."""
     root_path = Path(root)
     chunks: list[str] = []
     for rel_file, file_changes in _group_changes(changes).items():
         path = root_path / rel_file
         before_lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
         after_lines, _ = _build_updated_lines(before_lines, file_changes)
+        after_split = "".join(after_lines).splitlines(keepends=True)
         rel_str = rel_file.as_posix()
         chunks.extend(
             difflib.unified_diff(
                 before_lines,
-                after_lines,
+                after_split,
                 fromfile=f"a/{rel_str}",
                 tofile=f"b/{rel_str}",
             )
@@ -341,26 +495,23 @@ def apply(root: Path | str, changes: list[Change]) -> None:
         path = root_path / rel_file
         raw_before = path.read_bytes()
         before_lines = raw_before.decode("utf-8").splitlines(keepends=True)
-        after_lines, expected = _build_updated_lines(before_lines, file_changes)
-        path.write_bytes("".join(after_lines).encode("utf-8"))
+        after_lines, _ = _build_updated_lines(before_lines, file_changes)
+        after_text = "".join(after_lines)
+        expected_lines = after_text.splitlines(keepends=True)
+        path.write_bytes(after_text.encode("utf-8"))
         try:
             written_lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
-            if len(written_lines) != len(before_lines):
+            if len(written_lines) != len(expected_lines):
                 raise PinApplyError(
                     f"{rel_file}: line count changed after write "
-                    f"({len(before_lines)} -> {len(written_lines)})"
+                    f"({len(expected_lines)} -> {len(written_lines)})"
                 )
-            for idx, (before_line, written_line) in enumerate(
-                zip(before_lines, written_lines)
+            for idx, (exp_line, written_line) in enumerate(
+                zip(expected_lines, written_lines)
             ):
-                if idx in expected:
-                    if written_line != expected[idx]:
-                        raise PinApplyError(
-                            f"{rel_file}:{idx + 1}: written line does not match planned change"
-                        )
-                elif written_line != before_line:
+                if written_line != exp_line:
                     raise PinApplyError(
-                        f"{rel_file}:{idx + 1}: non-target line changed after write"
+                        f"{rel_file}:{idx + 1}: written line does not match planned change"
                     )
         except Exception:
             path.write_bytes(raw_before)

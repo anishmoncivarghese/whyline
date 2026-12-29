@@ -26,6 +26,7 @@ from whyline.release import ci_failure
 from whyline.release import config as release_config
 from whyline.release import conflicts as release_conflicts
 from whyline.release import notes as release_notes
+from whyline.release import pins as release_pins
 from whyline.release import plan as release_plan
 from whyline.release import ready as release_ready
 from whyline.release import record as release_record
@@ -36,6 +37,7 @@ from whyline.release import setup_github
 from whyline.release import state as release_state
 from whyline.release import targets as release_targets
 from whyline.release import version as release_version
+from whyline.release import workflows as release_workflows
 from whyline.release.targets import custom as custom_target  # noqa: F401 - registers it
 from whyline.release.targets import docker as docker_target
 from whyline.release.targets import homebrew as homebrew_target
@@ -133,14 +135,16 @@ class ReleaseScreen(ModalScreen):
     .-hidden { display: none; }
     /* The tab content sits right under the tab bar, and a row with no status is one line. */
     #release-box TabPane { padding: 0; }
-    .rs-row { height: auto; }
-    .rs-row Static { width: 1fr; padding: 0 1; height: auto; }
-    .rs-row Checkbox, .rs-row Button { height: 1; border: none; min-width: 0; padding: 0 1; }
+    .rs-row, .rs-wf-row { height: auto; }
+    .rs-row Static, .rs-wf-row Static { width: 1fr; padding: 0 1; height: auto; }
+    .rs-row Checkbox, .rs-row Button, .rs-wf-row Button { height: 1; border: none; min-width: 0; padding: 0 1; }
     #rs-checks, #rs-ci-ignore, #rs-after { height: 5; }
     #rs-gh { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
     #rs-pypi, #rs-npm, #rs-docker, #rs-brew, #rs-custom { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
     #rs-gh-code { text-style: bold; text-align: center; border: heavy $accent; padding: 1 2; }
     #rs-confirm { height: auto; }
+    #rs-workflows { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
+    #rs-wf-diff-view { height: 10; }
     """
 
     def __init__(
@@ -179,9 +183,13 @@ class ReleaseScreen(ModalScreen):
         recover_wait_yanked: Callable[..., bool] | None = None,
         recover_deprecate_npm: Callable[..., str] | None = None,
         recover_patch_base: Callable[..., release_recover.PatchBase] | None = None,
+        pins_run: release_ready.Run | None = None,
     ) -> None:
         super().__init__()
         self.root = Path(root)
+        self._pins_run = pins_run
+        self._wf_perm_buttons: dict[str, Path] = {}
+        self._wf_pending: tuple[str, object] | None = None
         self._resolve_run = resolve_run
         self._resolve_fetch = resolve_fetch
         self._recent_releases_fn = recent_releases
@@ -501,6 +509,16 @@ class ReleaseScreen(ModalScreen):
             self.query_one("#rs-gh-branch-confirm", Vertical).add_class("-hidden")
         elif button_id == "rs-gh-branch-undo":
             self._start_branch_unprotect()
+        elif button_id == "rs-wf-pin":
+            self._preview_wf_pin()
+        elif button_id in self._wf_perm_buttons:
+            self._preview_wf_permissions(button_id, self._wf_perm_buttons[button_id])
+        elif button_id == "rs-wf-dependabot":
+            self._preview_wf_dependabot()
+        elif button_id == "rs-wf-apply":
+            self._apply_wf_pending()
+        elif button_id == "rs-wf-cancel":
+            self._cancel_wf_pending()
 
     def _recent_releases(self) -> list[str]:
         """Recent release versions from record.versions, falling back to git v* tags."""
@@ -716,8 +734,122 @@ class ReleaseScreen(ModalScreen):
             yield from security_screens.compose_security_setup(cfg.security)
             yield Static(HOOK_OFF_LINE, id="rs-sec-hook-offer", markup=False, classes="-hidden")
             yield Button("Turn on", id="rs-sec-hook-turn-on", classes="-hidden")
+            yield from self._compose_workflows_setup()
             yield Static("", id="rs-status", markup=False)
             yield Button("Save", id="rs-save", variant="success")
+
+    def _compose_workflows_setup(self) -> ComposeResult:
+        self._wf_perm_buttons.clear()
+        unpinned = [u for u in release_pins.scan(self.root) if u.applicable and not u.pinned]
+        perm_findings = release_pins.permissions(self.root)
+        dep_text = release_workflows.dependabot_text(self.root)
+        with Vertical(id="rs-workflows"):
+            yield Label("Workflows")
+            with Vertical(id="rs-wf-list"):
+                if unpinned:
+                    n = len(unpinned)
+                    noun = "action is" if n == 1 else "actions are"
+                    with Horizontal(classes="rs-wf-row", id="rs-wf-row-pin"):
+                        yield Static(f"{n} {noun} not pinned", id="rs-wf-text-pin", markup=False)
+                        yield Button("Pin…", id="rs-wf-pin")
+                for idx, finding in enumerate(perm_findings):
+                    btn_id = f"rs-wf-perm-{idx}"
+                    self._wf_perm_buttons[btn_id] = finding.file
+                    with Horizontal(classes="rs-wf-row", id=f"rs-wf-row-perm-{idx}"):
+                        yield Static(
+                            finding.message or f"{finding.file.name} has no permissions set",
+                            id=f"rs-wf-text-perm-{idx}",
+                            markup=False,
+                        )
+                        yield Button("Set read-only…", id=btn_id)
+                if dep_text:
+                    dep_label = (
+                        "Dependabot is missing ecosystems"
+                        if release_workflows.dependabot_path(self.root).is_file()
+                        else "No Dependabot file"
+                    )
+                    with Horizontal(classes="rs-wf-row", id="rs-wf-row-dependabot"):
+                        yield Static(dep_label, id="rs-wf-text-dependabot", markup=False)
+                        yield Button("Add…", id="rs-wf-dependabot")
+                if not unpinned and not perm_findings and not dep_text:
+                    yield Static("Workflows look good.", id="rs-wf-empty", markup=False)
+            with Vertical(id="rs-wf-diff-box", classes="-hidden"):
+                yield Static("", id="rs-wf-diff-title", markup=False)
+                yield TextArea("", read_only=True, id="rs-wf-diff-view")
+                with Horizontal(classes="rs-wf-row"):
+                    yield Button("Apply", id="rs-wf-apply", variant="primary")
+                    yield Button("Cancel", id="rs-wf-cancel")
+            yield Static("", id="rs-wf-msg", markup=False)
+
+    def _show_wf_diff(self, title: str, diff_text: str, pending: tuple[str, object]) -> None:
+        self._wf_pending = pending
+        self.query_one("#rs-wf-diff-title", Static).update(title)
+        self.query_one("#rs-wf-diff-view", TextArea).load_text(diff_text)
+        self.query_one("#rs-wf-diff-box", Vertical).remove_class("-hidden")
+        self.query_one("#rs-wf-msg", Static).update("")
+
+    def _cancel_wf_pending(self) -> None:
+        self._wf_pending = None
+        self.query_one("#rs-wf-diff-box", Vertical).add_class("-hidden")
+
+    def _preview_wf_pin(self) -> None:
+        run = self._pins_run or release_ready.default_run
+        changes = release_pins.plan(self.root, run=run)
+        if not changes:
+            self.query_one("#rs-wf-msg", Static).update("Could not resolve any unpinned actions.")
+            return
+        diff_text = release_pins.diff(self.root, changes)
+        self._show_wf_diff("Pin actions", diff_text, ("pin", changes))
+
+    def _preview_wf_permissions(self, btn_id: str, rel_file: Path) -> None:
+        try:
+            change = release_pins.add_permissions(self.root, rel_file)
+        except release_pins.PinApplyError as exc:
+            self.query_one("#rs-wf-msg", Static).update(str(exc))
+            return
+        diff_text = release_pins.diff(self.root, [change])
+        self._show_wf_diff(f"Set read-only permissions for {rel_file.name}", diff_text,
+                           ("permissions", (btn_id, [change])))
+
+    def _preview_wf_dependabot(self) -> None:
+        diff_text = release_workflows.dependabot_diff(self.root)
+        if not diff_text:
+            self.query_one("#rs-wf-msg", Static).update("Dependabot is already up to date.")
+            return
+        self._show_wf_diff("Dependabot", diff_text, ("dependabot", None))
+
+    def _apply_wf_pending(self) -> None:
+        if self._wf_pending is None:
+            return
+        kind, payload = self._wf_pending
+        self._wf_pending = None
+        self.query_one("#rs-wf-diff-box", Vertical).add_class("-hidden")
+        changed_files: list[str] = []
+        if kind == "pin":
+            changes = payload
+            release_pins.apply(self.root, changes)
+            changed_files = sorted({c.file.as_posix() for c in changes})
+            self.query_one("#rs-wf-text-pin", Static).update("✓ Actions pinned (done)")
+            self.query_one("#rs-wf-pin", Button).add_class("-hidden")
+        elif kind == "permissions":
+            btn_id, changes = payload
+            release_pins.apply(self.root, changes)
+            changed_files = sorted({c.file.as_posix() for c in changes})
+            idx = btn_id[len("rs-wf-perm-"):]
+            self.query_one(f"#rs-wf-text-perm-{idx}", Static).update(
+                f"✓ {changes[0].file.name} permissions set (done)"
+            )
+            self.query_one(f"#{btn_id}", Button).add_class("-hidden")
+        elif kind == "dependabot":
+            written = release_workflows.apply_dependabot(self.root)
+            if written is not None:
+                changed_files = [written.relative_to(self.root).as_posix()]
+            self.query_one("#rs-wf-text-dependabot", Static).update("✓ Dependabot added (done)")
+            self.query_one("#rs-wf-dependabot", Button).add_class("-hidden")
+        if changed_files:
+            self.query_one("#rs-wf-msg", Static).update(
+                f"Changed {', '.join(changed_files)}; commit it with your next change."
+            )
 
     def _collect(self) -> release_config.ReleaseConfig:
         """The form as a config; unticked Custom drops the custom targets."""

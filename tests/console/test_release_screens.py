@@ -1787,3 +1787,90 @@ async def test_release_screen_recent_releases_and_patch_starts_with_hint(tmp_pat
     assert started == [
         ReleaseChoice("1.2.4", "ask", notes_hint="Fixes a problem in v1.2.3: broken login")
     ]
+
+
+async def test_nothing_written_before_yes(tmp_path: Path):
+    sha = "a5ac7e51b41094c92402da3b24376905380afc29"
+    wf_dir = tmp_path / ".github" / "workflows"
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    wf = wf_dir / "ci.yml"
+    original_wf = (
+        "name: CI\n"
+        "on: [push]\n"
+        "jobs:\n"
+        "  test:\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+    )
+    wf.write_text(original_wf, encoding="utf-8")
+    dep = tmp_path / ".github" / "dependabot.yml"
+
+    def fake_run(cmd, **_kwargs):
+        return SimpleNamespace(returncode=0, stdout=f"{sha}\n", stderr="")
+
+    screen = ReleaseScreen(
+        tmp_path,
+        start_release=lambda _c: None,
+        config=ReleaseConfig(),
+        current_version="0.1.0",
+        ready_check=lambda _v: GOOD,
+        steps=lambda _v: STEPS,
+        pins_run=fake_run,
+    )
+    app = Host(screen)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert "1 action is not pinned" in _text(app, "#rs-wf-text-pin")
+        assert "ci.yml has no permissions set" in _text(app, "#rs-wf-text-perm-0")
+        assert "No Dependabot file" in _text(app, "#rs-wf-text-dependabot")
+
+        # 1. Pin: preview + Cancel writes nothing
+        app.screen.query_one("#rs-wf-pin", Button).press()
+        await pilot.pause()
+        assert sha in app.screen.query_one("#rs-wf-diff-view", TextArea).text
+        assert wf.read_text(encoding="utf-8") == original_wf
+        app.screen.query_one("#rs-wf-cancel", Button).press()
+        await pilot.pause()
+        assert wf.read_text(encoding="utf-8") == original_wf
+
+        # 2. Permissions: preview + Cancel writes nothing
+        app.screen.query_one("#rs-wf-perm-0", Button).press()
+        await pilot.pause()
+        assert "contents: read" in app.screen.query_one("#rs-wf-diff-view", TextArea).text
+        assert wf.read_text(encoding="utf-8") == original_wf
+        app.screen.query_one("#rs-wf-cancel", Button).press()
+        await pilot.pause()
+        assert wf.read_text(encoding="utf-8") == original_wf
+
+        # 3. Dependabot: preview + Cancel writes nothing
+        app.screen.query_one("#rs-wf-dependabot", Button).press()
+        await pilot.pause()
+        assert "github-actions" in app.screen.query_one("#rs-wf-diff-view", TextArea).text
+        assert not dep.exists()
+        app.screen.query_one("#rs-wf-cancel", Button).press()
+        await pilot.pause()
+        assert not dep.exists()
+
+        # Now Apply each and verify done line + uncommitted message
+        app.screen.query_one("#rs-wf-pin", Button).press()
+        await pilot.pause()
+        app.screen.query_one("#rs-wf-apply", Button).press()
+        await pilot.pause()
+        assert sha in wf.read_text(encoding="utf-8")
+        assert "done" in _text(app, "#rs-wf-text-pin")
+        assert "Changed .github/workflows/ci.yml; commit it with your next change." in _text(app, "#rs-wf-msg")
+
+        app.screen.query_one("#rs-wf-perm-0", Button).press()
+        await pilot.pause()
+        app.screen.query_one("#rs-wf-apply", Button).press()
+        await pilot.pause()
+        assert "permissions:\n  contents: read\njobs:\n" in wf.read_text(encoding="utf-8")
+        assert "done" in _text(app, "#rs-wf-text-perm-0")
+
+        app.screen.query_one("#rs-wf-dependabot", Button).press()
+        await pilot.pause()
+        app.screen.query_one("#rs-wf-apply", Button).press()
+        await pilot.pause()
+        assert dep.is_file()
+        assert "done" in _text(app, "#rs-wf-text-dependabot")
+        assert "Changed .github/dependabot.yml; commit it with your next change." in _text(app, "#rs-wf-msg")

@@ -58052,3 +58052,59 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 8c47cae48b6740baad278296dd796ff3 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T13:01:35.880Z"} -->
+
+## 2026-12-29 — Register unpinned-actions Ready warning from pins.py via register_ready and _ALWAYS
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SUP-2
+
+**Because:** SUP-2 restricts edits to pins.py, workflows.py, cli.py, and release_screens.py; registering the ReadyItem with ok=True in pins.py (which cli.py and release_screens.py import) adds the non-blocking warning without touching ready.py
+
+**Rejected:**
+
+- Editing ready.py directly — outside the allowed file list for SUP-2
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: e6b40edf3d304276aba669151614f5a9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T13:05:18.526Z"} -->
+
+## 2026-12-29 — SUP-2 fails testing: Workflows rows break test_rows_without_a_status_are_one_line_high
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-2
+
+**Because:** New Workflows lines use class rs-row, so Set up now has 8 .rs-row rows where the existing test expects 6 (and 5 blank); eight other parts passed
+
+**Files:** src/whyline/console/release_screens.py
+
+<!-- whyline-event: 103f790a6d774bdea4c757981a6218ec -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T13:25:09.139Z"} -->
+
+## 2026-12-29 — SUP-2 passes testing (round 4)
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-2
+
+**Because:** Workflows rows now use rs-wf-row so Set up row count test passes; all nine suite parts exit 0; real tmp git repo run: permissions finding for ci.yml only (per-job-permissions file fine), add_permissions inserts before jobs: and writes nothing until apply, dependabot_text offers github-actions/pip/npm and apply writes file
+
+**Files:** src/whyline/console/release_screens.py
+
+<!-- whyline-event: 73dd1bde6b674568bc30418329ee1852 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T13:43:55.757Z"} -->
+
+## 2026-12-29 — SUP-2 approved: permissions, Dependabot and Workflows setup meet the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SUP-2
+
+**Because:** Diff matches spec (permissions finding/insert before jobs:, per-job permissions fine, Dependabot extends not replaces, Workflows section with diff/Apply/Cancel, CLI --pin/--permissions/--dependabot with y/N, Ready warns never blocks); all nine suite parts exit 0 on this tree
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: 9d68c0c1136044d3bdf7f538340b70a6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T14:02:47.746Z"} -->

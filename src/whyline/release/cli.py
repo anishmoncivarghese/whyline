@@ -10,7 +10,7 @@ from pathlib import Path
 from whyline.release import ci_failure
 from whyline.release import config as release_config
 from whyline.release import conflicts as release_conflicts
-from whyline.release import engine, github, plan as release_plan
+from whyline.release import engine, github, pins as release_pins, plan as release_plan
 from whyline.release import notes as release_notes
 from whyline.release import ready as release_ready
 from whyline.release import recover as release_recover
@@ -19,6 +19,7 @@ from whyline.release import resolve as release_resolve
 from whyline.release import setup_github
 from whyline.release import state as release_state
 from whyline.release import version as release_version
+from whyline.release import workflows as release_workflows
 from whyline.release.targets import npm as npm_target
 from whyline.release.targets import pypi as pypi_target
 
@@ -68,6 +69,13 @@ def build_parser() -> argparse.ArgumentParser:
     protect.add_argument("--yes", action="store_true", help="do not ask")
     unprotect = setup_sub.add_parser("unprotect", help="Restore the earlier branch protection")
     unprotect.add_argument("--yes", action="store_true", help="do not ask")
+    wf = setup_sub.add_parser("workflows", help="Check and harden GitHub Actions workflows")
+    wf.add_argument("--pin", action="store_true", help="pin unpinned actions to commit SHAs")
+    wf.add_argument("--permissions", action="store_true",
+                    help="add read-only permissions to workflows")
+    wf.add_argument("--dependabot", action="store_true",
+                    help="create or extend .github/dependabot.yml")
+    wf.add_argument("--yes", action="store_true", help="do not ask")
     resume = sub.add_parser("resume", help="Continue a stopped release")
     resume.add_argument("--yes", action="store_true", help="do not ask")
     _add_confirm_via(resume)
@@ -589,11 +597,79 @@ def _setup_unprotect(args, root: Path, cfg) -> int:
     return EXIT_OK
 
 
+def _setup_workflows(args, root: Path, cfg) -> int:
+    if not (args.pin or args.permissions or args.dependabot):
+        found = False
+        unpinned = [u for u in release_pins.scan(root) if u.applicable and not u.pinned]
+        if unpinned:
+            n = len(unpinned)
+            noun = "action is" if n == 1 else "actions are"
+            print(f"{n} {noun} not pinned")
+            found = True
+        for finding in release_pins.permissions(root):
+            print(finding.message or f"{finding.file.name} has no permissions set")
+            found = True
+        if release_workflows.dependabot_text(root):
+            if release_workflows.dependabot_path(root).is_file():
+                print("Dependabot is missing ecosystems")
+            else:
+                print("No Dependabot file")
+            found = True
+        if not found:
+            print("Workflows look good.")
+        return EXIT_OK
+
+    if args.pin:
+        changes = release_pins.plan(root, run=release_ready.default_run)
+        if not changes:
+            print("Nothing to pin.")
+        else:
+            print(release_pins.diff(root, changes), end="")
+            stop = _go_ahead(args, "Apply these pin changes?")
+            if stop is not None:
+                return stop
+            release_pins.apply(root, changes)
+            files = ", ".join(sorted({c.file.as_posix() for c in changes}))
+            print(f"Changed {files}; commit it with your next change.")
+
+    if args.permissions:
+        findings = release_pins.permissions(root)
+        changes = [release_pins.add_permissions(root, f.file) for f in findings]
+        if not changes:
+            print("All workflows already set permissions.")
+        else:
+            print(release_pins.diff(root, changes), end="")
+            stop = _go_ahead(args, "Apply these permission changes?")
+            if stop is not None:
+                return stop
+            release_pins.apply(root, changes)
+            files = ", ".join(sorted({c.file.as_posix() for c in changes}))
+            print(f"Changed {files}; commit it with your next change.")
+
+    if args.dependabot:
+        diff_text = release_workflows.dependabot_diff(root)
+        if not diff_text:
+            print("Dependabot is already up to date.")
+        else:
+            print(diff_text, end="")
+            stop = _go_ahead(args, "Write .github/dependabot.yml?")
+            if stop is not None:
+                return stop
+            written = release_workflows.apply_dependabot(root)
+            if written is not None:
+                rel = written.relative_to(root).as_posix()
+                print(f"Changed {rel}; commit it with your next change.")
+
+    return EXIT_OK
+
+
 def _setup(args, root: Path, cfg) -> int:
     if args.setup_target == "protect":
         return _setup_protect(args, root, cfg)
     if args.setup_target == "unprotect":
         return _setup_unprotect(args, root, cfg)
+    if args.setup_target == "workflows":
+        return _setup_workflows(args, root, cfg)
     current = setup_github.status(root)
     print(f"GitHub CLI: {'installed' if current.gh_installed else 'not installed'}")
     if current.signed_in:
