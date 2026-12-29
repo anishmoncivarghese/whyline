@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from whyline.release import ci_failure
+from whyline.release import record as release_record
 from whyline.release import state as release_state
 from whyline.release.state import State
 from whyline.processes import windows_pid_alive
@@ -96,6 +97,7 @@ def run(
     *,
     mode: str = "ask",
     confirm: Callable[[Step], bool] = lambda step: True,
+    confirm_source: str = "",
     on_progress: Callable[[Progress], None] | None = None,
     cancel_event: threading.Event | None = None,
     now: Callable[[], datetime] = _now,
@@ -113,8 +115,9 @@ def run(
         mode=mode,
         started=now().isoformat(timespec="seconds"),
     )
+    release_record.start(root, plan.version, mode=mode, started=state.started, resume=False)
     return _drive(root, plan.steps, state, confirm, on_progress, cancel_event, now,
-                  auto_run, say)
+                  auto_run, say, confirm_source)
 
 
 def resume(
@@ -124,6 +127,7 @@ def resume(
     version: str,
     mode: str | None = None,
     confirm: Callable[[Step], bool] = lambda step: True,
+    confirm_source: str = "",
     on_progress: Callable[[Progress], None] | None = None,
     cancel_event: threading.Event | None = None,
     now: Callable[[], datetime] = _now,
@@ -148,8 +152,9 @@ def resume(
     if mode is not None:
         saved.mode = mode
     steps = [steps_by_id[i] for i in saved.step_ids]
+    release_record.start(root, saved.version, mode=saved.mode, started=saved.started, resume=True)
     return _drive(root, steps, saved, confirm, on_progress, cancel_event, now,
-                  auto_run, say)
+                  auto_run, say, confirm_source)
 
 
 def rerun_and_resume(
@@ -184,6 +189,7 @@ def _auto_rerun(
     now: Callable[[], datetime],
     auto_run: Callable[..., object] | None,
     say: Callable[[str], None] | None,
+    confirm_source: str = "",
 ) -> Result:
     """With `release.on_no_runner = "rerun once"`, rerun a run GitHub had no runner for.
 
@@ -213,8 +219,8 @@ def _auto_rerun(
     except Exception:  # noqa: BLE001 - the rerun itself failed: keep the original stop
         return result
     return resume(root, {s.id: s for s in steps}, version=state.version, mode=state.mode,
-                  confirm=confirm, on_progress=on_progress, cancel_event=cancel, now=now,
-                  auto_run=auto_run, say=say)
+                  confirm=confirm, confirm_source=confirm_source, on_progress=on_progress,
+                  cancel_event=cancel, now=now, auto_run=auto_run, say=say)
 
 
 def log_path(root: Path) -> Path:
@@ -248,6 +254,7 @@ def _drive(
     now: Callable[[], datetime],
     auto_run: Callable[..., object] | None = None,
     say: Callable[[str], None] | None = None,
+    confirm_source: str = "",
 ) -> Result:
     cancel = cancel_event or threading.Event()
     started_at = now()
@@ -283,37 +290,71 @@ def _drive(
         if cancel.is_set():
             return stop(CANCELLED, "The release was cancelled.")
         step_started = now()
+        step_started_iso = step_started.isoformat(timespec="seconds")
         report(step.title, "Checking", step_started)
         try:
             already = bool(step.done_check())
         except Exception as exc:  # noqa: BLE001 - a broken check fails the step
+            release_record.step(
+                root, step.id, step.title, FAILED,
+                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
+            )
             return stop(FAILED, f"{step.title} failed: {exc}", step.id)
         if already:
             state.done.append(step.id)
             release_state.save(root, state)
+            release_record.step(
+                root, step.id, step.title, "skipped",
+                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
+            )
             continue
+        confirmed_by = ""
         if step.always_confirm or (
             step.irreversible
             and (state.mode == "step" or (state.mode == "ask" and not confirmed))
         ):
             if not confirm(step):
+                release_record.step(
+                    root, step.id, step.title, PAUSED,
+                    started=step_started_iso, finished=now().isoformat(timespec="seconds"),
+                )
                 return stop(PAUSED, f"You stopped before {step.title}.")
+            confirmed_by = confirm_source or "terminal"
             if not step.always_confirm:
                 confirmed = True
+        elif step.irreversible and state.mode == "auto":
+            confirmed_by = "auto"
         report(step.title, "Running", step_started)
         try:
             outcome = step.run(cancel)
         except Exception as exc:  # noqa: BLE001 - any step error stops the run
+            release_record.step(
+                root, step.id, step.title, FAILED,
+                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
+                confirmed_by=confirmed_by,
+            )
             failure = getattr(exc, "failure", None)
             result = stop(FAILED, f"{step.title} failed: {exc}", step.id, failure,
                           str(getattr(exc, "kind", "") or ""), getattr(exc, "data", None))
             return _auto_rerun(root, result, failure, steps, state, confirm, on_progress,
-                               cancel, now, auto_run, say)
+                               cancel, now, auto_run, say, confirm_source)
         if outcome is False:
+            release_record.step(
+                root, step.id, step.title, FAILED,
+                started=step_started_iso, finished=now().isoformat(timespec="seconds"),
+                confirmed_by=confirmed_by,
+            )
             return stop(FAILED, f"{step.title} did not finish.", step.id)
         state.done.append(step.id)
         release_state.save(root, state)
-    report("Done", "Finished", now())
+        release_record.step(
+            root, step.id, step.title, DONE,
+            started=step_started_iso, finished=now().isoformat(timespec="seconds"),
+            confirmed_by=confirmed_by,
+        )
+    finished_at = now()
+    report("Done", "Finished", finished_at)
+    release_record.finish(root, finished=finished_at.isoformat(timespec="seconds"))
     state.running = False
     release_state.clear(root)
     return Result(DONE, "The release finished.")

@@ -57721,3 +57721,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ef1bbce299a94a968ed70414935d31a5 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T02:04:32.700Z"} -->
+
+## 2026-12-29 — Track working release record in .git/whyline-release/record.json and commit final sanitized record in after step
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SAF-1
+
+**Because:** Separates live per-step updates (preserved across resume) from the final committed docs/releases/v<version>.json, and guarantees every written string is redacted via security.secrets.scan_text with home paths replaced by ~
+
+**Rejected:**
+
+- Write directly to docs/releases/v<version>.json on every step — would leave partial dirty files in the working tree on failed or paused runs
+
+**Files:** src/whyline/release/record.py, src/whyline/release/engine.py, src/whyline/release/plan.py, src/whyline/release/config.py
+
+<!-- whyline-event: a99401a8108b437fbe4566d99f102bf3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T02:07:35.442Z"} -->
+
+## 2026-12-29 — SAF-1 passes test: all nine suite parts green and a real tmp-repo run behaved
+
+**Actor:** claude
+**Role:** tester
+**Task:** SAF-1
+
+**Because:** Real git repo in a temp folder: write_final wrote docs/releases/v1.2.3.json, committed 'chore: record release v1.2.3', redacted a token and home path, hashed the artifact; record=false wrote nothing; versions and load worked
+
+**Files:** src/whyline/release/record.py
+
+<!-- whyline-event: a4d564f8749149aaafdd68038d56b1c1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T02:25:50.921Z"} -->
+
+## 2026-12-29 — SAF-1 approved: release record module wired into engine and after step
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SAF-1
+
+**Because:** All nine suite parts pass (two parts rerun split after hitting the limit). Tests cover redaction, full run commit, resume keeping steps, confirm source per mode, artifact hashing, record=false, versions. Checks/security/targets/ci fields exist and are attachable via record.update but are not yet fed by the engine; accepted as later wiring, not required by this task's tests
+
+**Files:** src/whyline/release/record.py
+
+<!-- whyline-event: 498261afa16a48eb8d3da6910a46d823 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T03:18:58.325Z"} -->

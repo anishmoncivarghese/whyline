@@ -12,6 +12,7 @@ from pathlib import Path
 from whyline import cliargs, delivery, worktrees
 from whyline.raaid import store as raaid_store
 from whyline.release import github, notes, targets
+from whyline.release import record as release_record
 from whyline.release import source as source_mod
 from whyline.release import ready as release_ready
 from whyline.release import version as release_version
@@ -373,6 +374,7 @@ def build(
             run=run,
             say=say,
         )
+        release_record.update(root, notes=result.summary)
         written = notes.write(root, cfg, version, result.text)
         if written is not None and cfg.mode == "ask":
             say(f"Release notes written to {written}")
@@ -407,6 +409,7 @@ def build(
             code, lines = run_shell(command, root, lambda line: None)
             if code != 0:
                 say(f"Warning: after command failed ({code}): {command}")
+        release_record.write_final(root, cfg, version, run=run)
         candidates = cleanup_candidates(root, cfg, run=run)
         if not candidates.empty:
             say(candidates.summary())
