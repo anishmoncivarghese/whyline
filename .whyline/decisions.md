@@ -57962,3 +57962,93 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 039cfb88c0144e95bdde3dc8136982b6 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:19:35.415Z"} -->
+
+## 2026-12-29 — Implement workflow action pinning with line-preserving scanner and post-write verification
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SUP-1
+
+**Because:** A line-based scanner that tracks YAML block scalars and multi-line quotes avoids reformatting comments, anchors, odd spacing, and CRLF endings while never touching uses: inside strings or comments; post-write verification restores original bytes if any non-target line differs.
+
+**Rejected:**
+
+- PyYAML dump/load round-trip — destroys comments, anchors, odd spacing, and CRLF line endings
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: 3e281d91f22e47b687831fa3b709caf8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:21:40.204Z"} -->
+
+## 2026-12-29 — SUP-1 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-1
+
+**Because:** test_pins.py 9 passed; real run in tmp git repo with CRLF, odd spacing, local/docker/pinned/string/comment/block-scalar lines pinned only the 3 target lines and left unresolved tag; all nine suite parts passed
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: b920e9960d4c4abe854114c78a113cbd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:41:03.414Z"} -->
+
+## 2026-12-29 — SUP-1 rejected: quote heuristic hides real uses lines after an apostrophe
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SUP-1
+
+**Because:** A step name like 'Don't skip' leaves an odd single-quote count, so _scan_file enters in_quote and skips following uses: lines; scan returns [] and they are never pinned. Reproduced in tmp repo.
+
+**Rejected:**
+
+- Approve on passing tests — tests never include an apostrophe in plain scalars
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: 7499f8bef43a4e0d9c72f9bd01ef687c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:41:25.101Z"} -->
+
+## 2026-12-29 — Restrict multi-line quote tracking in pins._scan_file to YAML value starts
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SUP-1
+
+**Because:** Counting odd quotes across an entire line caused apostrophes in plain scalars or trailing comments (e.g. '- name: Don't skip') to hide subsequent uses: lines; only a quote immediately following ': ' or '- ' can open a multi-line YAML quoted scalar.
+
+**Rejected:**
+
+- Strip comments and still count odd quotes — still misclassifies apostrophes inside plain scalars
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: 58ed5e6dcd654c6681eb45f815c0b8e4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T12:42:26.664Z"} -->
+
+## 2026-12-29 — SUP-1 passes testing (round 5)
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-1
+
+**Because:** Apostrophe in plain scalar no longer hides later uses: lines; real tmp git repo run with CRLF, multi-line quotes, block scalar, local/docker/pinned/unresolved: only 2 target lines changed, EOLs kept. test_pins 10 passed; nine suite parts passed (test_perf timing flake under load passed alone)
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: 65bcc4246f3f4840a615355a6ef9ca41 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T13:01:14.653Z"} -->
+
+## 2026-12-29 — SUP-1 approved: pins scan/resolve/plan/diff/apply meet the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SUP-1
+
+**Because:** Code matches the spec (uses lines only, CRLF kept, local/docker skipped, unresolved left, apply verifies and restores); apostrophe fix limits quote tracking to YAML value starts; test_pins 10 passed; tester ran all nine suite parts on this same tree
+
+**Files:** src/whyline/release/pins.py
+
+<!-- whyline-event: 8c47cae48b6740baad278296dd796ff3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T13:01:35.880Z"} -->
