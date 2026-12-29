@@ -146,6 +146,10 @@ def _project_url(name: str) -> str:
     return f"https://pypi.org/pypi/{name}/json"
 
 
+def _provenance_url(name: str, version: str, filename: str) -> str:
+    return f"https://pypi.org/integrity/{name}/{version}/{filename}/provenance"
+
+
 class PyPITarget:
     key = KEY
     title = "PyPI"
@@ -212,14 +216,63 @@ class PyPITarget:
         return [Step(KEY, "Publish to PyPI", False, lambda: self._published(root, version),
                      wait)]
 
+    def _fetch_version(self, name: str, version: str) -> tuple[int, dict | None]:
+        url = _version_url(name, version)
+        if self._get is None:
+            return http_json(url)
+        result = self._get(url)
+        if isinstance(result, tuple) and len(result) == 2:
+            return int(result[0]), (result[1] if isinstance(result[1], dict) else None)
+        if isinstance(result, dict):
+            return 200, result
+        return int(result), None
+
+    def _status_code(self, url: str) -> int:
+        result = self.get(url)
+        if isinstance(result, tuple) and len(result) >= 1:
+            return int(result[0])
+        if isinstance(result, dict):
+            return 200
+        return int(result)
+
+    def _check_attestations(self, name: str, version: str, data: dict | None) -> str:
+        """Check PyPI provenance for each release file; returns a warning or empty string."""
+        if not isinstance(data, dict):
+            return ""
+        urls = data.get("urls")
+        if not isinstance(urls, list) or not urls:
+            return ""
+        missing: list[str] = []
+        for entry in urls:
+            if not isinstance(entry, dict):
+                continue
+            filename = entry.get("filename")
+            if not isinstance(filename, str) or not filename:
+                continue
+            try:
+                status = self._status_code(_provenance_url(name, version, filename))
+            except OSError:
+                status = 0
+            if status != 200:
+                missing.append(filename)
+        if not missing:
+            return ""
+        return f"Warning: missing PyPI attestations for {', '.join(missing)}"
+
     def verify(self, root: Path, cfg: ReleaseConfig, version: str, *,
                run: Run, fetch: Fetch) -> tuple[bool, str]:
         """Wait up to 5 minutes for the version to appear: PyPI's index lags the upload."""
         root = Path(root)
+        name = project_name(root)
         waited = 0.0
         while True:
-            if self._published(root, version):
-                return True, ""
+            if name:
+                try:
+                    status, data = self._fetch_version(name, version)
+                except OSError:
+                    status, data = 0, None
+                if status == 200:
+                    return True, self._check_attestations(name, version, data)
             if waited >= VERIFY_SECONDS:
                 return False, f"{version} is not on PyPI after 5 minutes"
             self._sleep(POLL_SECONDS)

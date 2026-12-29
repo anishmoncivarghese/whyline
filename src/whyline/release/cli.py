@@ -16,6 +16,7 @@ from whyline.release import ready as release_ready
 from whyline.release import recover as release_recover
 from whyline.release import rehearse as release_rehearse
 from whyline.release import resolve as release_resolve
+from whyline.release import sbom as release_sbom
 from whyline.release import setup_github
 from whyline.release import state as release_state
 from whyline.release import version as release_version
@@ -30,7 +31,7 @@ EXIT_USAGE = 2
 NOTES_PREVIEW_LINES = 40
 
 VERBS = ("check", "run", "status", "resume", "why", "rerun", "ask", "setup", "settings",
-         "notes", "resolve", "recover")
+         "notes", "resolve", "recover", "sbom")
 
 
 CONFIRM_VIA = ("terminal", "telegram")
@@ -118,6 +119,9 @@ def build_parser() -> argparse.ArgumentParser:
                          help="deprecate the version on npm")
     recover.add_argument("--patch", action="store_true",
                          help="show patch base info and start the next patch release")
+    sbom_p = sub.add_parser("sbom", help="Write a CycloneDX 1.5 SBOM for this project")
+    sbom_p.add_argument("--out", type=Path, default=Path("dist-sbom"), metavar="DIR",
+                        help="output directory (default: dist-sbom)")
     recover.add_argument("--yes", action="store_true", help="do not ask")
     return parser
 
@@ -1177,10 +1181,26 @@ def _recover(args, root: Path, cfg) -> int:
     return EXIT_OK
 
 
+def _sbom(args, root: Path, cfg) -> int:
+    name = pypi_target.project_name(root) or root.name
+    try:
+        version = release_version.current(root, cfg)
+    except release_version.VersionError:
+        version = "0.0.0"
+    out_dir = args.out if args.out.is_absolute() else root / args.out
+    written = release_sbom.write(root, name, version, out_dir)
+    try:
+        shown = written.relative_to(root).as_posix()
+    except ValueError:
+        shown = str(written)
+    print(shown)
+    return EXIT_OK
+
+
 _HANDLERS = {"check": _check, "run": _run, "status": _status, "resume": _resume,
              "why": _why, "rerun": _rerun, "ask": _ask_agent,
              "setup": _setup, "settings": _settings, "notes": _notes, "resolve": _resolve,
-             "recover": _recover}
+             "recover": _recover, "sbom": _sbom}
 
 
 def run(args: argparse.Namespace) -> int:

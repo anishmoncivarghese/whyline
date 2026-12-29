@@ -515,6 +515,8 @@ class ReleaseScreen(ModalScreen):
             self._preview_wf_permissions(button_id, self._wf_perm_buttons[button_id])
         elif button_id == "rs-wf-dependabot":
             self._preview_wf_dependabot()
+        elif button_id == "rs-wf-attest":
+            self._preview_wf_attest()
         elif button_id == "rs-wf-apply":
             self._apply_wf_pending()
         elif button_id == "rs-wf-cancel":
@@ -743,6 +745,7 @@ class ReleaseScreen(ModalScreen):
         unpinned = [u for u in release_pins.scan(self.root) if u.applicable and not u.pinned]
         perm_findings = release_pins.permissions(self.root)
         dep_text = release_workflows.dependabot_text(self.root)
+        attest_plan = release_workflows.plan_attestations(self.root)
         with Vertical(id="rs-workflows"):
             yield Label("Workflows")
             with Vertical(id="rs-wf-list"):
@@ -771,7 +774,15 @@ class ReleaseScreen(ModalScreen):
                     with Horizontal(classes="rs-wf-row", id="rs-wf-row-dependabot"):
                         yield Static(dep_label, id="rs-wf-text-dependabot", markup=False)
                         yield Button("Add…", id="rs-wf-dependabot")
-                if not unpinned and not perm_findings and not dep_text:
+                if attest_plan is not None:
+                    with Horizontal(classes="rs-wf-row", id="rs-wf-row-attest"):
+                        yield Static(
+                            "Your publish workflow doesn't attest its files",
+                            id="rs-wf-text-attest",
+                            markup=False,
+                        )
+                        yield Button("Show the change", id="rs-wf-attest")
+                if not unpinned and not perm_findings and not dep_text and attest_plan is None:
                     yield Static("Workflows look good.", id="rs-wf-empty", markup=False)
             with Vertical(id="rs-wf-diff-box", classes="-hidden"):
                 yield Static("", id="rs-wf-diff-title", markup=False)
@@ -785,6 +796,7 @@ class ReleaseScreen(ModalScreen):
         self._wf_pending = pending
         self.query_one("#rs-wf-diff-title", Static).update(title)
         self.query_one("#rs-wf-diff-view", TextArea).load_text(diff_text)
+        self.query_one("#rs-wf-apply", Button).remove_class("-hidden")
         self.query_one("#rs-wf-diff-box", Vertical).remove_class("-hidden")
         self.query_one("#rs-wf-msg", Static).update("")
 
@@ -818,6 +830,23 @@ class ReleaseScreen(ModalScreen):
             return
         self._show_wf_diff("Dependabot", diff_text, ("dependabot", None))
 
+    def _preview_wf_attest(self) -> None:
+        plan = release_workflows.plan_attestations(self.root)
+        if plan is None:
+            self.query_one("#rs-wf-msg", Static).update("Publish workflow already attests its files.")
+            return
+        if plan.can_apply:
+            self._show_wf_diff(f"Attest {plan.file.name}", plan.diff, ("attest", plan))
+            return
+        self._wf_pending = None
+        self.query_one("#rs-wf-diff-title", Static).update(
+            f"Add these lines to {plan.file.name} by hand"
+        )
+        self.query_one("#rs-wf-diff-view", TextArea).load_text(plan.manual_lines)
+        self.query_one("#rs-wf-apply", Button).add_class("-hidden")
+        self.query_one("#rs-wf-diff-box", Vertical).remove_class("-hidden")
+        self.query_one("#rs-wf-msg", Static).update("")
+
     def _apply_wf_pending(self) -> None:
         if self._wf_pending is None:
             return
@@ -846,6 +875,12 @@ class ReleaseScreen(ModalScreen):
                 changed_files = [written.relative_to(self.root).as_posix()]
             self.query_one("#rs-wf-text-dependabot", Static).update("✓ Dependabot added (done)")
             self.query_one("#rs-wf-dependabot", Button).add_class("-hidden")
+        elif kind == "attest":
+            plan = payload
+            written = release_workflows.apply_attestations(self.root, plan)
+            changed_files = [written.relative_to(self.root).as_posix()]
+            self.query_one("#rs-wf-text-attest", Static).update("✓ Publish workflow attests its files (done)")
+            self.query_one("#rs-wf-attest", Button).add_class("-hidden")
         if changed_files:
             self.query_one("#rs-wf-msg", Static).update(
                 f"Changed {', '.join(changed_files)}; commit it with your next change."

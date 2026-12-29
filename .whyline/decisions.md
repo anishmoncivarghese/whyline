@@ -58108,3 +58108,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 9d68c0c1136044d3bdf7f538340b70a6 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T14:02:47.746Z"} -->
+
+## 2026-12-29 — Use SHA-pinned pypa/gh-action-pypi-publish with attestations: true in release-pypi.yml
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SUP-3
+
+**Because:** Installed uv publish only has --no-attestations (no explicit attestations flag), and existing tests assert pypa/gh-action-pypi-publish is present in the PyPI template
+
+**Rejected:**
+
+- uv publish --trusted-publishing always — no explicit attestations flag in installed uv and would break existing template assertions
+
+**Files:** src/whyline/release/templates/release-pypi.yml
+
+<!-- whyline-event: eaf5932cedc74509b984e5d40f88869e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T14:10:53.369Z"} -->
+
+## 2026-12-29 — SUP-3 passes testing (round 2)
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-3
+
+**Because:** All nine suite parts exit 0; real tmp git repo run: sbom.write gave one component per dep (npm scoped purl %40scope, pypi deduped) and 'whyline release sbom --out' wrote the file
+
+**Files:** src/whyline/release/sbom.py
+
+<!-- whyline-event: e516c0827d38413f8941cece20db7309 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T14:26:03.180Z"} -->
+
+## 2026-12-29 — SUP-3 approved (round 3)
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SUP-3
+
+**Because:** All nine suite parts exit 0; sbom.build/write give CycloneDX 1.5 with deduped pypi/npm purls; template has SHA-pinned attestations, attest-build-provenance and SBOM upload; plan_attestations gives diff or manual lines; verify only warns on missing provenance; CLI sbom --out works
+
+**Files:** src/whyline/release/sbom.py
+
+<!-- whyline-event: 65b9652812ca422e9c068d3e348942ba -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T14:51:16.575Z"} -->
