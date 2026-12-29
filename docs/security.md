@@ -1,10 +1,10 @@
 # Security
 
-Whyline checks a release for leaked secrets, vulnerable dependencies and
-unwanted files before anything is pushed. **Nothing needs installing**: the
-scanner is built in. Everything here is also in `whyline console`
-(**Release → Security…** and **Release → Set up → Security**); the CLI is for
-scripts.
+Whyline checks a release for leaked secrets, vulnerable dependencies,
+dependency licences, risky Python code patterns and unwanted files before
+anything is pushed. **Nothing needs installing**: the scanners are built in.
+Everything here is also in `whyline console` (**Release → Security…** and
+**Release → Set up → Security**); the CLI is for scripts.
 
 ## What each check looks at
 
@@ -12,6 +12,8 @@ scripts.
 | --- | --- | --- |
 | **Secrets** | The lines added by the commits about to be pushed (`origin/<branch>..HEAD`): API keys, tokens, private keys. Also `.env`-style files. | `secrets` |
 | **Dependencies** | Pinned versions in `uv.lock`, `poetry.lock`, `requirements*.txt`, `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock`, checked against known vulnerabilities. Unpinned requirements are listed as "not checked". | `dependencies` |
+| **Licences** | Dependency licences read and normalised from local metadata and lockfiles, flagging licences matching `flag_licences` (default `GPL`, `AGPL`, `LGPL`, `SSPL`, `unknown`). Always low-severity warnings; never blocks. | `licences`, `flag_licences` |
+| **Code** | Built-in AST check on Python files for 10 common security issues (see [Code check](#code-check)). | `code` |
 | **Package contents** | The files each package would really publish: the wheel and sdist from `uv build`, `npm pack --dry-run`, and the Docker build context (a missing `.dockerignore` is a warning). Secrets inside them and files such as `.env`, `*.pem`, `*.key`, `id_rsa`, `.npmrc` with a token and `credentials.toml` are flagged. | `contents` |
 
 The release scan covers only the unpushed commits plus the package contents,
@@ -34,7 +36,7 @@ reached, the result depends on the dependencies setting: with `block` or
 "✗ security scan failed: could not reach OSV.dev"; with `warn` it is a note
 ("could not reach OSV.dev"). It never passes silently.
 
-The secret and contents checks run entirely on your machine.
+The secret, code, licence and contents checks run entirely on your machine.
 
 ## Settings and defaults
 
@@ -45,19 +47,31 @@ In **Release → Set up → Security**, or the `[security]` table of
 | --- | --- | --- |
 | `secrets` | `block`, `warn`, `off` | `block` |
 | `dependencies` | `block`, `block-high`, `warn`, `off` | `block-high` (blocks high and critical, warns on the rest) |
+| `licences` | `warn`, `off` | `warn` (always warns, never blocks) |
+| `flag_licences` | list of licence prefixes | `["GPL", "AGPL", "LGPL", "SSPL", "unknown"]` |
+| `code` | `block-high`, `warn`, `off` | `warn` (`block-high` blocks high severity, warns on the rest) |
 | `contents` | `block`, `warn`, `off` | `block` |
-| `pre_commit` | `true`, `false` | `false` (Check every commit) |
-| `audit` | `off`, `warn`, `block-confirmed` | `off` |
+| `pre_commit` | `true`, `false` | `true` (Check every commit) |
+| `audit` | `off`, `warn`, `block-confirmed` | `warn` |
+| `audit_scope` | `changed`, `full` | `changed` |
 | `skip_paths` | list of glob patterns | `["tests/**/fixtures/**"]` |
 | `history_scanned` | date, set by Scan history | empty |
 
-`skip_paths` only applies to the dependency scan: lockfiles under a matching
-path are not read, so a deliberately vulnerable fixture does not block a
-release. The secrets and package-contents scans ignore it, so a real secret in
-a test file still blocks. Edit it in Security settings.
+**Existing repositories keep their settings.** These defaults apply when a
+repository saves its first `[security]` configuration in `.whyline/release.toml`.
+Repositories that already have a `.whyline/release.toml` keep their existing
+values (including `pre_commit = false` or `audit = "off"` if previously saved);
+whyline never overwrites them or installs a hook behind your back.
+
+`skip_paths` applies to the dependency, licence, code and changed-file audit
+scans: matching paths are skipped, so a deliberately vulnerable fixture does not
+block a release. The secrets and package-contents scans ignore it, so a real
+secret in a test file still blocks. Edit it in Security settings.
 
 The Release **Ready** check gains a Security item: ✓ with "no findings" or
-"N warnings", or ✗ with the number of blocking findings by kind.
+"N warnings", or ✗ with the number of blocking findings by kind. When new
+dependencies were added since the latest tag, Ready also shows an informational
+`New dependencies since <tag>` item with each dependency's licence.
 
 ## Allow versus Ignore once
 
@@ -101,15 +115,73 @@ and create a new one first; rewriting history is optional and only tidies up.
 
 ## Check every commit
 
-Optional. **Check every commit** (`whyline security hook install`) writes a
-`pre-commit` hook that scans the staged changes for blocking secrets, so a
+On by default for new repositories (`pre_commit = true`). When a repository
+saves its first `[security]` table in `.whyline/release.toml`, whyline installs
+a `pre-commit` hook that scans the staged changes for blocking secrets, so a
 key is stopped before it reaches even a local commit, the relay's included.
-It skips dependencies and contents so it stays fast, and prints only masked
-values. A hook that is not whyline's is never overwritten: whyline shows the
-line to add yourself, with **Copy**. `whyline security hook uninstall` removes
-only its own hook. When the hook stops a relay commit, the relay pauses with
-the task kept and the hook's output in the pause message. A secrets setting of
-`off` makes the hook exit at once.
+It skips dependencies, code and contents so it stays fast, and prints only
+masked values. A hook that is not whyline's is never overwritten: whyline shows
+the line to add yourself, with **Copy**. Existing repositories that already
+have a `[security]` table keep their saved setting; if the hook is off and no
+other hook is installed, **Release → Set up → Security** offers **Turn on**.
+
+**Turning it off:** untick **Check every commit** in **Release → Set up →
+Security** and press **Save**, set `pre_commit = false` in
+`.whyline/release.toml`, or run `whyline security hook uninstall` (which
+removes only whyline's own hook). A `secrets` setting of `off` also makes the
+hook exit at once.
+
+**When the hook stops a relay:** the relay pauses with the task kept and the
+hook's masked output in the pause message (the secret value is never shown).
+Opening **Resolve** in the console shows the file, line and rule, and offers:
+
+- **Allow…** — asks for a required reason, saves the finding's fingerprint to
+  `.whyline/security-allow.toml`, and resumes the relay. Denied files such as
+  `.env` or private key files cannot be allowed and must be removed instead.
+- **Open file** — opens the file at the finding's line in the Files pane.
+- **Ask an agent to remove it** — asks an agent to help remove the secret.
+
+## Code check
+
+Built-in AST check for Python files (`code = "warn"` by default; set to
+`block-high` to block high-severity findings or `off` to disable). Files larger
+than 1 MB and paths matching `skip_paths` are skipped.
+
+| Rule | Severity | Flags |
+| --- | --- | --- |
+| `shell-true` | high | `subprocess` with `shell=True` or dynamic command string |
+| `eval-exec` | high | Dynamic `eval` or `exec` call |
+| `unsafe-load` | high | Unsafe deserialisation (`pickle`, `yaml.load` without `SafeLoader`, etc.) |
+| `no-verify` | high | TLS certificate verification disabled (`verify=False`) |
+| `sql-format` | medium | SQL query built with string formatting or concatenation |
+| `weak-hash` | medium | MD5 or SHA1 used for sensitive data (passwords, tokens, secrets, signing) |
+| `mktemp` | medium | Insecure `tempfile.mktemp` usage |
+| `bind-all` | low | Service bound to all interfaces (`0.0.0.0`) |
+| `assert-auth` | low | Security check implemented with `assert` (stripped under `-O`) |
+| `unparsed` | low | Python file with a syntax error that could not be parsed |
+
+**Inline allow:** add `# whyline: allow <rule-id> <reason>` on the flagged line
+(or the closing line of a multi-line call). A reason is required; without one,
+the comment is ignored.
+
+```python
+subprocess.run(cmd, shell=True)  # whyline: allow shell-true user-configured shell command
+```
+
+## Licence check
+
+Reads and normalises dependency licences from local package metadata and
+lockfiles (`licences = "warn"` by default; set to `off` to disable). Any
+normalised licence matching a prefix in `flag_licences` (default `GPL`,
+`AGPL`, `LGPL`, `SSPL`, `unknown`) is reported as a low-severity warning under
+Dependencies. Licence warnings **never block** a release, even when
+`dependencies = "block"`.
+
+When dependencies have been added since the latest git tag, the Release
+**Ready** check also shows an informational `New dependencies since <tag>` item
+listing each new package and its licence. From a terminal, run
+`whyline security licences` to list flagged licences, or
+`whyline security licences --all` to list every dependency.
 
 ## GitHub protection
 
@@ -122,12 +194,18 @@ local scan, which runs before anything is pushed.
 
 ## Deep audit
 
-Off by default and on demand: **Security… → Audit → Run deep audit**, or
-`whyline security audit [--agent NAME]`. Your **main agent** reads the
+On demand via **Security… → Audit → Run deep audit**, or
+`whyline security audit [--agent NAME] [--full]`. Your **main agent** reads the
 repository using a multi-phase method (reconnaissance, hunting, validation,
 reporting) with playbooks for AI and agent tooling, supply chain, web and
 auth, resource exhaustion, data isolation and desktop IPC.
 
+- **Scope (`audit_scope`).** Defaults to `changed`: audits only files changed
+  since the base ref, ordered by diff and capped at 60 files (skipping deleted
+  and binary files, symlinks outside the repository, and `skip_paths`; falls
+  back to `full` when there is no base ref). Set `audit_scope = "full"` in
+  **Security… → Audit** or via `whyline security settings audit-scope full` to
+  audit the whole repository, or pass `--full` for a single CLI run.
 - **Cost.** It can take a long time and **many tokens** from your plan, and
   has no timeout beyond your own setting. It falls back to your backup agents
   only on a limit or sign-in failure.
@@ -138,10 +216,11 @@ auth, resource exhaustion, data isolation and desktop IPC.
 - **Output.** Reports go to `~/.whyline/security/audits/<repo-name>/run-<N>/`
   (`findings.json`, `REPORT.md`), never into the repository. Output that does
   not match the schema is kept, and the report shows the first errors.
-- **Gate.** With `audit = "warn"`, confirmed findings from the latest run show
-  as warnings. With `block-confirmed`, confirmed high or critical findings
-  block; with no run yet it asks you to run one first. `needs_validation`
-  never blocks, and rejected findings are only counted.
+- **Gate.** Defaults to `audit = "warn"` for new configs (existing configs keep
+  their saved value): confirmed findings from the latest run show as warnings.
+  With `block-confirmed`, confirmed high or critical findings block; with no
+  run yet it asks you to run one first. `needs_validation` never blocks, and
+  rejected findings are only counted.
 
 ## Optional tools
 
@@ -158,7 +237,9 @@ whyline security scan [--staged | --history | --all] [--json]
 whyline security allow <fingerprint> --reason TEXT
 whyline security status
 whyline security hook install | uninstall | status
-whyline security audit [--agent NAME]
+whyline security audit [--agent NAME] [--full]
+whyline security settings audit-scope changed | full
+whyline security licences [--all]
 ```
 
 `scan` exits 1 when anything blocks.

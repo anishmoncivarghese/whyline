@@ -142,11 +142,14 @@ idea → brainstorm → spec and plan → implement → test → review → veri
   [docs/release.md](docs/release.md).
 - **Security checks** run in the Release gate with nothing to install: secrets
   in the commits about to be pushed, vulnerable dependencies (only public
-  package names and versions go to OSV.dev) and the files each package would
-  publish. Test fixtures are skipped by `skip_paths`, and a fake secret in a
-  test can be allowed with one reason. Optional pre-commit hook, GitHub
-  protection and a deep audit. See
-  [docs/security.md](docs/security.md).
+  package names and versions go to OSV.dev), dependency licences (local, never
+  blocks), a built-in 10-rule Python AST code check (with `# whyline: allow
+  <rule> <reason>`), and the files each package would publish. New repositories
+  enable the pre-commit secret hook (with Resolve options if it stops a relay)
+  and changed-file deep audit by default, while existing repositories keep
+  their saved settings. Test fixtures are skipped by `skip_paths`, and a fake
+  secret in a test can be allowed with one reason. GitHub protection is also
+  built in. See [docs/security.md](docs/security.md).
 - **Files** shows the agent's current output, the live plan, the whole
   repository, a read-only **Chat** tab, and the **RAAID** tab (risks,
   assumptions, actions, issues and dependencies, including Relay's **Issues**

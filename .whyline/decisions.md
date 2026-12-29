@@ -57695,3 +57695,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 852a59bbbd1e49558d0cebe0b99dec18 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T01:10:27.303Z"} -->
+
+## 2026-12-29 — Pass SEA-6 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-6
+
+**Because:** Only README.md, docs/release.md, docs/security.md changed; documented CLI commands (security settings audit-scope, licences [--all], audit --full) and all 10 code rule ids exist in src; all nine suite parts exit 0.
+
+**Files:** docs/security.md
+
+<!-- whyline-event: e15afd0598ee4e6bb18a24d4c729bc79 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T02:04:17.552Z"} -->
+
+## 2026-12-29 — Approve SEA-6 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SEA-6
+
+**Because:** Diff limited to README.md, docs/release.md, docs/security.md; covers hook and turning it off, relay stop and Resolve options, code rules and inline allow, audit scope, licence check, existing repos keep settings; tester verified commands and rule ids against src and ran all nine suite parts. Docs-only, so the full-suite exemption applies.
+
+**Files:** docs/security.md
+
+<!-- whyline-event: ef1bbce299a94a968ed70414935d31a5 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T02:04:32.700Z"} -->

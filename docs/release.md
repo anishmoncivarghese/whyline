@@ -345,12 +345,19 @@ Yes.
 ### Security checks
 
 Before anything is pushed, Ready gains a **Security** item: it scans the
-commits about to be pushed for secrets, checks dependencies against OSV.dev and
+commits about to be pushed for secrets, checks dependencies against OSV.dev,
+checks dependency licences locally, runs a built-in Python AST code check, and
 inspects the files each package would publish. Secrets and package contents
-block by default; dependencies block on high or critical. Open **Security…**
+block by default; dependencies block on high or critical; code and licence
+checks warn by default (licence warnings never block). Ready also shows an
+informational `New dependencies since <tag>` item with each new package's
+licence. New repositories enable the pre-commit secret hook (`pre_commit = true`)
+and changed-file deep audit (`audit = "warn"`, `audit_scope = "changed"`) by
+default; existing repositories keep their saved settings. Open **Security…**
 to Fix, Ignore once or Allow a finding. Settings, what leaves your Mac, Scan
-history, Check every commit, GitHub protection and the optional deep audit are
-in [docs/security.md](security.md).
+history, Check every commit (and turning it off), the code check's rules and
+inline allow, licence checking, GitHub protection and the deep audit are in
+[docs/security.md](security.md).
 
 ## When CI fails
 
