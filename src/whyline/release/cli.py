@@ -12,6 +12,7 @@ from whyline.release import config as release_config
 from whyline.release import conflicts as release_conflicts
 from whyline.release import engine, github, pins as release_pins, plan as release_plan
 from whyline.release import notes as release_notes
+from whyline.release import projectfiles as release_projectfiles
 from whyline.release import ready as release_ready
 from whyline.release import recover as release_recover
 from whyline.release import rehearse as release_rehearse
@@ -77,6 +78,13 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--dependabot", action="store_true",
                     help="create or extend .github/dependabot.yml")
     wf.add_argument("--yes", action="store_true", help="do not ask")
+    sec_md = setup_sub.add_parser("security-md", help="Create SECURITY.md")
+    sec_md.add_argument("--contact", default="", help="security contact (email or URL)")
+    sec_md.add_argument("--private-reporting", action="store_true",
+                        help="use GitHub private vulnerability reporting")
+    sec_md.add_argument("--yes", action="store_true", help="do not ask")
+    cl = setup_sub.add_parser("changelog", help="Build CHANGELOG.md from release notes")
+    cl.add_argument("--yes", action="store_true", help="do not ask")
     resume = sub.add_parser("resume", help="Continue a stopped release")
     resume.add_argument("--yes", action="store_true", help="do not ask")
     _add_confirm_via(resume)
@@ -697,6 +705,42 @@ def _setup_workflows(args, root: Path, cfg) -> int:
     return EXIT_OK
 
 
+def _setup_security_md(args, root: Path, cfg) -> int:
+    contact = (args.contact or "").strip()
+    if not args.private_reporting and not contact:
+        _err('security-md needs --contact "<text>" (or --private-reporting)')
+        return EXIT_USAGE
+    text = release_projectfiles.security_text(contact, private_reporting=args.private_reporting)
+    print(text, end="")
+    stop = _go_ahead(args, "Write SECURITY.md?")
+    if stop is not None:
+        return stop
+    written = release_projectfiles.write_security_md(root, text)
+    print(f"Created {written.relative_to(root).as_posix()}; commit it with your next change.")
+    return EXIT_OK
+
+
+def _setup_changelog(args, root: Path, cfg) -> int:
+    target, is_foreign = release_projectfiles.changelog_target(root)
+    if is_foreign:
+        print(
+            "CHANGELOG.md was not written by whyline and will not be overwritten; "
+            f"offering {target.name} instead."
+        )
+    text = release_projectfiles.changelog(root, cfg)
+    print(text, end="")
+    stop = _go_ahead(args, f"Write {target.name} and keep it updated?")
+    if stop is not None:
+        return stop
+    written = release_projectfiles.write_changelog(root, cfg)
+    release_config.save(root, replace(cfg, changelog=True))
+    print(
+        f"Created {written.relative_to(root).as_posix()} and enabled changelog updates; "
+        "commit it with your next change."
+    )
+    return EXIT_OK
+
+
 def _setup(args, root: Path, cfg) -> int:
     if args.setup_target == "protect":
         return _setup_protect(args, root, cfg)
@@ -704,6 +748,10 @@ def _setup(args, root: Path, cfg) -> int:
         return _setup_unprotect(args, root, cfg)
     if args.setup_target == "workflows":
         return _setup_workflows(args, root, cfg)
+    if args.setup_target == "security-md":
+        return _setup_security_md(args, root, cfg)
+    if args.setup_target == "changelog":
+        return _setup_changelog(args, root, cfg)
     current = setup_github.status(root)
     print(f"GitHub CLI: {'installed' if current.gh_installed else 'not installed'}")
     if current.signed_in:

@@ -58194,3 +58194,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ebc8e99a79f14007a836f02a6b2f4b89 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T15:24:39.750Z"} -->
+
+## 2026-12-29 — Wrap the commit step in plan.py to write CHANGELOG.md with a marker comment
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SUP-5
+
+**Because:** Wrapping the commit step in plan.py keeps github.py untouched while ensuring CHANGELOG.md (or CHANGELOG.whyline.md if a foreign CHANGELOG.md exists) is written with the new version and staged in the same commit as the version bump when ReleaseConfig.changelog is True
+
+**Rejected:**
+
+- Edit github.py directly — the task specifically scopes the commit-step change to plan.py
+
+**Files:** src/whyline/release/plan.py
+
+<!-- whyline-event: bed4ff274e99413880e53c55196e6c04 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T15:29:00.375Z"} -->
+
+## 2026-12-29 — SUP-5 passes testing (round 2)
+
+**Actor:** claude
+**Role:** tester
+**Task:** SUP-5
+
+**Because:** All nine suite parts exit 0; task tests (14) pass; real run in tmp git repo: changelog newest first with titles removed, SECURITY.md written only on --yes, foreign CHANGELOG.md left alone with CHANGELOG.whyline.md offered, declined prompt writes nothing
+
+**Files:** src/whyline/release/projectfiles.py
+
+<!-- whyline-event: 431083bf9fe04f5b807517d18c088278 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T15:44:52.608Z"} -->
+
+## 2026-12-29 — SUP-5 approved (round 3)
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SUP-5
+
+**Because:** Diff matches task: security_text/changelog/marker/foreign-file handling, commit step wraps write_changelog only when cfg.changelog, console and CLI ask before writing; 14 task tests and all nine suite parts exit 0
+
+**Files:** src/whyline/release/projectfiles.py
+
+<!-- whyline-event: 76695070dcbe4470b6e74b7677932cc2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T16:00:14.023Z"} -->

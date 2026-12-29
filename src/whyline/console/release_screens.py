@@ -28,6 +28,7 @@ from whyline.release import conflicts as release_conflicts
 from whyline.release import notes as release_notes
 from whyline.release import pins as release_pins
 from whyline.release import plan as release_plan
+from whyline.release import projectfiles as release_projectfiles
 from whyline.release import ready as release_ready
 from whyline.release import record as release_record
 from whyline.release import recover as release_recover
@@ -135,16 +136,16 @@ class ReleaseScreen(ModalScreen):
     .-hidden { display: none; }
     /* The tab content sits right under the tab bar, and a row with no status is one line. */
     #release-box TabPane { padding: 0; }
-    .rs-row, .rs-wf-row, .rs-suggest-row { height: auto; }
-    .rs-row Static, .rs-wf-row Static, .rs-suggest-row Static { width: 1fr; padding: 0 1; height: auto; }
-    .rs-row Checkbox, .rs-row Button, .rs-wf-row Button, .rs-suggest-row Button { height: 1; border: none; min-width: 0; padding: 0 1; }
+    .rs-row, .rs-wf-row, .rs-suggest-row, .rs-pf-row { height: auto; }
+    .rs-row Static, .rs-wf-row Static, .rs-suggest-row Static, .rs-pf-row Static { width: 1fr; padding: 0 1; height: auto; }
+    .rs-row Checkbox, .rs-row Button, .rs-wf-row Button, .rs-suggest-row Button, .rs-pf-row Button { height: 1; border: none; min-width: 0; padding: 0 1; }
     #rs-checks, #rs-warn-checks, #rs-ci-ignore, #rs-after { height: 5; }
     #rs-gh { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
     #rs-pypi, #rs-npm, #rs-docker, #rs-brew, #rs-custom { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
     #rs-gh-code { text-style: bold; text-align: center; border: heavy $accent; padding: 1 2; }
     #rs-confirm { height: auto; }
-    #rs-workflows { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
-    #rs-wf-diff-view { height: 10; }
+    #rs-workflows, #rs-project-files { height: auto; border: round $primary; padding: 0 1; margin-top: 1; }
+    #rs-wf-diff-view, #rs-pf-security-preview, #rs-pf-changelog-preview { height: 10; }
     """
 
     def __init__(
@@ -411,6 +412,8 @@ class ReleaseScreen(ModalScreen):
         if event.input.id == "release-custom":
             self._invalidate()
             self._show_steps()
+        elif event.input.id == "rs-pf-security-contact":
+            self._update_security_md_preview()
 
     def _invalidate(self) -> None:
         """A different version needs its own check; Start waits for it."""
@@ -532,6 +535,18 @@ class ReleaseScreen(ModalScreen):
         elif button_id in self._suggest_add_buttons:
             idx, suggestion = self._suggest_add_buttons[button_id]
             self._add_suggestion(idx, suggestion)
+        elif button_id == "rs-pf-security-add":
+            self._open_security_md_box()
+        elif button_id == "rs-pf-security-create":
+            self._create_security_md()
+        elif button_id == "rs-pf-security-cancel":
+            self.query_one("#rs-pf-security-box", Vertical).add_class("-hidden")
+        elif button_id == "rs-pf-changelog-build":
+            self._open_changelog_box()
+        elif button_id == "rs-pf-changelog-create":
+            self._create_changelog()
+        elif button_id == "rs-pf-changelog-cancel":
+            self.query_one("#rs-pf-changelog-box", Vertical).add_class("-hidden")
 
     def _recent_releases(self) -> list[str]:
         """Recent release versions from record.versions, falling back to git v* tags."""
@@ -751,6 +766,7 @@ class ReleaseScreen(ModalScreen):
             yield Static(HOOK_OFF_LINE, id="rs-sec-hook-offer", markup=False, classes="-hidden")
             yield Button("Turn on", id="rs-sec-hook-turn-on", classes="-hidden")
             yield from self._compose_workflows_setup()
+            yield from self._compose_project_files_setup()
             yield Static("", id="rs-status", markup=False)
             yield Button("Save", id="rs-save", variant="success")
 
@@ -959,6 +975,99 @@ class ReleaseScreen(ModalScreen):
                 f"Changed {', '.join(changed_files)}; commit it with your next change."
             )
 
+    def _compose_project_files_setup(self) -> ComposeResult:
+        has_sec = release_projectfiles.has_security_md(self.root)
+        cl_target, cl_foreign = release_projectfiles.changelog_target(self.root)
+        has_cl = cl_target.is_file()
+        with Vertical(id="rs-project-files"):
+            yield Label("Project files")
+            if not has_sec:
+                with Horizontal(classes="rs-pf-row", id="rs-pf-row-security"):
+                    yield Static("No SECURITY.md", id="rs-pf-text-security", markup=False)
+                    yield Button("Add…", id="rs-pf-security-add")
+                with Vertical(id="rs-pf-security-box", classes="-hidden"):
+                    yield Label("Security contact (email or URL)")
+                    yield Input("", placeholder="security@example.com",
+                                id="rs-pf-security-contact")
+                    yield Checkbox("Use GitHub private vulnerability reporting", False,
+                                   id="rs-pf-security-private")
+                    yield TextArea(
+                        release_projectfiles.security_text("", private_reporting=False),
+                        read_only=True,
+                        id="rs-pf-security-preview",
+                    )
+                    with Horizontal(classes="rs-pf-row"):
+                        yield Button("Create", id="rs-pf-security-create", variant="primary")
+                        yield Button("Cancel", id="rs-pf-security-cancel")
+            if not has_cl:
+                cl_label = (
+                    f"CHANGELOG.md was not written by whyline; offering {cl_target.name} instead"
+                    if cl_foreign
+                    else "No changelog"
+                )
+                with Horizontal(classes="rs-pf-row", id="rs-pf-row-changelog"):
+                    yield Static(cl_label, id="rs-pf-text-changelog", markup=False)
+                    yield Button("Build from release notes…", id="rs-pf-changelog-build")
+                with Vertical(id="rs-pf-changelog-box", classes="-hidden"):
+                    yield Static(cl_target.name, id="rs-pf-changelog-title", markup=False)
+                    yield TextArea("", read_only=True, id="rs-pf-changelog-preview")
+                    with Horizontal(classes="rs-pf-row"):
+                        yield Button("Create and keep it updated", id="rs-pf-changelog-create",
+                                     variant="primary")
+                        yield Button("Cancel", id="rs-pf-changelog-cancel")
+            if has_sec and has_cl:
+                yield Static("Project files look good.", id="rs-pf-empty", markup=False)
+            yield Static("", id="rs-pf-msg", markup=False)
+
+    def _open_security_md_box(self) -> None:
+        self._update_security_md_preview()
+        self.query_one("#rs-pf-security-box", Vertical).remove_class("-hidden")
+        self.query_one("#rs-pf-msg", Static).update("")
+
+    def _update_security_md_preview(self) -> None:
+        try:
+            contact = self.query_one("#rs-pf-security-contact", Input).value
+            private = self.query_one("#rs-pf-security-private", Checkbox).value
+            preview = self.query_one("#rs-pf-security-preview", TextArea)
+        except NoMatches:
+            return
+        preview.load_text(release_projectfiles.security_text(contact, private_reporting=private))
+
+    def _create_security_md(self) -> None:
+        contact = self.query_one("#rs-pf-security-contact", Input).value
+        private = self.query_one("#rs-pf-security-private", Checkbox).value
+        text = release_projectfiles.security_text(contact, private_reporting=private)
+        release_projectfiles.write_security_md(self.root, text)
+        self.query_one("#rs-pf-security-box", Vertical).add_class("-hidden")
+        self.query_one("#rs-pf-security-add", Button).add_class("-hidden")
+        self.query_one("#rs-pf-text-security", Static).update("✓ SECURITY.md created")
+        self.query_one("#rs-pf-msg", Static).update(
+            "Created SECURITY.md; commit it with your next change."
+        )
+
+    def _open_changelog_box(self) -> None:
+        target, _ = release_projectfiles.changelog_target(self.root)
+        text = release_projectfiles.changelog(self.root, self._collect())
+        self.query_one("#rs-pf-changelog-title", Static).update(target.name)
+        self.query_one("#rs-pf-changelog-preview", TextArea).load_text(text)
+        self.query_one("#rs-pf-changelog-box", Vertical).remove_class("-hidden")
+        self.query_one("#rs-pf-msg", Static).update("")
+
+    def _create_changelog(self) -> None:
+        cfg = self._collect()
+        written = release_projectfiles.write_changelog(self.root, cfg)
+        updated = replace(cfg, changelog=True)
+        release_config.save(self.root, updated)
+        self._cfg = updated
+        self._setup_base = updated
+        self._saved_form = updated
+        self.query_one("#rs-pf-changelog-box", Vertical).add_class("-hidden")
+        self.query_one("#rs-pf-changelog-build", Button).add_class("-hidden")
+        self.query_one("#rs-pf-text-changelog", Static).update(f"✓ {written.name} created")
+        self.query_one("#rs-pf-msg", Static).update(
+            f"Created {written.name} and enabled changelog updates; commit it with your next change."
+        )
+
     def _collect(self) -> release_config.ReleaseConfig:
         """The form as a config; unticked Custom drops the custom targets."""
         def box(name: str) -> bool:
@@ -1096,6 +1205,9 @@ class ReleaseScreen(ModalScreen):
             pass  # the popup closed while the check ran
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        if event.checkbox.id == "rs-pf-security-private":
+            self._update_security_md_preview()
+            return
         if not (event.checkbox.id or "").startswith("rs-t-"):
             return
         self._show_target_rows()

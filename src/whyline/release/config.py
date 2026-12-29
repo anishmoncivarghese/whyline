@@ -68,6 +68,7 @@ class ReleaseConfig:
     notes: str = "docs/releases/v{version}.md"
     notes_review: bool = True
     notes_reviewer: str = ""
+    changelog: bool = False
     record: bool = True
     version_files: tuple[str, ...] = ()
     after: tuple[str, ...] = ()
@@ -165,6 +166,7 @@ def parse(data: dict) -> ReleaseConfig:
         notes_reviewer=_str(
             release, "notes_reviewer", base.notes_reviewer, "release.notes_reviewer"
         ),
+        changelog=_bool(release, "changelog", base.changelog, "release.changelog"),
         record=_bool(release, "record", base.record, "release.record"),
         version_files=_strs(release, "version_files", base.version_files, "release.version_files"),
         after=_strs(release, "after", base.after, "release.after"),
@@ -244,6 +246,7 @@ def render(cfg: ReleaseConfig) -> str:
         f"notes = {_quote(cfg.notes)}",
         f"notes_review = {_flag(cfg.notes_review)}",
         f"notes_reviewer = {_quote(cfg.notes_reviewer)}",
+        f"changelog = {_flag(cfg.changelog)}",
         f"record = {_flag(cfg.record)}",
         f"version_files = {_list(cfg.version_files)}",
         f"after = {_list(cfg.after)}",

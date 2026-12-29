@@ -11,7 +11,7 @@ from pathlib import Path
 
 from whyline import cliargs, delivery, worktrees
 from whyline.raaid import store as raaid_store
-from whyline.release import github, notes, targets
+from whyline.release import github, notes, projectfiles, targets
 from whyline.release import record as release_record
 from whyline.release import source as source_mod
 from whyline.release import ready as release_ready
@@ -123,6 +123,10 @@ def changed_files(root: Path, cfg: ReleaseConfig) -> list[Path]:
     for name in ("uv.lock", "package-lock.json"):
         if (root / name).is_file():
             found.append(root / name)
+    if cfg.changelog:
+        target, _ = projectfiles.changelog_target(root)
+        if target.is_file():
+            found.append(target)
     return found
 
 
@@ -443,18 +447,38 @@ def build(
     if source_mod.should_bring_in_main(root, cfg, run=run):
         bring_step.append(Step("bring-in-main", "Bring in main", True, bring_done, bring))
 
+    gh_steps = github.build_steps(
+        root, cfg, version,
+        changed_files=lambda: changed_files(root, cfg),
+        notes_path=path, run=run, run_shell=run_shell, sleep=sleep, now=now,
+        on_progress=detail,
+    )
+    if cfg.changelog:
+        updated_gh_steps: list[Step] = []
+        for step in gh_steps:
+            if step.id == "commit":
+                orig_commit = step.run
+
+                def commit_with_changelog(
+                    cancel: threading.Event, _orig=orig_commit
+                ) -> object:
+                    projectfiles.write_changelog(
+                        root, cfg, extra_version=version, run=run
+                    )
+                    return _orig(cancel)
+
+                updated_gh_steps.append(replace(step, run=commit_with_changelog))
+            else:
+                updated_gh_steps.append(step)
+        gh_steps = updated_gh_steps
+
     steps = [
         *bring_step,
         # a bumped version means an earlier run passed Ready; the tree is dirty by design now
         Step("ready", "Check ready", False, version_done, check_ready),
         Step("version", f"Set version {version}", False, version_done, bump),
         Step("notes", "Write release notes", False, notes_done, write_notes),
-        *github.build_steps(
-            root, cfg, version,
-            changed_files=lambda: changed_files(root, cfg),
-            notes_path=path, run=run, run_shell=run_shell, sleep=sleep, now=now,
-            on_progress=detail,
-        ),
+        *gh_steps,
         *[step for target in chosen
           for step in target.steps(root, cfg, version, run=run, fetch=fetch)],
         *([Step("verify", "Verify the release", False, lambda: False, verify)]
