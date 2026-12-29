@@ -20,7 +20,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from whyline.gitdir import release_dir
-from whyline.security import audit, code, contents, deps, external, lockfiles, secrets
+from whyline.security import audit, code, contents, deps, external, licences, lockfiles, secrets
 from whyline.security import hook as security_hook
 from whyline.security import settings as st
 from whyline.security.findings import Finding
@@ -76,6 +76,7 @@ def run(
     branch: str = "main",
     now: Callable[[], datetime] = datetime.now,
     audit_base: Path | None = None,
+    metadata=None,
 ) -> ScanReport:
     if scope not in SCOPES:
         raise ValueError(f"scope must be one of {', '.join(SCOPES)}, not {scope!r}")
@@ -93,6 +94,8 @@ def run(
             found.extend(contents.check(root, run=run))
         if scope in ("release", "all") and settings.dependencies != "off":
             found.extend(_deps(root, settings, run, fetch, tools, now, report))
+        if scope in ("release", "all") and settings.licences != "off":
+            found.extend(_licences(root, settings, metadata=metadata))
         if scope in ("release", "all") and settings.code != "off":
             found.extend(_code(root, scope, settings, run, report))
         report.cancelled = bool(cancel_event is not None and cancel_event.is_set())
@@ -149,6 +152,11 @@ def _deps(root, settings, run, fetch, tools, now, report):
         report.notes.extend(notes)
         found = external.merge(found, outside)
     return found
+
+
+def _licences(root: Path, settings: SecuritySettings, *, metadata=None) -> list[Finding]:
+    lock = deps.without_skipped(lockfiles.read_report(root), settings.skip_paths)
+    return licences.check(root, lock.dependencies, settings.flag_licences, metadata=metadata)
 
 
 def _code(root: Path, scope: str, settings: SecuritySettings, run: Callable, report: ScanReport) -> list[Finding]:

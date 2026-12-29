@@ -17,12 +17,14 @@ CONTENTS = ("block", "warn", "off")
 AUDIT = ("off", "warn", "block-confirmed")
 AUDIT_SCOPE = ("changed", "full")
 CODE = ("block-high", "warn", "off")
+LICENCES = ("warn", "off")
 
 ALLOW_PATH = Path(".whyline") / "security-allow.toml"
 IGNORE_FILE = "security-ignore-once.json"
 
 _HIGH = ("critical", "high")
 DEFAULT_SKIP_PATHS = ("tests/**/fixtures/**",)
+DEFAULT_FLAG_LICENCES = ("GPL", "AGPL", "LGPL", "SSPL", "unknown")
 
 
 class SettingsError(ValueError):
@@ -39,6 +41,8 @@ class SecuritySettings:
     audit: str = "warn"
     audit_scope: str = "changed"
     code: str = "warn"
+    licences: str = "warn"
+    flag_licences: tuple[str, ...] = DEFAULT_FLAG_LICENCES
     skip_paths: tuple[str, ...] = DEFAULT_SKIP_PATHS
 
 
@@ -49,6 +53,7 @@ _CHOICES = {
     "audit": AUDIT,
     "audit_scope": AUDIT_SCOPE,
     "code": CODE,
+    "licences": LICENCES,
 }
 
 
@@ -61,6 +66,10 @@ def validate(settings: SecuritySettings) -> None:
         raise SettingsError("security.history_scanned must be a string")
     if not isinstance(settings.pre_commit, bool):
         raise SettingsError("security.pre_commit must be true or false")
+    if not isinstance(settings.flag_licences, tuple) or not all(
+        isinstance(p, str) for p in settings.flag_licences
+    ):
+        raise SettingsError("security.flag_licences must be a list of strings")
     if not isinstance(settings.skip_paths, tuple) or not all(
         isinstance(p, str) for p in settings.skip_paths
     ):
@@ -72,7 +81,7 @@ def parse(table: object) -> SecuritySettings:
         raise SettingsError("security must be a table")
     base = SecuritySettings()
     values = {}
-    for key in ("secrets", "dependencies", "contents", "history_scanned", "audit", "audit_scope", "code"):
+    for key in ("secrets", "dependencies", "contents", "history_scanned", "audit", "audit_scope", "code", "licences"):
         value = table.get(key, getattr(base, key))
         if not isinstance(value, str):
             raise SettingsError(f"security.{key} must be a string")
@@ -80,11 +89,17 @@ def parse(table: object) -> SecuritySettings:
     pre_commit = table.get("pre_commit", base.pre_commit)
     if not isinstance(pre_commit, bool):
         raise SettingsError("security.pre_commit must be true or false")
+    flag_lic = table.get("flag_licences", list(base.flag_licences))
+    if not isinstance(flag_lic, list) or not all(isinstance(p, str) for p in flag_lic):
+        raise SettingsError("security.flag_licences must be a list of strings")
     skip = table.get("skip_paths", list(base.skip_paths))
     if not isinstance(skip, list) or not all(isinstance(p, str) for p in skip):
         raise SettingsError("security.skip_paths must be a list of strings")
     settings = SecuritySettings(
-        pre_commit=pre_commit, skip_paths=tuple(p.strip() for p in skip if p.strip()), **values
+        pre_commit=pre_commit,
+        flag_licences=tuple(p.strip() for p in flag_lic if p.strip()),
+        skip_paths=tuple(p.strip() for p in skip if p.strip()),
+        **values,
     )
     validate(settings)
     return settings
@@ -123,6 +138,48 @@ def set_audit_scope(root: Path | str, scope: str) -> SecuritySettings:
                 replaced = True
             in_security = stripped == "[security]"
         elif in_security and stripped.startswith("audit_scope") and "=" in stripped:
+            out.append(line)
+            replaced = True
+            continue
+        out.append(raw)
+    if not replaced:
+        if not in_security:
+            out.append("")
+            out.append("[security]")
+        out.append(line)
+    release_config._write_atomic(config_file, "\n".join(out) + "\n")
+    return new_sec
+
+
+def set_licences(root: Path | str, value: str) -> SecuritySettings:
+    """Save `security.licences` (`warn` or `off`) into `.whyline/release.toml`."""
+    if value not in LICENCES:
+        raise SettingsError(
+            f"security.licences must be one of {', '.join(LICENCES)}, not {value!r}"
+        )
+    from dataclasses import replace
+
+    from whyline.release import config as release_config
+
+    root_path = Path(root)
+    cfg = release_config.load(root_path)
+    new_sec = replace(cfg.security, licences=value)
+    release_config.save(root_path, replace(cfg, security=new_sec))
+    config_file = root_path / release_config.CONFIG_PATH
+    text = config_file.read_text(encoding="utf-8")
+    line = f"licences = {release_config._quote(value)}"
+    lines = text.splitlines()
+    in_security = False
+    replaced = False
+    out: list[str] = []
+    for raw in lines:
+        stripped = raw.strip()
+        if stripped.startswith("["):
+            if in_security and not replaced:
+                out.append(line)
+                replaced = True
+            in_security = stripped == "[security]"
+        elif in_security and stripped.startswith("licences") and "=" in stripped:
             out.append(line)
             replaced = True
             continue
@@ -259,6 +316,8 @@ def _level(finding: Finding, settings: SecuritySettings) -> str:
     if finding.kind == "contents":
         return settings.contents
     if finding.kind == "dependency":
+        if finding.rule == "licence":
+            return "off" if settings.licences == "off" else "warn"
         if settings.dependencies == "block-high":
             return "block" if finding.severity in _HIGH else "warn"
         return settings.dependencies

@@ -17,7 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Label, Select, Static, TabbedContent, TabPane
 
 from whyline.release import config as release_config
-from whyline.security import external, scan
+from whyline.security import deps, external, licences, lockfiles, scan
 from whyline.security import settings as st
 from whyline.security.findings import Finding
 from whyline.security.settings import SecuritySettings
@@ -37,6 +37,7 @@ BLOCK_LEVELS = (("block", "block"), ("warn", "warn"), ("off", "off"))
 DEP_LEVELS = (("block", "block"), ("block-high", "block-high"), ("warn", "warn"), ("off", "off"))
 AUDIT_LEVELS = tuple((v, v) for v in st.AUDIT)
 AUDIT_SCOPE_LEVELS = (("Changed files", "changed"), ("Everything", "full"))
+LICENCE_LEVELS = tuple((v, v) for v in st.LICENCES)
 AUDIT_NOTICE = ("The deep audit uses your main agent, may take a long time and many tokens, "
                 "and a single run finds only part of what repeated runs do.")
 
@@ -163,6 +164,7 @@ class SecurityScreen(ModalScreen):
     #sec-box { width: 90%; max-width: 110; height: 90%; border: round $accent; background: $surface; padding: 1 2; }
     #sec-list { height: 1fr; }
     #aud-list { height: 1fr; }
+    #lic-list { height: 1fr; }
     .sec-row { height: auto; margin-bottom: 1; }
     .sec-row Static { width: 1fr; }
     .sec-row Button { margin-left: 1; }
@@ -248,6 +250,18 @@ class SecurityScreen(ModalScreen):
                         yield Button("Open report", id="aud-open", disabled=True)
                     with VerticalScroll(id="aud-list"):
                         pass
+                with TabPane("Licences", id="sec-tab-licences"):
+                    yield Static("", id="lic-status", markup=False)
+                    with Horizontal(id="lic-setting-row"):
+                        yield Label("Dependency licences")
+                        yield Select(
+                            LICENCE_LEVELS,
+                            value=self._config().security.licences,
+                            allow_blank=False,
+                            id="lic-setting",
+                        )
+                    with VerticalScroll(id="lic-list"):
+                        pass
             with Horizontal(id="sec-actions"):
                 yield Button("Scan again", id="sec-rescan")
                 yield Button("Scan history", id="sec-history")
@@ -258,8 +272,24 @@ class SecurityScreen(ModalScreen):
     async def on_mount(self) -> None:
         self.set_interval(1.0, self._tick_audit)
         await self._refresh_audit()
+        await self._refresh_licences()
         if self._scan_on_open:
             self._start_scan("release")
+
+    async def _refresh_licences(self) -> None:
+        cfg = self._config()
+        lock = deps.without_skipped(lockfiles.read_report(self.root), cfg.security.skip_paths)
+        flagged = licences.check(self.root, lock.dependencies, cfg.security.flag_licences)
+        box = self.query_one("#lic-list", VerticalScroll)
+        await box.remove_children()
+        if not flagged:
+            await box.mount_all([Static("No flagged dependency licences.", id="lic-empty", markup=False)])
+            return
+        widgets = [
+            Static(f"{f.title} ({f.path})" if f.path else f.title, markup=False, classes="lic-row")
+            for f in flagged
+        ]
+        await box.mount_all(widgets)
 
     # -- the Audit tab --------------------------------------------------------
 
@@ -389,19 +419,30 @@ class SecurityScreen(ModalScreen):
                                         if r.number == int(number)), None))
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id != "aud-scope":
-            return
-        event.stop()
-        scope = str(event.value)
-        if scope not in st.AUDIT_SCOPE or scope == self._config().security.audit_scope:
-            return
-        try:
-            new_sec = st.set_audit_scope(self.root, scope)
-            if self._cfg is not None:
-                self._cfg = replace(self._cfg, security=new_sec)
-            self._audit_say(f"Audit scope set to {scope}.")
-        except Exception as exc:  # noqa: BLE001
-            self._audit_say(f"Could not save audit scope: {exc}")
+        if event.select.id == "aud-scope":
+            event.stop()
+            scope = str(event.value)
+            if scope not in st.AUDIT_SCOPE or scope == self._config().security.audit_scope:
+                return
+            try:
+                new_sec = st.set_audit_scope(self.root, scope)
+                if self._cfg is not None:
+                    self._cfg = replace(self._cfg, security=new_sec)
+                self._audit_say(f"Audit scope set to {scope}.")
+            except Exception as exc:  # noqa: BLE001
+                self._audit_say(f"Could not save audit scope: {exc}")
+        elif event.select.id == "lic-setting":
+            event.stop()
+            value = str(event.value)
+            if value not in st.LICENCES or value == self._config().security.licences:
+                return
+            try:
+                new_sec = st.set_licences(self.root, value)
+                if self._cfg is not None:
+                    self._cfg = replace(self._cfg, security=new_sec)
+                self.query_one("#lic-status", Static).update(f"Dependency licences set to {value}.")
+            except Exception as exc:  # noqa: BLE001
+                self.query_one("#lic-status", Static).update(f"Could not save licences setting: {exc}")
 
     # -- scans ----------------------------------------------------------------
 
@@ -579,6 +620,8 @@ def compose_security_setup(settings: SecuritySettings,
                  id="rs-sec-dependencies")
     yield Label("Package contents")
     yield Select(BLOCK_LEVELS, value=settings.contents, allow_blank=False, id="rs-sec-contents")
+    yield Label("Dependency licences")
+    yield Select(LICENCE_LEVELS, value=settings.licences, allow_blank=False, id="rs-sec-licences")
     yield Checkbox("Check every commit", settings.pre_commit, id="rs-sec-pre-commit")
     yield Label("Deep audit")
     yield Select(AUDIT_LEVELS, value=settings.audit, allow_blank=False, id="rs-sec-audit")
@@ -602,6 +645,7 @@ def collect_security(screen, base: SecuritySettings) -> SecuritySettings:
         secrets=pick("secrets", BLOCK_LEVELS),
         dependencies=pick("dependencies", DEP_LEVELS),
         contents=pick("contents", BLOCK_LEVELS),
+        licences=pick("licences", LICENCE_LEVELS),
         audit=pick("audit", AUDIT_LEVELS),
         pre_commit=screen.query_one("#rs-sec-pre-commit", Checkbox).value,
         skip_paths=tuple(

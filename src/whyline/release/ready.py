@@ -46,7 +46,7 @@ TargetCheck = Callable[[Path, ReleaseConfig, str, Run], ReadyItem | None]
 _TARGET_CHECKS: dict[str, TargetCheck] = {}
 
 # Checks that run on every release rather than for one switched-on target.
-_ALWAYS = frozenset({"security", "security-history"})
+_ALWAYS = frozenset({"security", "security-history", "new-dependencies"})
 
 
 def register_ready(target: str, fn: TargetCheck) -> None:
@@ -322,5 +322,32 @@ def _security_history(root, cfg, version, run, **_):
                      "History has not been scanned for secrets", "Scan history")
 
 
+def _new_dependencies(root, cfg, version, run, **_):
+    """Informational item listing dependencies added since the latest tag."""
+    from whyline.security import deps, licences
+
+    tag_res = _git(run, root, "describe", "--tags", "--abbrev=0")
+    if getattr(tag_res, "returncode", 1) != 0:
+        return None
+    tag = (getattr(tag_res, "stdout", "") or "").strip()
+    if not tag:
+        return None
+    added = licences.new_since(
+        root,
+        tag,
+        run=lambda args, cwd=None, **_: run(args, cwd=cwd or root, env=_git_env()),
+    )
+    if cfg.security.skip_paths and added:
+        from whyline.security.lockfiles import LockfileReport
+
+        added = deps.without_skipped(LockfileReport(dependencies=added), cfg.security.skip_paths).dependencies
+    if not added:
+        return None
+    lic_map = licences.read(root, added)
+    items = ", ".join(f"{d.name} ({lic_map.get(d.name, licences.UNKNOWN)})" for d in added)
+    return ReadyItem("new-dependencies", True, f"New dependencies since {tag}: {items}")
+
+
 register_ready("security", _security)
 register_ready("security-history", _security_history)
+register_ready("new-dependencies", _new_dependencies)

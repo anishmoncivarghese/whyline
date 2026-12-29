@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from whyline.security import external, hook, scan
+from whyline.security import deps, external, hook, licences, lockfiles, scan
 from whyline.security import settings as st
 from whyline.security.findings import Finding
 
@@ -41,6 +41,8 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     scope_p = settings_sub.add_parser("audit-scope", help="Set the deep audit scope (changed or full)")
     scope_p.add_argument("scope", choices=st.AUDIT_SCOPE)
     sub.add_parser("status", help="Settings, tools found, rules, last history scan")
+    lic_p = sub.add_parser("licences", help="List dependency licences (flagged only by default)")
+    lic_p.add_argument("--all", action="store_true", help="show every dependency, not only flagged licences")
     hook_p = sub.add_parser("hook", help="Check every commit with a pre-commit hook")
     hook_p.add_argument("hook_command", choices=("install", "uninstall", "status"))
 
@@ -66,6 +68,7 @@ def run(args: argparse.Namespace) -> int:
         "hook": _hook,
         "audit": _audit,
         "settings": _settings,
+        "licences": _licences,
     }
     try:
         return handlers[args.security_command](args)
@@ -245,13 +248,38 @@ def _allow(args) -> int:
     return EXIT_OK
 
 
+def _licences(args) -> int:
+    root = _root()
+    settings, _ = _settings_and_branch(root)
+    lock = deps.without_skipped(lockfiles.read_report(root), settings.skip_paths)
+    lic_map = licences.read(root, lock.dependencies)
+    seen: set[tuple[str, str]] = set()
+    rows: list[tuple[str, str, str, bool]] = []
+    for dep in lock.dependencies:
+        key = (dep.ecosystem, dep.name)
+        if key in seen:
+            continue
+        seen.add(key)
+        lic = lic_map.get(dep.name, licences.UNKNOWN)
+        flagged = licences.is_flagged(lic, settings.flag_licences)
+        if args.all or flagged:
+            rows.append((dep.name, dep.version, lic, flagged))
+    if not rows:
+        print("No dependencies found." if args.all else "No flagged dependency licences.")
+        return EXIT_OK
+    for name, version, lic, flagged in rows:
+        tag = " [flagged]" if args.all and flagged else ""
+        print(f"{name} {version}: {lic}{tag}")
+    return EXIT_OK
+
+
 def _status(args) -> int:
     from whyline.security.rules import load_rules
 
     root = _root()
     settings, _ = _settings_and_branch(root)
     print("Settings:")
-    for key in ("secrets", "dependencies", "contents", "audit", "audit_scope", "pre_commit"):
+    for key in ("secrets", "dependencies", "contents", "licences", "audit", "audit_scope", "pre_commit"):
         print(f"  {key}: {getattr(settings, key)}")
     tools = external.available()
     print("Tools:")

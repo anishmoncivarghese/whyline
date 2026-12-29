@@ -57652,3 +57652,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 762869ac4e02406d85c7e48c53e97321 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T00:32:22.920Z"} -->
+
+## 2026-12-29 — Emit licence findings as kind=dependency, rule=licence with non-blocking _level handling
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** SEA-5
+
+**Because:** Keeps findings.KINDS unchanged (outside SEA-5 scope), groups licence warnings under Dependencies in CLI/Console, and guarantees licence findings never block even when dependencies=block
+
+**Rejected:**
+
+- Add a new 'licence' kind to findings.py — outside SEA-5 file scope
+
+**Files:** src/whyline/security/licences.py, src/whyline/security/settings.py
+
+<!-- whyline-event: cdd336c274154f9f8306a2ab17a33f1a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T00:37:30.611Z"} -->
+
+## 2026-12-29 — SEA-5 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** SEA-5
+
+**Because:** All nine suite parts exit 0; real git repo with package-lock.json: licences read/normalised, new_since v1 found b,c,d, flagged b,d low severity, Ready item text correct
+
+**Files:** src/whyline/security/licences.py
+
+<!-- whyline-event: 774c4e71b69f426a8dbbe8facd2799a4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T00:54:28.243Z"} -->
+
+## 2026-12-29 — SEA-5 approved: licences module, settings, scan, Ready item, CLI and Console meet the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** SEA-5
+
+**Because:** All nine suite parts exit 0; tests cover each metadata source, normalised spellings, prefix match, new_since with real git, Ready item, CLI and Console; licence findings are low and never block
+
+**Files:** src/whyline/security/licences.py
+
+<!-- whyline-event: 852a59bbbd1e49558d0cebe0b99dec18 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-29T01:10:27.303Z"} -->
