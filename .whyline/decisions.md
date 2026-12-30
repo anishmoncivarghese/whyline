@@ -58761,3 +58761,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: b5ddbcb62b5b4ad7af941d5fb3898f88 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T22:08:40.883Z"} -->
+
+## 2026-12-30 — Pass DRF-6 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** DRF-6
+
+**Because:** Only README.md, docs/agent-tools.md and console Help changed; documented names (Describe it, Redraft, What's missing, Changed for safety, Open in console, Discard, 1 draft from Telegram, agents draft --repo/--save/--json, agents accept) exist in src/CLI help; all nine suite parts exit 0. No real draft run: it needs a provider, so CLI help checked instead.
+
+**Files:** docs/agent-tools.md
+
+<!-- whyline-event: ab3feddafc3b4f1b855118da31b6352b -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:02:09.690Z"} -->
+
+## 2026-12-30 — Approve DRF-6 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** DRF-6
+
+**Because:** Diff limited to README.md, docs/agent-tools.md and console Help string; covers Describe it with two examples, What's missing, Changed for safety, Change it, Telegram new agent, agents draft, Save and Accept; names match earlier tester check; Help-related console tests pass and tester ran all nine parts.
+
+**Files:** docs/agent-tools.md
+
+<!-- whyline-event: 32adbea99a704effaca979b60a53ee6e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:03:06.258Z"} -->

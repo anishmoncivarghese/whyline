@@ -310,3 +310,44 @@ agent safely.
   Telegram) and writes **no** report. All tools that write, send or pay are
   forced to **Ask first** even if set to Allowed, and test approvals stay
   isolated from the Agents list and Telegram.
+
+## Drafting an agent from a description
+
+In **Agents → New agent**, choose **Describe it**, write what you want the
+agent to do, and press **Draft** (press **Cancel** to stop while it is
+drafting). Whyline uses your main CLI (falling back to your backup) in
+read-only mode to fill in the agent's name, description, instructions,
+schedule, delivery, skills, tools, knowledge and starter prompts from your
+existing library.
+
+Example descriptions:
+
+- *"Every weekday at 9am, check my open pull requests and send me a summary on
+  Telegram."*
+- *"Review this repository's dependencies every Monday morning and flag
+  security or compatibility updates."*
+
+After drafting, the form marks drafted fields and shows up to two panels:
+
+- **What's missing:** anything your description asked for that isn't set up in
+  your library yet (such as a connector, skill or knowledge pack).
+- **Changed for safety:** adjustments whyline made automatically (for example,
+  setting writing, sending or paying tools to **Ask first**, dropping unknown
+  tools or skills, or clamping limits).
+
+Use **Change it** in the form to ask for adjustments and press **Redraft**;
+fields you already edited by hand are kept.
+
+- **From Telegram:** send `new agent <description>`. Whyline drafts it and
+  replies with a summary (name, description, schedule, delivery, skills, tools,
+  knowledge and **What's missing**) with **Open in console** and **Discard**
+  buttons. No agent file is written from Telegram; pending drafts appear in the
+  console's Agents list (`1 draft from Telegram`) with **Open** to load them
+  into **New agent**.
+- **From a terminal:** `whyline agents draft "<description>" [--repo] [--save]
+  [--json]` prints the drafted TOML along with **What's missing** and **Changed
+  for safety** (`--repo` drafts a repository agent; `--save` writes it without
+  accepting it).
+
+A drafted agent is never active on its own: it still needs **Save** and
+**Accept** (or `whyline agents accept <name>`) before it can run unattended.

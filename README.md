@@ -265,6 +265,18 @@ main CLI, backups and timeout:
   change, gate, report or delivery, and with all writing/sending/paying tools
   forced to **Ask first**. See [Tools for agents](docs/agent-tools.md).
 
+- **Draft an agent from a description:** in **New agent → Describe it**, write
+  what you want (for example, *"Every weekday at 9am, check my open pull
+  requests and send me a summary on Telegram"* or *"Review this repository's
+  dependencies every Monday morning and flag security updates"*) and press
+  **Draft**. Whyline fills the form from your library, lists **What's missing**
+  and anything **Changed for safety**, and lets you refine it with **Change
+  it** (keeping hand-edited fields). Send `new agent <description>` from
+  Telegram to get a summary and open the pending draft in the console, or run
+  `whyline agents draft "<description>"` from a terminal. A drafted agent still
+  needs **Save** and **Accept** before it can run unattended. See
+  [Tools for agents](docs/agent-tools.md#drafting-an-agent-from-a-description).
+
 Examples: a weekday dependency and security watch, a nightly summary of what
 changed in a repository, or a weekly review of open issues.
 

@@ -113,9 +113,15 @@ def _help_text() -> str:
         "           manual  confirm a release's manual checks",
         "  Agents   list, run <name> [text], edit/delete/history/pause/resume/accept <name>\n"
         "           Each new agent has a one-line description (shown in the list) and up to\n"
-        "           4 starter prompts (one-tap choices in Run and Telegram). Use Test in the\n"
-        "           agent form (or whyline agents test <name>) to try an agent in a temp\n"
-        "           folder: no record, state, gate, report or delivery, and writes ask first",
+        "           4 starter prompts (one-tap choices in Run and Telegram). In New agent,\n"
+        "           use Describe it (e.g. \"Every weekday at 9am, check my open PRs and\n"
+        "           summarise on Telegram\" or \"Review dependencies every Monday for\n"
+        "           security updates\") to draft from your library; check What's missing\n"
+        "           and Changed for safety, refine with Change it, or draft via Telegram\n"
+        "           (new agent <description>) or `whyline agents draft`. A drafted agent\n"
+        "           still needs Save and Accept. Use Test in the agent form (or whyline\n"
+        "           agents test <name>) to try an agent in a temp folder: no record, state,\n"
+        "           gate, report or delivery, and writes ask first",
         "  Tools    in Agents: Connectors (local MCP servers, imported from Claude and codex),\n"
         "           Skills, Knowledge packs and Credentials (kept in the Keychain). An agent\n"
         "           uses each tool as Allowed or Ask first; Ask first waits up to 10 minutes\n"
