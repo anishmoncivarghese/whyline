@@ -278,7 +278,7 @@ Rules every task keeps:
 - A sixth call in one run is refused. CAL-3, `test_five_calls_per_run`.
 - A change to a called agent puts its callers into needs review. CAL-1, `test_callee_change_needs_review`.
 
-- [ ] CAL-1: The Can call list in the definition
+- [x] CAL-1: The Can call list in the definition
   Edit `src/whyline/agents/definitions.py`, `src/whyline/agents/service.py` and their tests only.
   1. `AgentDef` gets `calls: dict[str, str]` (agent name to `allowed` or `ask`), at most 8. `parse` reads it and `render` writes it only when set.
   2. Validation, making the agent broken with the reason:
