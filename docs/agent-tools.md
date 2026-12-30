@@ -264,3 +264,49 @@ for the tool is refused without asking. The approval shows `Pay 12.50 EUR to
 **Not in this release:** connectors that need a browser sign-in (remote
 servers), and catalogue entries that pay. Pay-capable tools can be added only
 as a connector you set up yourself, with limits.
+
+## Description and starter prompts
+
+Every new agent needs a one-line **description** (up to 200 characters) saying
+what it is for. It appears under the agent's name in the Agents list (console
+and `whyline agents list`), so you can tell agents apart at a glance without
+opening their instructions, and it gives you (and Telegram) a clear summary of
+what the agent does.
+
+You can also add up to **4 starter prompts** (one line each, up to 120
+characters). When you run an agent with starters from the console's Run dialog,
+or by sending `run <agent>` in Telegram with no extra text, the starters appear
+as one-tap choices alongside running with no extra request.
+
+Terminal: `whyline agents new --from <template> --description "<text>"`,
+`whyline agents describe <name> "<text>"`, and
+`whyline agents starters <name> [--add "<text>" | --remove N]`.
+
+## Running with a request (`run <agent> <text>`)
+
+Pass a one-off request for a single run without editing the agent:
+
+- **Telegram or console:** `run <agent> <text>` (or pick a starter / type a
+  request in the console's Run dialog).
+- **Terminal:** `whyline agents run <name> --request "<text>"`.
+
+The request is limited to 2,000 characters and is passed as prompt text only:
+it never overrides the agent's instructions or grants extra tools or
+permissions. Up to 500 characters are stored in the run record.
+
+## Testing an agent (`Test`)
+
+Press **Test** in the New/Edit agent form (even before saving), or run
+`whyline agents test <name> [--request "<text>"]` from a terminal, to try an
+agent safely.
+
+- **What Test does:** runs the agent once in a temporary folder using the
+  current form settings (or saved definition), shows the answer, which CLI ran,
+  the elapsed time and every tool call, lets you **Approve** or **Deny** tool
+  calls right in the test dialog (or terminal) and **Stop** early, and removes
+  the temporary folder when finished.
+- **What Test doesn't do:** it saves **no** run record or history, does **not**
+  update agent state, skips gates, does **not** deliver results (no email or
+  Telegram) and writes **no** report. All tools that write, send or pay are
+  forced to **Ask first** even if set to Allowed, and test approvals stay
+  isolated from the Agents list and Telegram.

@@ -58520,3 +58520,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 94221b647549458796b39f8585f8a737 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T16:52:55.840Z"} -->
+
+## 2026-12-30 — Pass PRF-5 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** PRF-5
+
+**Because:** Only README.md, docs/agent-tools.md and console Help changed; documented commands (agents run --request, agents test --request, agents new --description, describe, starters --add/--remove) exist per --help; all nine suite parts exit 0. Real temp-folder run not done: shell refused HOME override, CLI help checked instead.
+
+**Files:** docs/agent-tools.md
+
+<!-- whyline-event: c605b28ae842459b8ba103795bb9b067 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T17:46:35.389Z"} -->
+
+## 2026-12-30 — Approve PRF-5 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PRF-5
+
+**Because:** Diff limited to README.md, docs/agent-tools.md and console Help; documented limits (description 200, 4 starters of 120, request 2000, stored 500) match the code constants; Test does/doesn't list is accurate per tester; all nine suite parts exit 0.
+
+**Files:** docs/agent-tools.md
+
+<!-- whyline-event: e8a596c30ff44cf18a825dad63c872ac -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:03:00.557Z"} -->

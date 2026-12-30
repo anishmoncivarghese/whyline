@@ -254,6 +254,17 @@ main CLI, backups and timeout:
   [schedules](docs/agents-capabilities.md#schedules) and
   [watching a page](docs/agents-capabilities.md#watching-a-web-page).
 
+- **Descriptions, starter prompts, one-off requests and Test:** give each new
+  agent a one-line **description** (shown in the Agents list so you can tell
+  agents apart at a glance) and up to 4 **starter prompts** (shown as one-tap
+  buttons in Telegram and the console Run dialog). Pass a one-off request for a
+  single run with `run <agent> <text>` (Telegram or console) or
+  `whyline agents run <name> --request "<text>"` (prompt text only, up to
+  2,000 characters). Press **Test** in the agent form (or `whyline agents test
+  <name>`) to try an agent in a temporary folder with no run record, state
+  change, gate, report or delivery, and with all writing/sending/paying tools
+  forced to **Ask first**. See [Tools for agents](docs/agent-tools.md).
+
 Examples: a weekday dependency and security watch, a nightly summary of what
 changed in a repository, or a weekly review of open issues.
 
