@@ -522,6 +522,9 @@ def _add_agents(subparsers: "argparse._SubParsersAction") -> None:
     run.add_argument("name", nargs="?")
     run.add_argument("--occurrence", type=int)
     run.add_argument("--request", default="", help="One-off request for this run")
+    test_cmd = sub.add_parser("test", help="Test an agent without saving records or delivering")
+    test_cmd.add_argument("name")
+    test_cmd.add_argument("--request", default="", help="One-off request for this test")
     for name, text in (
         ("show", "One agent's definition and status"),
         ("pause", "Stop its schedule and triggers"),
@@ -2320,6 +2323,67 @@ def _cmd_agents_watch(args, root) -> int:
     return EXIT_OK
 
 
+def _cmd_agents_test(args: argparse.Namespace, root: Path | None, *,
+                     input_fn=input, run_fn=None) -> int:
+    import shutil
+    import tempfile
+    import threading
+    import time
+
+    from whyline.agents import service
+    from whyline.tools import approvals
+
+    defn = service.find(args.name, root)
+    if defn.gate or defn.watch is not None:
+        print("The check-in isn't run in a test. Use its own Test for that.")
+    folder = Path(tempfile.mkdtemp(prefix="whyline-test-"))
+    done = threading.Event()
+    asked: set[int] = set()
+
+    def watch_approvals() -> None:
+        while not done.is_set():
+            for item in approvals.pending(run_folder=folder):
+                if item.n in asked:
+                    continue
+                asked.add(item.n)
+                try:
+                    reply = input_fn(f"Approve {item.tool} ({item.arguments})? [y/N]: ")
+                except EOFError:
+                    reply = ""
+                approve = str(reply).strip().lower() in ("y", "yes")
+                try:
+                    approvals.answer(item.run_id, item.n, approve, run_folder=folder)
+                except approvals.ApprovalError:
+                    pass
+            time.sleep(0.1)
+
+    watcher = threading.Thread(target=watch_approvals, daemon=True)
+    watcher.start()
+    try:
+        result = service.test(
+            defn,
+            request=getattr(args, "request", "") or "",
+            progress=lambda line: print(f"· {line}"),
+            run_fn=run_fn,
+            run_folder=folder,
+        )
+    finally:
+        done.set()
+        watcher.join(timeout=1.0)
+        shutil.rmtree(folder, ignore_errors=True)
+
+    meta = f"{result.cli} · {result.seconds:.1f}s" if result.cli else f"{result.seconds:.1f}s"
+    print(meta)
+    for call in result.tool_calls:
+        print(f"  {call.get('tool', '')} ({call.get('decision', '')})")
+    if result.error:
+        print(result.error, file=sys.stderr)
+        return EXIT_ERROR
+    if result.answer:
+        print(result.answer, end="" if result.answer.endswith("\n") else "\n")
+    return EXIT_OK
+
+
 def cmd_agents(args: argparse.Namespace) -> int:
     from whyline.agents import definitions as d, records, service
 
@@ -2479,6 +2543,8 @@ def cmd_agents(args: argparse.Namespace) -> int:
             )
             d.save(updated)
             return EXIT_OK
+        if args.agents_command == "test":
+            return _cmd_agents_test(args, root)
         if args.agents_command == "run":
             if getattr(args, "occurrence", None) is not None:
                 return _cmd_agents_run_occurrence(args.occurrence)

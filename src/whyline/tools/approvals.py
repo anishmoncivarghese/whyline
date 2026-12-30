@@ -121,9 +121,10 @@ def _run_folders(run_id: str | None) -> list[Path]:
         return []
 
 
-def pending(run_id: str | None = None) -> list[Pending]:
+def pending(run_id: str | None = None, *, run_folder: Path | None = None) -> list[Pending]:
     found = []
-    for folder in _run_folders(run_id):
+    folders = [Path(run_folder)] if run_folder is not None else _run_folders(run_id)
+    for folder in folders:
         try:
             files = list((folder / "approvals").glob("*.json"))
         except OSError:
@@ -140,10 +141,14 @@ def pending(run_id: str | None = None) -> list[Pending]:
     return found
 
 
-def answer(run_id: str, n: int, approve: bool, by: str = "you") -> None:
-    from whyline.agents import paths
+def answer(run_id: str, n: int, approve: bool, by: str = "you", *,
+           run_folder: Path | None = None) -> None:
+    if run_folder is not None:
+        path = Path(run_folder) / "approvals" / f"{n}.json"
+    else:
+        from whyline.agents import paths
 
-    path = paths.runs_dir() / run_id / "approvals" / f"{n}.json"
+        path = paths.runs_dir() / run_id / "approvals" / f"{n}.json"
     data = _read(path)
     if data is None:
         raise ApprovalError(f"No approval {n} for run {run_id}.")

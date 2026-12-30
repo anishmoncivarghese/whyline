@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import tempfile
+import threading
 import webbrowser
 from datetime import datetime
 from types import SimpleNamespace
@@ -2310,7 +2313,10 @@ class NewAgentScreen(ModalScreen):
             id="na-range-rows",
         )
         title = f"Edit {existing.name}" if (existing and self._is_edit) else "New agent"
-        buttons = [Button("Review", id="na-next", variant="primary")]
+        buttons = [
+            Button("Review", id="na-next", variant="primary"),
+            Button("Test", id="na-test"),
+        ]
         if self._allow_back:
             buttons.append(Button("Back", id="na-back"))
         buttons.append(Button("Cancel", id="na-cancel"))
@@ -2814,6 +2820,8 @@ class NewAgentScreen(ModalScreen):
             self.dismiss("back")
         elif button_id == "na-next":
             self._submit()
+        elif button_id == "na-test":
+            self._open_test()
         elif button_id == "na-refresh-models":
             self._refresh_models()
         elif button_id == "na-send-test":
@@ -3413,6 +3421,27 @@ class NewAgentScreen(ModalScreen):
 
         self.app.run_worker(work, thread=True)
 
+    def _open_test(self) -> None:
+        try:
+            text, kind, path = self._toml()
+            if kind == "personal" and self._repo_skills():
+                self._show_error(self._repo_skill_text(self._repo_skills()))
+                return
+            defn = d.parse(
+                text,
+                kind=kind,
+                path=path,
+                repo_root=self._root if kind == "repo" else None,
+            )
+            values = self._checkin_values()
+            if values["gate"]:
+                defn = service.checkin_defn(defn, **values)
+        except ValueError as error:
+            self._show_error(str(error))
+            return
+        self._show_error("")
+        self.app.push_screen(AgentTestScreen(defn))
+
     def _telegram_setup(self) -> None:
         def done(chats) -> None:
             if not isinstance(chats, dict):
@@ -3423,6 +3452,189 @@ class NewAgentScreen(ModalScreen):
             select.value = current if current in chats else (next(iter(chats)) if chats else 0)
 
         self.app.push_screen(TelegramSetupScreen(), done)
+
+
+class AgentTestScreen(ModalScreen):
+    """Test an unsaved or saved agent from the form. No records, state, or delivery."""
+
+    CHECKIN_NOTE = "The check-in isn't run in a test. Use its own Test for that."
+
+    DEFAULT_CSS = _CSS.format(name="AgentTestScreen") + """
+    AgentTestScreen > Vertical { width: 100; max-width: 100%; max-height: 90%; }
+    AgentTestScreen #at-request { height: 5; margin-top: 1; }
+    AgentTestScreen #at-note { color: $warning; height: auto; margin-top: 1; }
+    AgentTestScreen #at-meta { color: $text-muted; height: auto; margin-top: 1; }
+    AgentTestScreen #at-approval-box { height: auto; margin-top: 1; padding: 0 1; border: solid $warning; }
+    AgentTestScreen #at-results { height: auto; max-height: 24; margin-top: 1; }
+    AgentTestScreen #at-answer, AgentTestScreen #at-tools { height: auto; }
+    """
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, defn: d.AgentDef, *, run_fn=None) -> None:
+        super().__init__()
+        self._defn = defn
+        self._run_fn = run_fn
+        self._run_folder: Path | None = None
+        self._cancel = threading.Event()
+        self._test_running = False
+        self._pending_item = None
+        self._poll_timer = None
+
+    def compose(self) -> ComposeResult:
+        note = self.CHECKIN_NOTE if (self._defn.gate or self._defn.watch is not None) else ""
+        yield Vertical(
+            Label(f"Test {self._defn.name}"),
+            Static(note, id="at-note", markup=False),
+            Label("Request (optional)"),
+            TextArea("", id="at-request"),
+            Horizontal(
+                Button("Run test", id="at-run", variant="primary"),
+                Button("Stop", id="at-stop", disabled=True),
+                Button("Close", id="at-close"),
+            ),
+            VerticalGroup(
+                Static("", id="at-approval-text", markup=False),
+                Horizontal(
+                    Button("Approve", id="at-approve", variant="success"),
+                    Button("Deny", id="at-deny", variant="error"),
+                ),
+                id="at-approval-box",
+            ),
+            Static("", id="at-meta", markup=False),
+            VerticalScroll(
+                Static("", id="at-answer", markup=False),
+                Static("", id="at-tools", markup=False),
+                id="at-results",
+            ),
+        )
+
+    def on_mount(self) -> None:
+        self.query_one("#at-note").display = bool(self._defn.gate or self._defn.watch is not None)
+        self.query_one("#at-approval-box").display = False
+        self._poll_timer = self.set_interval(0.25, self._poll_approvals)
+
+    def _cleanup_folder(self) -> None:
+        if self._run_folder is not None:
+            shutil.rmtree(self._run_folder, ignore_errors=True)
+            self._run_folder = None
+
+    def on_unmount(self) -> None:
+        self._cancel.set()
+        if self._poll_timer is not None:
+            self._poll_timer.stop()
+            self._poll_timer = None
+        self._cleanup_folder()
+
+    def action_close(self) -> None:
+        self._cancel.set()
+        self.dismiss(None)
+
+    def _poll_approvals(self) -> None:
+        if not self._test_running or self._run_folder is None:
+            return
+        from whyline.tools import approvals
+
+        items = approvals.pending(run_folder=self._run_folder)
+        box = self.query_one("#at-approval-box")
+        if items:
+            self._pending_item = items[0]
+            self.query_one("#at-approval-text", Static).update(
+                f"Approval needed: {self._pending_item.tool}  {self._pending_item.arguments}"
+            )
+            box.display = True
+        else:
+            self._pending_item = None
+            box.display = False
+
+    def _answer_approval(self, approve: bool) -> None:
+        if self._pending_item is None or self._run_folder is None:
+            return
+        from whyline.tools import approvals
+
+        item = self._pending_item
+        self._pending_item = None
+        self.query_one("#at-approval-box").display = False
+        try:
+            approvals.answer(item.run_id, item.n, approve, run_folder=self._run_folder)
+        except approvals.ApprovalError:
+            pass
+
+    def _start_run(self) -> None:
+        if self._test_running:
+            return
+        self._cleanup_folder()
+        self._run_folder = Path(tempfile.mkdtemp(prefix="whyline-test-"))
+        self._cancel = threading.Event()
+        self._test_running = True
+        request = self.query_one("#at-request", TextArea).text.strip()
+        self.query_one("#at-run", Button).disabled = True
+        self.query_one("#at-stop", Button).disabled = False
+        self.query_one("#at-meta", Static).update("Running…")
+        self.query_one("#at-answer", Static).update("")
+        self.query_one("#at-tools", Static).update("")
+        folder = self._run_folder
+        cancel = self._cancel
+
+        def progress(line: str) -> None:
+            try:
+                self.app.call_from_thread(self.query_one("#at-meta", Static).update, line)
+            except Exception:
+                pass
+
+        def work() -> None:
+            result = service.test(
+                self._defn,
+                request=request,
+                progress=progress,
+                run_fn=self._run_fn,
+                cancel_event=cancel,
+                run_folder=folder,
+            )
+            try:
+                self.app.call_from_thread(self._finish_run, result)
+            except Exception:
+                pass
+
+        self.app.run_worker(work, thread=True)
+
+    def _finish_run(self, result: service.TestResult) -> None:
+        self._test_running = False
+        self._pending_item = None
+        try:
+            self.query_one("#at-run", Button).disabled = False
+            self.query_one("#at-stop", Button).disabled = True
+            self.query_one("#at-approval-box").display = False
+            meta_parts = []
+            if result.cli:
+                meta_parts.append(result.cli)
+            meta_parts.append(f"{result.seconds:.1f}s")
+            if result.error:
+                meta_parts.append(f"error: {result.error}")
+            self.query_one("#at-meta", Static).update(" · ".join(meta_parts))
+            self.query_one("#at-answer", Static).update(
+                result.answer or (result.error if result.error else "(no answer)")
+            )
+            tool_lines = [
+                f"{c.get('tool', '')} ({c.get('decision', '')})"
+                for c in result.tool_calls
+            ]
+            self.query_one("#at-tools", Static).update("\n".join(tool_lines))
+        except NoMatches:
+            pass
+
+    def on_button_pressed(self, event: "Button.Pressed") -> None:
+        event.stop()
+        btn_id = event.button.id or ""
+        if btn_id == "at-close":
+            self.action_close()
+        elif btn_id == "at-run":
+            self._start_run()
+        elif btn_id == "at-stop":
+            self._cancel.set()
+        elif btn_id == "at-approve":
+            self._answer_approval(True)
+        elif btn_id == "at-deny":
+            self._answer_approval(False)
 
 
 class ReviewScreen(ModalScreen):

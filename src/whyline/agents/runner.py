@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -53,12 +54,13 @@ class RunExtras:
     tools_file: Path | None = None  # <run>/tools.json, when the agent has tools
 
 
-def _write_tools(defn, run_folder: Path) -> Path | None:
+def _write_tools(defn, run_folder: Path, *, test: bool = False) -> Path | None:
     """tools.json (what `whyline tools serve` offers) and mcp.json (claude's
     pointer at that server) for an agent that ticked tools."""
     from whyline.tools import mcp_config, serve
 
     servers = mcp_config.load()
+    limits = getattr(defn, "limits", {}) or {}
     items = []
     for key, permission in sorted(defn.tools.items()):
         server_name, _, tool_name = key.partition(".")
@@ -69,7 +71,8 @@ def _write_tools(defn, run_folder: Path) -> Path | None:
             tool = mcp_config.Tool(tool_name)
         if tool is None:
             continue
-        items.append({"server": server_name, "tool": tool_name, "permission": permission,
+        perm = "ask" if (test and (not tool.read_only or key in limits)) else permission
+        items.append({"server": server_name, "tool": tool_name, "permission": perm,
                       "description": tool.description, "input_schema": tool.input_schema,
                       "read_only": tool.read_only})
     tools_file = run_folder / "tools.json"
@@ -82,7 +85,7 @@ def _write_tools(defn, run_folder: Path) -> Path | None:
     return tools_file
 
 
-def prepare_run(defn, run_folder: Path) -> RunExtras:
+def prepare_run(defn, run_folder: Path, *, test: bool = False) -> RunExtras:
     from whyline.tools import knowledge, skills
 
     run_folder = Path(run_folder)
@@ -99,7 +102,7 @@ def prepare_run(defn, run_folder: Path) -> RunExtras:
     if urls:
         extras.pages = knowledge.fetch_pages(urls, run_folder / "knowledge")
     if defn.tools:
-        extras.tools_file = _write_tools(defn, run_folder)
+        extras.tools_file = _write_tools(defn, run_folder, test=test)
     return extras
 
 
@@ -339,177 +342,210 @@ def _answer(defn, cli: str, raw: str, answer_file: Path | None = None) -> str:
         return raw
 
 
-def execute_once(defn, *, source: str, payload_dir: Path | None = None, unattended: bool = False,
+def _finish_test(record: records.RunRecord, folder: Path, final_text: str, *, keep_folder: bool) -> records.RunRecord:
+    if keep_folder:
+        text = final_text.rstrip("\n") + "\n" if final_text else ""
+        (folder / "final.md").write_text(text, encoding="utf-8")
+    return record
+
+
+def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, unattended: bool = False,
                  now: datetime | None = None, run_fn=None, progress=None,
                  cancel_event: threading.Event | None = None,
-                 request: str = "") -> records.RunRecord:
+                 request: str = "", test: bool = False,
+                 run_folder: Path | None = None) -> records.RunRecord:
     from whyline_relay import agents
 
     now = now or datetime.now()
     run_fn = run_fn or agents.run
     progress = progress or (lambda line: None)
-    record, folder = records.new_run(defn, source=source, now=now, request=request)
-    sources = [p for p in definitions.resolve_sources(defn)]
-    events = sorted(payload_dir.iterdir()) if payload_dir and payload_dir.is_dir() else []
-    steps = [(before_steps.GATE, "gate failed")] if defn.gate else []
-    if defn.before:
-        steps.append((defn.before, "before step failed"))
-    found = None
-    for name, failure in steps:
-        step = before_steps.STEPS[name]
-        existing = {p.name for p in folder.iterdir()}
-        try:
-            if name == "brief-collect":
-                from whyline.ideas import brief
-
-                written = brief.collect(folder, scheduled=unattended or source == "schedule")
-            elif name == before_steps.GATE and defn.watch is not None:
-                found = before_steps.run_gate(defn, folder, now)
-                written = len(found.items)
-            else:
-                written = step.run(defn, folder, now)
-            events = [*events, *sorted(p for p in folder.iterdir()
-                                         if p.name not in existing and p.name not in step.hidden)]
-        except Exception as caught:
-            record.outcome, record.reason = "failed", f"{failure}: {caught}"
-            record.ended = datetime.now().isoformat()
-            return records.finish(record, folder, final_text="", defn=defn)
-        if name == before_steps.GATE and found is not None and found.notice:
-            _notify(defn, record, found.notice, now)
-        if written == 0 and step.skip_when_empty:
-            record.outcome, record.reason = "nothing_new", ""
-            record.ended = datetime.now().isoformat()
-            return records.finish(record, folder, final_text="", defn=defn)
-    if defn.watch is not None and found is not None:
-        if not defn.instructions:
-            return _send_without_agent(defn, record, folder, found, now)
-        stopped = _watch_cap(defn, record, folder, now)
-        if stopped is not None:
-            return stopped
-        events = [*events, _write_last(defn, folder)]
-    try:
-        extras = prepare_run(defn, folder)
-    except Exception as caught:
-        record.outcome, record.reason = "failed", f"could not prepare skills or knowledge: {caught}"
-        record.ended = datetime.now().isoformat()
-        return records.finish(record, folder, final_text="", defn=defn)
-    sources = [*sources, *(p for p in extras.paths if p not in sources)]
-    prompt = build_prompt(defn, sources, events, extras, request=request)
-
-    conn = state.connect()
-    act = state.get(conn, defn.agent_id)
-    order = [defn.runner, *defn.backup]
-    if act and act.using_backup_until and datetime.fromisoformat(act.using_backup_until) > now and defn.backup:
-        order = list(defn.backup)
-        record.attempts.append({"cli": defn.runner, "outcome": "skipped",
-                                "reason": f"usage_limit until {act.using_backup_until[11:16]}"})
-
-    if not defn.root.is_dir():
-        record.outcome, record.reason = "skipped", f"{defn.root.as_posix()} no longer exists"
-        record.ended = datetime.now().isoformat()
-        return records.finish(record, folder, final_text="", defn=defn)
-
-    blocked = _tools_blockers(defn) if defn.tools else {}
-    if blocked and not usable_clis(defn):
-        record.outcome = "all_unavailable"
-        record.reason = ("No CLI can use this agent's tools: "
-                         + "; ".join(f"{cli}: {why}" for cli, why in blocked.items()))
-        record.ended = datetime.now().isoformat()
-        return records.finish(record, folder, final_text="", defn=defn)
-
-    env_note = {"GIT_TERMINAL_PROMPT": "0"}
-    final, unavailable = "", []
-    for cli in order:
-        if cli in blocked:
-            record.attempts.append({"cli": cli, "outcome": "skipped",
-                                    "reason": f"cannot use this agent's tools: {blocked[cli]}"})
-            continue
-        if not _cli_permitted(cli):
-            record.attempts.append({"cli": cli, "outcome": "skipped",
-                                    "reason": _enable_hint(cli)})
-            continue
-        if unattended and not capabilities.can_run_unattended(cli):
-            record.attempts.append({"cli": cli, "outcome": "skipped",
-                                    "reason": "not cleared for unattended runs"})
-            continue
-        argv = _command(defn, cli, folder)
-        if argv is None:
-            record.attempts.append({"cli": cli, "outcome": "skipped",
-                                    "reason": "no verified read-only setting"})
-            continue
-        model = _model_for(defn, cli)
-        answer_file = None
-        error, code, raw = None, None, ""
-        for use_model in (True, False):
-            if not use_model:
-                argv = _command(defn, cli, folder, use_model=False)
-            answer_file = None
-            adapter = _adapter(defn, cli)
-            if adapter is not None and adapter.uses_output_file:
-                # Codex: the last message goes to this file, as in relay chat.
-                answer_file = folder / "answer.txt"
-                argv = [*argv, "-o", str(answer_file)]
-            progress(f"{cli} is working")
-            cli_env = dict(env_note)
-            if extras.tools_file is not None and capabilities.tools_support(cli) != "none":
-                cli_env["WHYLINE_TOOLS_RUN"] = str(extras.tools_file)
-            old_env = {k: os.environ.get(k) for k in (*cli_env, "SSH_AUTH_SOCK")}
-            os.environ.update(cli_env)
-            os.environ.pop("SSH_AUTH_SOCK", None)
-            error, code, raw = None, None, ""
-            try:
-                extra = {} if cancel_event is None else {"cancel_event": cancel_event}
-                result = run_fn(argv, prompt, cwd=defn.root, log_path=folder / "output.log",
-                                timeout_seconds=defn.timeout_minutes * 60, capture=True,
-                                echo=False, agent_name=cli, **extra)
-                code, raw = result.exit_code, result.output or ""
-            except Exception as caught:  # AgentTimeout, AgentMissing, OSError
-                error = caught
-            finally:
-                for key, value in old_env.items():
-                    if value is None:
-                        os.environ.pop(key, None)
-                    else:
-                        os.environ[key] = value
-            if not (use_model and model and error is None and code != 0
-                    and _model_refused(model, raw)):
-                break
-            # The CLI refused the model: once more on its default, before any backup.
-            record.attempts.append({"cli": cli, "outcome": "model_refused",
-                                    "reason": f"{model} was refused"})
-            record.model_note = f"{model} was refused; ran on the default"
-            model = ""
-        record.model = model
-        outcome, reason = _classify(cli, code, raw, error)
-        record.attempts.append({"cli": cli, "outcome": outcome, "reason": reason})
-        record.cli, record.argv, record.exit_code = cli, tuple(argv), code
-        if outcome in _CANT_RUN:
-            label = "missing" if outcome == "missing" else outcome
-            if outcome == "usage_limit":
-                reset = parse_reset(reason + " " + raw, now) or now + timedelta(hours=3)
-                label = f"usage_limit until {reset:%H:%M}"
-                if cli == defn.runner and defn.backup and act is not None:
-                    state.update(conn, defn.agent_id, using_backup_until=reset.isoformat())
-            unavailable.append(f"{cli}: {label}")
-            continue
-        record.outcome, record.reason = outcome, reason
-        if outcome.startswith("succeeded"):
-            final = _answer(defn, cli, raw, answer_file)
-        if cli != defn.runner:
-            because = unavailable[0] if unavailable else (record.attempts[0]["reason"] if record.attempts else "")
-            record.used_backup = {"cli": cli, "because": because}
-        break
-    else:
-        tried = [a for a in record.attempts if a["outcome"] in _CANT_RUN or a["outcome"] == "skipped"]
-        if len(order) == 1 and len(unavailable) == 1:
-            record.outcome = record.attempts[-1]["outcome"].replace("missing", "all_unavailable")
+    effective_source = source or ("test" if test else "manual")
+    owns_folder = False
+    if test:
+        if run_folder is not None:
+            folder = Path(run_folder)
+            folder.mkdir(parents=True, exist_ok=True)
         else:
+            folder = Path(tempfile.mkdtemp(prefix="whyline-test-"))
+            owns_folder = True
+        req = (request or "").strip()[:records.MAX_RECORD_REQUEST]
+        record = records.RunRecord(
+            run_id=folder.name,
+            agent_id=defn.agent_id,
+            agent_name=defn.name,
+            source=effective_source,
+            started=now.isoformat(),
+            request=req,
+        )
+    else:
+        record, folder = records.new_run(defn, source=effective_source, now=now, request=request)
+
+    def _done(final_text: str) -> records.RunRecord:
+        record.ended = datetime.now().isoformat()
+        if test:
+            return _finish_test(record, folder, final_text, keep_folder=not owns_folder)
+        return records.finish(record, folder, final_text=final_text, defn=defn)
+
+    try:
+        sources = [p for p in definitions.resolve_sources(defn)]
+        events = sorted(payload_dir.iterdir()) if payload_dir and payload_dir.is_dir() else []
+        steps = [(before_steps.GATE, "gate failed")] if (defn.gate and not test) else []
+        if defn.before:
+            steps.append((defn.before, "before step failed"))
+        found = None
+        for name, failure in steps:
+            step = before_steps.STEPS[name]
+            existing = {p.name for p in folder.iterdir()}
+            try:
+                if name == "brief-collect":
+                    from whyline.ideas import brief
+
+                    written = brief.collect(folder, scheduled=unattended or effective_source == "schedule")
+                elif name == before_steps.GATE and defn.watch is not None:
+                    found = before_steps.run_gate(defn, folder, now)
+                    written = len(found.items)
+                else:
+                    written = step.run(defn, folder, now)
+                events = [*events, *sorted(p for p in folder.iterdir()
+                                             if p.name not in existing and p.name not in step.hidden)]
+            except Exception as caught:
+                record.outcome, record.reason = "failed", f"{failure}: {caught}"
+                return _done("")
+            if name == before_steps.GATE and found is not None and found.notice:
+                _notify(defn, record, found.notice, now)
+            if written == 0 and step.skip_when_empty:
+                record.outcome, record.reason = "nothing_new", ""
+                return _done("")
+        if not test and defn.watch is not None and found is not None:
+            if not defn.instructions:
+                return _send_without_agent(defn, record, folder, found, now)
+            stopped = _watch_cap(defn, record, folder, now)
+            if stopped is not None:
+                return stopped
+            events = [*events, _write_last(defn, folder)]
+        try:
+            extras = prepare_run(defn, folder, test=test)
+        except Exception as caught:
+            record.outcome, record.reason = "failed", f"could not prepare skills or knowledge: {caught}"
+            return _done("")
+        sources = [*sources, *(p for p in extras.paths if p not in sources)]
+        prompt = build_prompt(defn, sources, events, extras, request=request)
+
+        conn = None if test else state.connect()
+        act = None if test else state.get(conn, defn.agent_id)
+        order = [defn.runner, *defn.backup]
+        if (not test and act and act.using_backup_until
+                and datetime.fromisoformat(act.using_backup_until) > now and defn.backup):
+            order = list(defn.backup)
+            record.attempts.append({"cli": defn.runner, "outcome": "skipped",
+                                    "reason": f"usage_limit until {act.using_backup_until[11:16]}"})
+
+        if not defn.root.is_dir():
+            record.outcome, record.reason = "skipped", f"{defn.root.as_posix()} no longer exists"
+            return _done("")
+
+        blocked = _tools_blockers(defn) if defn.tools else {}
+        if blocked and not usable_clis(defn):
             record.outcome = "all_unavailable"
-        record.reason = "; ".join(unavailable or [f"{a['cli']}: {a['reason']}" for a in tried])
-    if defn.watch is not None and record.outcome.startswith("succeeded"):
-        _after_watch(defn, record, final, now)
-    record.ended = datetime.now().isoformat()
-    return records.finish(record, folder, final_text=final, defn=defn)
+            record.reason = ("No CLI can use this agent's tools: "
+                             + "; ".join(f"{cli}: {why}" for cli, why in blocked.items()))
+            return _done("")
+
+        env_note = {"GIT_TERMINAL_PROMPT": "0"}
+        final, unavailable = "", []
+        for cli in order:
+            if cli in blocked:
+                record.attempts.append({"cli": cli, "outcome": "skipped",
+                                        "reason": f"cannot use this agent's tools: {blocked[cli]}"})
+                continue
+            if not _cli_permitted(cli):
+                record.attempts.append({"cli": cli, "outcome": "skipped",
+                                        "reason": _enable_hint(cli)})
+                continue
+            if unattended and not capabilities.can_run_unattended(cli):
+                record.attempts.append({"cli": cli, "outcome": "skipped",
+                                        "reason": "not cleared for unattended runs"})
+                continue
+            argv = _command(defn, cli, folder)
+            if argv is None:
+                record.attempts.append({"cli": cli, "outcome": "skipped",
+                                        "reason": "no verified read-only setting"})
+                continue
+            model = _model_for(defn, cli)
+            answer_file = None
+            error, code, raw = None, None, ""
+            for use_model in (True, False):
+                if not use_model:
+                    argv = _command(defn, cli, folder, use_model=False)
+                answer_file = None
+                adapter = _adapter(defn, cli)
+                if adapter is not None and adapter.uses_output_file:
+                    # Codex: the last message goes to this file, as in relay chat.
+                    answer_file = folder / "answer.txt"
+                    argv = [*argv, "-o", str(answer_file)]
+                progress(f"{cli} is working")
+                cli_env = dict(env_note)
+                if extras.tools_file is not None and capabilities.tools_support(cli) != "none":
+                    cli_env["WHYLINE_TOOLS_RUN"] = str(extras.tools_file)
+                old_env = {k: os.environ.get(k) for k in (*cli_env, "SSH_AUTH_SOCK")}
+                os.environ.update(cli_env)
+                os.environ.pop("SSH_AUTH_SOCK", None)
+                error, code, raw = None, None, ""
+                try:
+                    extra = {} if cancel_event is None else {"cancel_event": cancel_event}
+                    result = run_fn(argv, prompt, cwd=defn.root, log_path=folder / "output.log",
+                                    timeout_seconds=defn.timeout_minutes * 60, capture=True,
+                                    echo=False, agent_name=cli, **extra)
+                    code, raw = result.exit_code, result.output or ""
+                except Exception as caught:  # AgentTimeout, AgentMissing, OSError
+                    error = caught
+                finally:
+                    for key, value in old_env.items():
+                        if value is None:
+                            os.environ.pop(key, None)
+                        else:
+                            os.environ[key] = value
+                if not (use_model and model and error is None and code != 0
+                        and _model_refused(model, raw)):
+                    break
+                # The CLI refused the model: once more on its default, before any backup.
+                record.attempts.append({"cli": cli, "outcome": "model_refused",
+                                        "reason": f"{model} was refused"})
+                record.model_note = f"{model} was refused; ran on the default"
+                model = ""
+            record.model = model
+            outcome, reason = _classify(cli, code, raw, error)
+            record.attempts.append({"cli": cli, "outcome": outcome, "reason": reason})
+            record.cli, record.argv, record.exit_code = cli, tuple(argv), code
+            if outcome in _CANT_RUN:
+                label = "missing" if outcome == "missing" else outcome
+                if outcome == "usage_limit":
+                    reset = parse_reset(reason + " " + raw, now) or now + timedelta(hours=3)
+                    label = f"usage_limit until {reset:%H:%M}"
+                    if not test and cli == defn.runner and defn.backup and act is not None:
+                        state.update(conn, defn.agent_id, using_backup_until=reset.isoformat())
+                unavailable.append(f"{cli}: {label}")
+                continue
+            record.outcome, record.reason = outcome, reason
+            if outcome.startswith("succeeded"):
+                final = _answer(defn, cli, raw, answer_file)
+            if cli != defn.runner:
+                because = unavailable[0] if unavailable else (record.attempts[0]["reason"] if record.attempts else "")
+                record.used_backup = {"cli": cli, "because": because}
+            break
+        else:
+            tried = [a for a in record.attempts if a["outcome"] in _CANT_RUN or a["outcome"] == "skipped"]
+            if len(order) == 1 and len(unavailable) == 1:
+                record.outcome = record.attempts[-1]["outcome"].replace("missing", "all_unavailable")
+            else:
+                record.outcome = "all_unavailable"
+            record.reason = "; ".join(unavailable or [f"{a['cli']}: {a['reason']}" for a in tried])
+        if not test and defn.watch is not None and record.outcome.startswith("succeeded"):
+            _after_watch(defn, record, final, now)
+        return _done(final)
+    finally:
+        if owns_folder:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def _notify(defn, record, text: str, now: datetime, *, urgent: bool = False) -> list[dict]:

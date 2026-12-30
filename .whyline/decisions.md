@@ -58477,3 +58477,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: db6714562db74c19b91aa673a67e7cf3 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T16:11:59.257Z"} -->
+
+## 2026-12-30 — Pass run_folder to approvals.pending/answer and runner.execute_once(test=True) so test approvals stay isolated in the temp folder
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PRF-4
+
+**Because:** Test runs must not write to paths.runs_dir() or expose test approvals in the Agents list or Telegram, while still letting AgentTestScreen and whyline agents test poll and answer approvals through approvals.answer
+
+**Rejected:**
+
+- Store test runs in paths.runs_dir() with a flag — would leak into runs_dir and Telegram/Agents list
+
+**Files:** src/whyline/tools/approvals.py, src/whyline/agents/runner.py, src/whyline/agents/service.py
+
+<!-- whyline-event: 8e5bef0cb9884c8ca3058dcefca53a7a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T16:20:11.091Z"} -->
+
+## 2026-12-30 — PRF-4 passes testing: test run leaves no trace, asks for writes, Stop and cleanup work, CLI approval path works
+
+**Actor:** claude
+**Role:** tester
+**Task:** PRF-4
+
+**Because:** All nine suite parts exit 0; tests/agents/test_agent_test.py covers no record/report/state/gate/deliver, writes forced to ask, invalid form runs nothing, Stop cancels, temp folder removed, CLI terminal approval, all in tmp_path with a fake CLI runner
+
+**Files:** src/whyline/agents/runner.py
+
+<!-- whyline-event: f457fd4c1f654112ba50bb2931aa445c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T16:36:50.034Z"} -->
+
+## 2026-12-30 — PRF-4 approved: test run in temp folder, no record/state/gate/deliver/report, writes and limited tools forced to ask
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PRF-4
+
+**Because:** Diff matches the task; approvals isolated via run_folder; Stop, cleanup, invalid form and CLI approval are tested; all nine suite parts exit 0. Spec difference: execute_once source now defaults to empty
+
+**Files:** src/whyline/agents/runner.py
+
+<!-- whyline-event: 94221b647549458796b39f8585f8a737 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T16:52:55.840Z"} -->

@@ -3,7 +3,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
+import json
 from pathlib import Path
+import shutil
+import tempfile
+import time
 
 from whyline.agents import after, definitions as d, records, runner, state
 
@@ -420,6 +424,73 @@ def run_now(name: str, repo_root: Path | None, *, request: str = "", progress=No
     # notify: the person who pressed Run now is already watching the result.
     after.finish(state.connect(), defn, record, notify=False)
     return record
+
+
+@dataclass(frozen=True)
+class TestResult:
+    answer: str = ""
+    cli: str = ""
+    seconds: float = 0.0
+    tool_calls: list[dict] = field(default_factory=list)
+    error: str = ""
+
+
+def _read_tool_calls(folder: Path) -> list[dict]:
+    path = folder / "tool-calls.jsonl"
+    if not path.is_file():
+        return []
+    calls: list[dict] = []
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict):
+                calls.append(item)
+    except OSError:
+        return []
+    return calls
+
+
+def test(defn: d.AgentDef, *, request: str = "", progress=None, run_fn=None,
+         cancel_event=None, run_folder: Path | None = None) -> TestResult:
+    """Run an unsaved or saved AgentDef in test mode: no records, no state, no delivery."""
+    try:
+        _validated(defn)
+    except ValueError as error:
+        return TestResult(error=str(error))
+    owns_folder = run_folder is None
+    folder = Path(tempfile.mkdtemp(prefix="whyline-test-")) if owns_folder else Path(run_folder)
+    started = time.monotonic()
+    try:
+        record = runner.execute_once(
+            defn,
+            source="test",
+            request=request,
+            progress=progress,
+            run_fn=run_fn,
+            cancel_event=cancel_event,
+            test=True,
+            run_folder=folder,
+        )
+        elapsed = round(time.monotonic() - started, 2)
+        final_path = folder / "final.md"
+        answer = final_path.read_text(encoding="utf-8") if final_path.is_file() else ""
+        tool_calls = _read_tool_calls(folder)
+        error = "" if record.outcome.startswith("succeeded") else (record.reason or record.outcome)
+        return TestResult(
+            answer=answer,
+            cli=record.cli,
+            seconds=elapsed,
+            tool_calls=tool_calls,
+            error=error,
+        )
+    finally:
+        if owns_folder:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def history(name: str, repo_root: Path | None, n: int = 20) -> list[records.RunRecord]:
