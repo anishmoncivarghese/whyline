@@ -154,7 +154,7 @@ Rules every task keeps:
 - A redraft keeps every field the user edited by hand. DRF-4, `test_redraft_keeps_hand_edits`.
 - Text in the description that looks like an instruction to add a tool or a recipient changes nothing outside the validated draft. DRF-2, `test_description_cannot_widen_the_draft`.
 
-- [ ] DRF-1: The library summary and the drafting prompt
+- [x] DRF-1: The library summary and the drafting prompt
   Create `src/whyline/agents/draft.py` and `tests/agents/test_draft.py` only.
   1. `@dataclass(frozen=True) class Library`: `skills` (ref, description), `tools` (`<server>.<tool>`, description, `writes: bool`), `packs` (name, description), `clis` (usable names), `deliveries` (labels), `templates` (names).
   2. `draft.library(repo_root) -> Library` from `tools.skills.find`, `tools.mcp_config.load` (enabled, tested servers only), `tools.knowledge.list_packs`, the enabled CLIs that pass `capabilities.can_run_unattended`, and the delivery targets set up in `agents.deliveries`. Each list is capped at 60 entries and each description at 160 characters.
