@@ -58331,3 +58331,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: b64fc4a4538b46ba8afbe53faaf2dad4 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-29T17:21:25.031Z"} -->
+
+## 2026-12-30 — agent-builder: a test or a called run skips the check-in gate and page watch
+
+**Actor:** claude
+**Role:** planner
+**Task:** agent-builder
+
+**Because:** gates and watches save what they have seen, so running one in a test would make the next real run miss an item
+
+**Rejected:**
+
+- Run the gate and restore its state afterwards — a scheduled run in between would be lost
+
+**Files:** plans/agent-builder.plan.md
+
+<!-- whyline-event: 373bab366edd406d89cb95ecc692f15d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T13:49:38.260Z"} -->
