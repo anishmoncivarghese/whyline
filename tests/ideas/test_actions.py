@@ -32,6 +32,7 @@ EXPECTED = (
     ("do_task", True, "long", "tap", "tap"),
     ("stop", True, "instant", "tap", "tap"),
     ("research", False, "long", "none", "none"),
+    ("draft_agent", False, "turn", "none", "none"),
     ("release_why", False, "instant", "none", "none"),
     ("release_ask", False, "turn", "none", "none"),
     ("relay_why", False, "instant", "none", "none"),

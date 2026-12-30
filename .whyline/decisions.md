@@ -58718,3 +58718,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 98224a5b2f074a7db2711e0377e9f425 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T20:53:30.827Z"} -->
+
+## 2026-12-30 — Store pending Telegram agent drafts under ideas/drafts/ (0600, capped at 10) and push NewAgentScreen via app.call_later from AgentsListScreen
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** DRF-5
+
+**Because:** Pending drafts stay separate from saved agents until accepted in console, and calling app.call_later(app.push_screen, screen, done) after dismiss ensures Textual invokes app._new_agent_done when NewAgentScreen submits to ReviewScreen without editing tui.py
+
+**Rejected:**
+
+- Call app.push_screen synchronously after self.dismiss(None) — Textual drops the dismiss callback when the pushing modal is detaching
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/console/agents_screens.py
+
+<!-- whyline-event: 86560969ef6647978817b1179290aeaa -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T21:36:22.280Z"} -->
+
+## 2026-12-30 — DRF-5 passes testing: all nine suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** DRF-5
+
+**Because:** Targeted tests cover summary, 0600 pending file capped at 10, Discard, console Open/save/discard, no agent file written; real tmp_path run of 'new agent' with no description and unknown discard callback behaved without crash; all nine parts exit 0
+
+**Files:** src/whyline/ideas/bot.py
+
+<!-- whyline-event: de8c119214d644e3b26489e1c97cf8c2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T21:52:33.229Z"} -->
+
+## 2026-12-30 — Approved DRF-5: new agent from Telegram, pending drafts, console Open
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** DRF-5
+
+**Because:** Diff meets each task point: draft_agent registered (writes=False, turn, none) and 'new agent <description>' parsed; runs in worker, not the reply loop; summary has name/description/when/delivery/skills/tools (asks first)/knowledge/What's missing; pending draft 0600 capped at 10, Discard removes it; console Agents list shows '1 draft from Telegram' with Open that fills New agent, and save/discard removes it; no agent file written from Telegram; all nine suite parts exit 0
+
+**Files:** src/whyline/ideas/bot.py
+
+<!-- whyline-event: b5ddbcb62b5b4ad7af941d5fb3898f88 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T22:08:40.883Z"} -->

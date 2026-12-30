@@ -265,6 +265,12 @@ def _command(body: str) -> Intent | None:
         return command(name, (agent_name,))
     if name in {"ask", "remind", "remember", "forget", "do", "research"}:
         return command(name, tuple(args))
+    if name == "new" and args and args[0].lower() == "agent":
+        match = re.match(r"^\S+\s+agent(?:\s+([\s\S]*))?$", body, re.IGNORECASE)
+        desc = (match.group(1) or "").strip() if match else ""
+        if desc:
+            return command("new", ("agent", desc))
+        return command("new", ("agent",))
     # Every other command is one line. A newline means prose or settings.
     if "\n" in body or "\r" in body:
         return None

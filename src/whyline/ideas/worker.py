@@ -580,6 +580,8 @@ def request(request_id: int) -> int:
             return _run_research_request(conn, row)
         if row["action"] == "do_task":
             return _run_do_task_request(conn, row)
+        if row["action"] == "draft_agent":
+            return _run_draft_agent_request(conn, row)
         if row["action"] != "run_agent":
             error = f"unknown request action {row['action']}"
             assistant_requests.finish(conn, request_id, error=error)
@@ -786,6 +788,50 @@ def _run_do_task_request(conn: sqlite3.Connection, row) -> int:
         return 1
 
     assistant_requests.finish(conn, int(row["id"]))
+    _flush(conn)
+    return 0
+
+
+def _run_draft_agent_request(conn: sqlite3.Connection, row) -> int:
+    from whyline.agents import draft as agent_draft
+    from whyline.ideas import bot
+
+    try:
+        args = json.loads(row["args_json"] or "{}")
+    except (json.JSONDecodeError, TypeError):
+        args = {}
+    description = args.get("description") if isinstance(args, dict) else None
+    if not isinstance(description, str) or not description.strip():
+        error = "Describe what the agent should do."
+        assistant_requests.finish(conn, int(row["id"]), error=error)
+        _notify_request(conn, row, error)
+        _flush(conn)
+        return 1
+    try:
+        result = agent_draft.create(description, kind="personal")
+    except Exception as exc:
+        error = " ".join(str(exc).split()) or "could not draft agent"
+        assistant_requests.finish(conn, int(row["id"]), error=error)
+        _notify_request(conn, row, error)
+        _flush(conn)
+        return 1
+    draft_id, draft_path = bot.save_pending_draft(result, description=description)
+    assistant_requests.finish(
+        conn, int(row["id"]), result_path=str(draft_path)
+    )
+    summary = bot.format_draft_summary(result)
+    buttons = bot.draft_buttons(draft_id)
+    channel = str(row["channel"] or "")
+    if channel == "telegram" and row["chat_id"] is not None:
+        conn.execute(
+            """
+            INSERT INTO outbox (chat_id, kind, text, buttons_json, attempts)
+            VALUES (?, 'message', ?, ?, 0)
+            """,
+            (int(row["chat_id"]), summary, json.dumps(buttons, ensure_ascii=False)),
+        )
+    else:
+        _notify_request(conn, row, summary)
     _flush(conn)
     return 0
 

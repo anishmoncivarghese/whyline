@@ -288,3 +288,64 @@ async def test_failed_draft_shows_error_and_keeps_text(tmp_path, monkeypatch):
         )
         assert screen.query_one("#nt-describe", TextArea).text == "Keep this description."
         assert screen.query_one("#nt-draft", Button).disabled is False
+
+
+async def test_agents_list_opens_telegram_draft_and_removes_on_discard(tmp_path, monkeypatch):
+    from whyline.console.agents_screens import AgentsListScreen
+    from whyline.ideas import bot as ideas_bot
+
+    ideas_home = tmp_path / "ideas"
+    monkeypatch.setenv("WHYLINE_IDEAS_HOME", str(ideas_home))
+    draft_id, draft_path = ideas_bot.save_pending_draft(_sample_draft(tmp_path))
+    assert draft_path.is_file()
+
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    async with app.run_test(size=(120, 100)) as pilot:
+        app.push_screen(AgentsListScreen([]))
+        await pilot.pause()
+        assert isinstance(app.screen, AgentsListScreen)
+        label = str(app.screen.query_one("#al-telegram-draft-label").renderable)
+        assert label == "1 draft from Telegram"
+
+        app.screen.query_one("#al-open-draft", Button).press()
+        await _until(pilot, lambda: isinstance(app.screen, NewAgentScreen), "NewAgentScreen opened")
+
+        form = app.screen
+        assert isinstance(form, NewAgentScreen)
+        assert form.query_one("#na-name", Input).value == "inbox-digest"
+        assert form.query_one("#na-description", Input).value == "Daily inbox summary."
+        assert draft_path.is_file()
+
+        # Discarding (Cancel) removes the pending draft
+        form.query_one("#na-cancel", Button).press()
+        await pilot.pause()
+        assert not draft_path.exists()
+        assert ideas_bot.load_pending_draft(draft_id) is None
+
+
+async def test_agents_list_telegram_draft_removed_on_save(tmp_path, monkeypatch):
+    from whyline.console.agents_screens import AgentsListScreen, ReviewScreen
+    from whyline.ideas import bot as ideas_bot
+
+    ideas_home = tmp_path / "ideas"
+    monkeypatch.setenv("WHYLINE_IDEAS_HOME", str(ideas_home))
+    draft_id, draft_path = ideas_bot.save_pending_draft(_sample_draft(tmp_path))
+    assert draft_path.is_file()
+
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    async with app.run_test(size=(120, 100)) as pilot:
+        app.push_screen(AgentsListScreen([]))
+        await pilot.pause()
+        app.screen.query_one("#al-open-draft", Button).press()
+        await _until(pilot, lambda: isinstance(app.screen, NewAgentScreen), "NewAgentScreen opened")
+
+        form = app.screen
+        assert isinstance(form, NewAgentScreen)
+        form.query_one("#na-next", Button).press()
+        await _until(pilot, lambda: isinstance(app.screen, ReviewScreen), "ReviewScreen opened")
+        assert draft_path.is_file()
+
+        app.screen.query_one("#rv-save", Button).press()
+        await pilot.pause()
+        assert not draft_path.exists()
+        assert ideas_bot.load_pending_draft(draft_id) is None

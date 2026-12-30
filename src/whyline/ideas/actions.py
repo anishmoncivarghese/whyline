@@ -50,6 +50,8 @@ REGISTRY: Mapping[str, Action] = MappingProxyType({
     "do_task": Action("do_task", "do", True, "long", "tap", "tap", "Start a relay task"),
     "stop": Action("stop", "stop", True, "instant", "tap", "tap", "Stop a running job"),
     "research": Action("research", "research", False, "long", "none", "none", "Research a question"),
+    "draft_agent": Action(
+        "draft_agent", "new agent", False, "turn", "none", "none", "Draft a new agent"),
     "release_why": Action(
         "release_why", "release why", False, "instant", "none", "none", "Why a release stopped"),
     "release_ask": Action(

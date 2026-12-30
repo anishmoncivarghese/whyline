@@ -33,6 +33,8 @@ class AgentForm:
 
 # The schedule save NewAgentScreen holds for Review's Save: (the defn it was made for, the call).
 _pending_schedule: tuple | None = None
+# Pending Telegram draft id held from NewAgentScreen through Review's Save.
+_pending_telegram_draft: str | None = None
 
 _CSS = """
 {name} {{ align: center middle; }}
@@ -62,6 +64,9 @@ class AgentsListScreen(ModalScreen):
     def __init__(self, rows) -> None:
         super().__init__()
         self._rows = rows
+        from whyline.ideas import bot as ideas_bot
+
+        self._telegram_drafts = ideas_bot.list_pending_drafts()
 
     @staticmethod
     def _label(defn) -> str:
@@ -77,6 +82,16 @@ class AgentsListScreen(ModalScreen):
 
     def compose(self) -> ComposeResult:
         body: list = [Label("Agents" if self._rows else NO_AGENTS)]
+        if self._telegram_drafts:
+            count = len(self._telegram_drafts)
+            label = "1 draft from Telegram" if count == 1 else f"{count} drafts from Telegram"
+            body.append(
+                Horizontal(
+                    Label(label, id="al-telegram-draft-label"),
+                    Button("Open", id="al-open-draft", variant="primary"),
+                    id="al-telegram-drafts",
+                )
+            )
         if self._rows:
             body.append(Label("Open an agent to run, edit or delete it.", id="al-hint"))
         if self._rows:
@@ -188,10 +203,46 @@ class AgentsListScreen(ModalScreen):
     def on_data_table_row_selected(self, event) -> None:
         self._open()
 
+    def _open_telegram_draft(self) -> None:
+        if not self._telegram_drafts:
+            return
+        from whyline.ideas import bot as ideas_bot
+
+        draft_id, payload = self._telegram_drafts[0]
+        app = self.app
+        root = getattr(getattr(app, "session", None), "root", None) or Path.cwd()
+        result = ideas_bot.pending_draft_to_draft(payload, kind="personal", repo_root=root)
+        status: dict = {}
+        try:
+            from whyline import account
+
+            status = account.agent_status(root)
+        except Exception:
+            status = {}
+        delivery = _delivery_from_draft(getattr(result, "delivery", ""))
+        done = getattr(app, "_new_agent_done", None)
+        if hasattr(app, "_editing_agent_id"):
+            app._editing_agent_id = None
+            app._template_agent_name = None
+            app._new_agent_allow_back = False
+        screen = NewAgentScreen(
+            root,
+            status,
+            existing=result.defn,
+            delivery=delivery,
+            allow_back=False,
+            draft=result,
+            pending_draft_id=draft_id,
+        )
+        self.dismiss(None)
+        app.call_later(app.push_screen, screen, done)
+
     def on_button_pressed(self, event: "Button.Pressed") -> None:
         event.stop()
         if event.button.id == "al-open":
             self._open()
+        elif event.button.id == "al-open-draft":
+            self._open_telegram_draft()
         elif event.button.id == "al-start-again":
             self._start_again()
         elif event.button.id == "al-delete-broken":
@@ -1543,7 +1594,7 @@ class AgentTemplateScreen(ModalScreen):
             draft=result,
         )
         self.dismiss(None)
-        app.push_screen(screen, done)
+        app.call_later(app.push_screen, screen, done)
 
     def _choose(self) -> None:
         key = _row_key(self.query_one("#nt-table", DataTable))
@@ -2205,9 +2256,13 @@ class NewAgentScreen(ModalScreen):
                  template: str | None = None,
                  allow_back: bool = False,
                  is_edit: bool | None = None,
-                 draft=None) -> None:
+                 draft=None,
+                 pending_draft_id: str | None = None) -> None:
         super().__init__()
         self._draft = draft
+        self._pending_draft_id: str | None = (
+            pending_draft_id if pending_draft_id is not None else _pending_telegram_draft
+        )
         if draft is not None:
             if existing is None:
                 existing = draft.defn
@@ -3192,6 +3247,14 @@ class NewAgentScreen(ModalScreen):
         event.stop()
         button_id = event.button.id
         if button_id == "na-cancel":
+            if self._pending_draft_id:
+                global _pending_telegram_draft
+                from whyline.ideas import bot as ideas_bot
+
+                ideas_bot.remove_pending_draft(self._pending_draft_id)
+                if _pending_telegram_draft == self._pending_draft_id:
+                    _pending_telegram_draft = None
+                self._pending_draft_id = None
             self.dismiss(None)
         elif button_id == "na-back":
             self.dismiss("back")
@@ -3774,6 +3837,9 @@ class NewAgentScreen(ModalScreen):
                     step()
 
             _pending_schedule = (defn, run_steps)
+        if self._pending_draft_id:
+            global _pending_telegram_draft
+            _pending_telegram_draft = self._pending_draft_id
         self.dismiss(AgentForm(defn, delivery))
 
     def _delivery(self) -> dl.Delivery:
@@ -4281,7 +4347,7 @@ class ReviewScreen(ModalScreen):
 
     def on_button_pressed(self, event: "Button.Pressed") -> None:
         event.stop()
-        global _pending_schedule
+        global _pending_schedule, _pending_telegram_draft
         if event.button.id != "rv-save":
             self.dismiss(None)
             return
@@ -4293,4 +4359,9 @@ class ReviewScreen(ModalScreen):
                 self.query_one("#rv-text", Static).update(str(error))
                 return
             _pending_schedule = None
+        if _pending_telegram_draft:
+            from whyline.ideas import bot as ideas_bot
+
+            ideas_bot.remove_pending_draft(_pending_telegram_draft)
+            _pending_telegram_draft = None
         self.dismiss("save")

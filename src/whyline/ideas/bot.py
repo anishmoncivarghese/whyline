@@ -185,6 +185,7 @@ _HELP_EXAMPLES = {
     "do_task": "/do whyline ASST-1",
     "stop": "/stop 3",
     "research": "/research deep pack:docs how do vector databases index?",
+    "draft_agent": "/new agent summarise my unread emails every morning",
 }
 
 # Commands that are not assistant actions, so the policy cannot turn them off.
@@ -293,6 +294,10 @@ def handle(
         return
     if isinstance(callback, str) and callback.startswith("rs:"):
         _handle_run_starter_tap(conn, inbound, callback)
+        _mark_handled(conn, inbound)
+        return
+    if isinstance(callback, str) and callback.startswith("da:"):
+        _handle_draft_tap(conn, inbound, callback)
         _mark_handled(conn, inbound)
         return
     if not callback and not question and text.strip().lower().lstrip("/") == "why":
@@ -764,7 +769,10 @@ def _command(
     elif name == "do":
         _command_do(conn, row, routed)
     elif name == "new":
-        _say(conn, row, "Send the idea as a message.")
+        if routed.args and routed.args[0] == "agent":
+            _command_new_agent(conn, row, routed)
+        else:
+            _say(conn, row, "Send the idea as a message.")
     else:
         _say(conn, row, "Not available yet.")
 
@@ -798,6 +806,261 @@ def _command_remember(conn, row, routed: intent.Intent) -> None:
         _say(conn, row, memory.MEMORY_FULL)
         return
     _say(conn, row, f"Remembered ({count}).")
+
+
+PENDING_DRAFTS_MAX = 10
+_DRAFT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,48}$")
+
+
+def drafts_dir() -> Path:
+    """Where Telegram agent drafts wait to be opened in the console."""
+    from whyline.ideas import paths as ideas_paths
+
+    return ideas_paths.configured_home() / "drafts"
+
+
+def _valid_draft_id(draft_id: str) -> bool:
+    return bool(isinstance(draft_id, str) and _DRAFT_ID_RE.fullmatch(draft_id))
+
+
+def save_pending_draft(result, *, description: str = "") -> tuple[str, Path]:
+    """Write one pending Telegram draft (0600) and cap the folder at 10."""
+    import os
+    import time
+    import uuid
+    from whyline.agents import draft as agent_draft
+
+    folder = drafts_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o700)
+
+    draft_id = f"{int(time.time() * 1000):x}-{uuid.uuid4().hex[:8]}"
+    payload = agent_draft.to_dict(result)
+    payload["runner"] = getattr(result.defn, "runner", "claude")
+    payload["drafted"] = list(getattr(result, "drafted", ()) or ())
+    payload["notes"] = list(getattr(result, "notes", ()) or ())
+    payload["prompt_description"] = description
+    payload["created_at"] = datetime.now(timezone.utc).isoformat()
+    raw = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+    path = folder / f"{draft_id}.json"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, raw.encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.chmod(path, 0o600)
+
+    existing = sorted(
+        (p for p in folder.iterdir() if p.is_file() and p.suffix == ".json"),
+        key=lambda p: (p.stat().st_mtime_ns, p.name),
+    )
+    overflow = len(existing) - PENDING_DRAFTS_MAX
+    if overflow > 0:
+        for old in existing[:overflow]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+
+    return draft_id, path
+
+
+def list_pending_drafts() -> list[tuple[str, dict]]:
+    """Return pending Telegram drafts, newest first."""
+    folder = drafts_dir()
+    if not folder.is_dir():
+        return []
+    files = sorted(
+        (p for p in folder.iterdir() if p.is_file() and p.suffix == ".json"),
+        key=lambda p: (p.stat().st_mtime_ns, p.name),
+        reverse=True,
+    )
+    out: list[tuple[str, dict]] = []
+    for path in files:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            out.append((path.stem, data))
+    return out
+
+
+def load_pending_draft(draft_id: str) -> dict | None:
+    if not _valid_draft_id(draft_id):
+        return None
+    path = drafts_dir() / f"{draft_id}.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def remove_pending_draft(draft_id: str) -> bool:
+    if not _valid_draft_id(draft_id):
+        return False
+    path = drafts_dir() / f"{draft_id}.json"
+    if not path.is_file():
+        return False
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def pending_draft_to_draft(
+    payload: dict, *, kind: str = "personal", repo_root: Path | None = None
+):
+    """Reconstruct a ``draft.Draft`` from a saved pending-draft JSON dict."""
+    from whyline.agents import definitions as d, draft as agent_draft, paths as agent_paths
+
+    name = str(payload.get("name") or "new-agent").strip() or "new-agent"
+    if kind == "repo" and repo_root is not None:
+        root = Path(repo_root)
+        path = agent_paths.repo_dir(root) / f"{name}.toml"
+    else:
+        kind = "personal"
+        root = None
+        path = agent_paths.home() / f"{name}.toml"
+
+    raw_trig = payload.get("trigger") if isinstance(payload.get("trigger"), dict) else {}
+    trig_kind = str(raw_trig.get("kind") or "manual")
+    trigger = d.Trigger(
+        kind=trig_kind if trig_kind in d.TRIGGER_KINDS else "manual",
+        at=str(raw_trig.get("at") or ""),
+        on=str(raw_trig.get("on") or ""),
+        days=tuple(str(x) for x in (raw_trig.get("days") or ())),
+        every_hours=int(raw_trig.get("every_hours") or 0),
+        every_minutes=int(raw_trig.get("every_minutes") or 0),
+        folder=str(raw_trig.get("folder") or ""),
+        min_gap_minutes=int(raw_trig.get("min_gap_minutes") or 10),
+    )
+
+    raw_tools = payload.get("tools") if isinstance(payload.get("tools"), dict) else {}
+    tools = {
+        str(k): str(v)
+        for k, v in raw_tools.items()
+        if str(v) in ("allowed", "ask")
+    }
+    skills = tuple(str(x) for x in (payload.get("skills") or ()) if str(x).strip())
+    knowledge = tuple(str(x) for x in (payload.get("knowledge") or ()) if str(x).strip())
+    starters = tuple(str(x) for x in (payload.get("starters") or ()) if str(x).strip())
+    missing = tuple(str(x) for x in (payload.get("missing") or ()) if str(x).strip())
+    drafted = tuple(str(x) for x in (payload.get("drafted") or ()) if str(x).strip())
+    notes = tuple(str(x) for x in (payload.get("notes") or ()) if str(x).strip())
+    delivery = str(payload.get("delivery") or "").strip()
+
+    runner_name = str(payload.get("runner") or d.CLIS[0]).strip() or d.CLIS[0]
+    defn = d.AgentDef(
+        name=name,
+        kind=kind,
+        path=path,
+        root=root,
+        instructions=str(payload.get("instructions") or ""),
+        runner=runner_name,
+        description=str(payload.get("description") or ""),
+        starters=starters,
+        skills=skills,
+        knowledge=knowledge,
+        tools=tools,
+        trigger=trigger,
+    )
+    return agent_draft.Draft(
+        defn=defn,
+        missing=missing,
+        drafted=drafted,
+        notes=notes,
+        delivery=delivery,
+    )
+
+
+def format_draft_summary(result) -> str:
+    """Format a Draft for a Telegram reply."""
+    defn = result.defn
+    when = service.when_text(defn.trigger)
+    delivery = str(getattr(result, "delivery", "") or "").strip() or "none"
+    skills_str = ", ".join(defn.skills) if defn.skills else "none"
+    if defn.tools:
+        tool_parts = [
+            f"{tool_name} (asks first)" if mode == "ask" else tool_name
+            for tool_name, mode in defn.tools.items()
+        ]
+        tools_str = ", ".join(tool_parts)
+    else:
+        tools_str = "none"
+    knowledge_str = ", ".join(defn.knowledge) if defn.knowledge else "none"
+    lines = [
+        f"Name: {defn.name}",
+        f"Description: {defn.description or '(none)'}",
+        f"When it runs: {when}",
+        f"Where it delivers: {delivery}",
+        f"Skills: {skills_str}",
+        f"Tools: {tools_str}",
+        f"Knowledge: {knowledge_str}",
+    ]
+    missing = tuple(getattr(result, "missing", ()) or ())
+    if missing:
+        lines.append("")
+        lines.append("What's missing:")
+        for item in missing:
+            lines.append(f"- {item}")
+    return "\n".join(lines)
+
+
+def draft_buttons(draft_id: str) -> list[list[dict[str, str]]]:
+    """Buttons for a drafted agent summary."""
+    return [[
+        {"text": "Open in console", "callback_data": f"da:open:{draft_id}"},
+        {"text": "Discard", "callback_data": f"da:discard:{draft_id}"},
+    ]]
+
+
+def _command_new_agent(conn, row, routed: intent.Intent) -> None:
+    description = routed.args[1].strip() if len(routed.args) > 1 else ""
+    if not description:
+        _say(conn, row, "Describe what the agent should do.")
+        return
+    chat_id = int(_field(row, "chat_id"))
+    created = requests.create(
+        conn,
+        channel="telegram",
+        actor=str(chat_id),
+        chat_id=chat_id,
+        action="draft_agent",
+        args={"description": description},
+        proposed_by="keyword",
+    )
+    if created.state == "waiting_tap":
+        offer_request(conn, created)
+    elif created.state == "refused":
+        _say(conn, row, created.error or "Drafting an agent is turned off in the console.")
+    else:
+        _say(conn, row, "Working on it…")
+
+
+def _handle_draft_tap(conn, row, callback: str) -> None:
+    parts = callback.split(":", 2)
+    if len(parts) != 3 or parts[0] != "da":
+        _say(conn, row, REQUEST_OUT_OF_DATE)
+        return
+    _, action_name, draft_id = parts
+    if action_name == "discard":
+        if remove_pending_draft(draft_id):
+            _say(conn, row, "Draft discarded.")
+        else:
+            _say(conn, row, "That draft is already gone.")
+    elif action_name == "open":
+        if load_pending_draft(draft_id) is None:
+            _say(conn, row, "That draft is already gone.")
+        else:
+            _say(conn, row, "Open whyline console → Agents to review and save this draft.")
+    else:
+        _say(conn, row, REQUEST_OUT_OF_DATE)
 
 
 def _command_forget(conn, row, routed: intent.Intent) -> None:
