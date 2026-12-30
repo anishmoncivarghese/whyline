@@ -45,7 +45,7 @@ Rules every task keeps:
 - A one-off request can't change tools, delivery or schedule. PRF-3, `test_request_is_only_prompt_text`.
 - A new agent can't be saved without a description; an old one can still be edited and saved after adding one. PRF-2, `test_description_required_for_new`.
 
-- [ ] PRF-1: Description and starter prompts in the definition
+- [x] PRF-1: Description and starter prompts in the definition
   Edit `src/whyline/agents/definitions.py`, `src/whyline/agents/service.py` and their tests only.
   1. `AgentDef` gets `description: str = ""` (one line, at most 200 characters) and `starters: tuple[str, ...] = ()` (at most 4, each one line of at most 120 characters). `parse` reads them and `render` writes them only when set. More than the limits, or a line break in either, makes the agent broken with the reason.
   2. `definition_hash` is unchanged for a file without the two fields. A changed description or starters do not put an accepted agent back into needs review (they don't change what it can do); pin this by hashing with the two fields left out.
