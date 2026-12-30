@@ -20,6 +20,9 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MAX_TIMES = 6
 EVERY_MINUTES_RANGE = (5, 10080)
 MAX_RUNS_LIMIT = 10000
+DESCRIPTION_LIMIT = 200
+STARTERS_LIMIT = 4
+STARTER_LIMIT = 120
 TOOL_PERMISSIONS = ("allowed", "ask")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -67,6 +70,8 @@ class AgentDef:
     root: Path
     instructions: str
     runner: str
+    description: str = ""
+    starters: tuple[str, ...] = ()
     backup: tuple[str, ...] = ()
     model: str = ""  # the runner's model; kept in step with models[runner]
     models: dict[str, str] = field(default_factory=dict)  # CLI -> model
@@ -286,6 +291,19 @@ def parse(text: str, *, kind: str, path: Path, repo_root: Path | None = None) ->
     name = _str(raw, "name")
     if not NAME.match(name):
         raise DefinitionError("name must be lower-case letters, digits and -, at most 40")
+    description = _str(raw, "description")
+    if "\n" in description or "\r" in description:
+        raise DefinitionError("description must be one line")
+    if len(description) > DESCRIPTION_LIMIT:
+        raise DefinitionError(f"description must be at most {DESCRIPTION_LIMIT} characters")
+    starters = _strs(raw, "starters")
+    if len(starters) > STARTERS_LIMIT:
+        raise DefinitionError(f"starters may list at most {STARTERS_LIMIT} items")
+    for starter in starters:
+        if "\n" in starter or "\r" in starter:
+            raise DefinitionError("each starter must be one line")
+        if len(starter) > STARTER_LIMIT:
+            raise DefinitionError(f"each starter must be at most {STARTER_LIMIT} characters")
     instructions = _str(raw, "instructions").strip()
     gate, gate_args, active_hours, silent = _checkin(raw.get("checkin", {}))
     watch = _watch(raw.get("watch"))
@@ -327,7 +345,8 @@ def parse(text: str, *, kind: str, path: Path, repo_root: Path | None = None) ->
     knowledge = tuple(dict.fromkeys((*_strs(raw, "knowledge"), *sources)))
     defn = AgentDef(
         name=name, kind=kind, path=path, root=root, instructions=instructions,
-        runner=runner, backup=backup, model=_str(raw, "model"), models=models, sources=sources,
+        runner=runner, description=description, starters=starters,
+        backup=backup, model=_str(raw, "model"), models=models, sources=sources,
         skills=_strs(raw, "skills"), knowledge=knowledge, tools=_tools(raw.get("tools", {})),
         limits=_limits(raw.get("limits", {})),
         workdir=workdir, report_folder=_str(raw, "report_folder"),
@@ -439,8 +458,12 @@ def _q(value: str) -> str:
 
 
 def render(defn: AgentDef) -> str:
-    lines = [f"name = {_q(defn.name)}", f"instructions = {_q(defn.instructions)}",
-             f"runner = {_q(defn.runner)}"]
+    lines = [f"name = {_q(defn.name)}"]
+    if defn.description:
+        lines.append(f"description = {_q(defn.description)}")
+    if defn.starters:
+        lines.append("starters = [" + ", ".join(_q(s) for s in defn.starters) + "]")
+    lines += [f"instructions = {_q(defn.instructions)}", f"runner = {_q(defn.runner)}"]
     lines.append("backup = [" + ", ".join(_q(b) for b in defn.backup) + "]")
     only_runner = defn.models == {defn.runner: defn.model}
     if defn.model and only_runner and defn.model_field:
@@ -518,6 +541,8 @@ def save(defn: AgentDef) -> Path:
 
 def definition_hash(text: str) -> str:
     raw = tomllib.loads(text)
+    raw.pop("description", None)
+    raw.pop("starters", None)
     tools = raw.get("tools")
     if isinstance(tools, dict) and tools:
         # A server whose tools changed is a different agent until accepted again.

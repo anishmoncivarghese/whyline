@@ -71,3 +71,50 @@ def test_delete_removes_file_and_activation(repo, home):
     service.delete("a", repo)
     assert not (repo / ".whyline/agents/a.toml").exists()
     assert state.all_activations(state.connect()) == []
+
+
+def test_description_in_row_and_first_in_describe_and_edit_stays_accepted(repo, home):
+    _write(
+        repo / ".whyline/agents",
+        "a",
+        'description = "Checks daily notes"\nstarters = ["What changed?"]\n',
+    )
+    service.accept("a", repo)
+    [row] = service.rows(repo)
+    assert row.description == "Checks daily notes"
+    assert service.describe(row.defn).startswith("Checks daily notes\n\n")
+
+    # Editing description and starters keeps the accepted agent active.
+    _write(
+        repo / ".whyline/agents",
+        "a",
+        'description = "Checks weekly notes"\nstarters = ["Weekly summary"]\n',
+    )
+    [row] = service.rows(repo)
+    assert row.status == "active"
+    assert row.description == "Checks weekly notes"
+
+
+def test_description_and_starters_survive_checkin_and_schedule_save(repo, home):
+    _write(
+        repo / ".whyline/agents",
+        "a",
+        'description = "Watches inbox"\nstarters = ["Any urgent mail?", "Unread count"]\n',
+    )
+    service.accept("a", repo)
+
+    saved_schedule = service.save_schedule("a", kind="daily", at="08:30", repo_root=repo)
+    assert saved_schedule.description == "Watches inbox"
+    assert saved_schedule.starters == ("Any urgent mail?", "Unread count")
+
+    saved_checkin = service.save_checkin(
+        "a", gate="page", gate_args={"url": "https://example.com", "rule": "changed"},
+        every_minutes=30, repo_root=repo,
+    )
+    assert saved_checkin.description == "Watches inbox"
+    assert saved_checkin.starters == ("Any urgent mail?", "Unread count")
+
+    reloaded = service.find("a", repo)
+    assert reloaded.description == "Watches inbox"
+    assert reloaded.starters == ("Any urgent mail?", "Unread count")
+

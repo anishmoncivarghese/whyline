@@ -29,6 +29,7 @@ class Row:
     next_due: str
     when: str
     reason: str = ""
+    description: str = ""
 
 
 def _day(value: str) -> str:
@@ -97,7 +98,8 @@ def rows(repo_root: Path | None) -> list[Row]:
                        last[0].started[:16].replace("T", " ") if last else "",
                        (act.next_due_at[:16].replace("T", " ") if act and act.next_due_at else ""),
                        when_text(item.trigger),
-                       act.paused_reason if act and status == "finished" else ""))
+                       act.paused_reason if act and status == "finished" else "",
+                       item.description))
     return out
 
 
@@ -499,6 +501,8 @@ def describe(defn: d.AgentDef) -> str:
                  f"{' then '.join(defn.backup)} runs it instead.")
     text += " It can't change files. Results go to history, a notification"
     text += f", and {defn.report_folder}/<date>.md." if defn.report_folder else "."
+    if defn.description:
+        return f"{defn.description}\n\n{text}"
     return text
 
 

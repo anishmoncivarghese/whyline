@@ -210,3 +210,59 @@ def test_unknown_before_step_is_refused_at_parse(repo):
     for bad in ("nope", "echo hi", "brief-collect "):
         with pytest.raises(d.DefinitionError, match="before"):
             d.parse(base + f'before = "{bad}"', kind="repo", path=path, repo_root=repo)
+
+
+def test_old_agent_hash_is_unchanged():
+    assert d.definition_hash(REPO_TOML) == (
+        "bf7e44911e0be0e93bc5b2714ffe870058615d936e14877ae5f318576d48bce1"
+    )
+
+
+def test_description_and_starters_round_trip_and_omit_when_unset(repo):
+    path = repo / ".whyline/agents/research-digest.toml"
+    plain = d.parse(REPO_TOML, kind="repo", path=path, repo_root=repo)
+    assert plain.description == "" and plain.starters == ()
+    rendered_plain = d.render(plain)
+    assert "description" not in rendered_plain
+    assert "starters" not in rendered_plain
+
+    extra = (
+        f'description = "{"a" * 200}"\n'
+        f'starters = ["{"b" * 120}", "Check inbox", "Summarise notes", "Draft update"]\n'
+    )
+    a = d.parse(extra + REPO_TOML, kind="repo", path=path, repo_root=repo)
+    assert a.description == "a" * 200
+    assert a.starters == ("b" * 120, "Check inbox", "Summarise notes", "Draft update")
+    rendered = d.render(a)
+    assert "description = " in rendered and "starters = " in rendered
+    assert d.parse(rendered, kind="repo", path=path, repo_root=repo) == a
+
+
+@pytest.mark.parametrize("extra, message", [
+    (f'description = "{"a" * 201}"\n', "at most 200"),
+    ('description = """line one\nline two"""\n', "one line"),
+    ('description = "line one\\rline two"\n', "one line"),
+    ('starters = ["1", "2", "3", "4", "5"]\n', "at most 4"),
+    (f'starters = ["{"b" * 121}"]\n', "at most 120"),
+    ('starters = ["""first\nsecond"""]\n', "one line"),
+    ('starters = ["first\\rsecond"]\n', "one line"),
+])
+def test_description_and_starters_limits_make_agent_broken(repo, home, extra, message):
+    folder = repo / ".whyline/agents"
+    folder.mkdir(parents=True, exist_ok=True)
+    text = f'name = "ok"\ninstructions = "x"\nrunner = "claude"\n{extra}'
+    (folder / "ok.toml").write_text(text, encoding="utf-8")
+    [found] = d.discover(repo)
+    assert isinstance(found, d.Broken)
+    assert message in found.error
+
+
+def test_editing_description_or_starters_keeps_definition_hash():
+    base = d.definition_hash(REPO_TOML)
+    with_desc = d.definition_hash('description = "Daily summary"\n' + REPO_TOML)
+    with_both = d.definition_hash(
+        'description = "Updated summary"\nstarters = ["Run now", "Last week"]\n' + REPO_TOML
+    )
+    assert with_desc == base
+    assert with_both == base
+

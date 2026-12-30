@@ -58348,3 +58348,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 373bab366edd406d89cb95ecc692f15d -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T13:49:38.260Z"} -->
+
+## 2026-12-30 — Strip description and starters from raw TOML before hashing in definition_hash
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PRF-1
+
+**Because:** editing presentation-only metadata must not invalidate accepted agent hashes or put accepted agents into needs_review
+
+**Rejected:**
+
+- Hash all fields and special-case diffing in state.py — would break old-agent hash stability and scatter hash rules
+
+**Files:** src/whyline/agents/definitions.py
+
+<!-- whyline-event: d755357de8a44936b8ed15a3e9be0576 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T13:51:51.988Z"} -->
+
+## 2026-12-30 — PRF-1 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** PRF-1
+
+**Because:** all nine suite parts exit 0; a real tmp_path run showed parse/render round trip, each limit, hash unchanged by description/starters, describe puts description first
+
+**Files:** src/whyline/agents/definitions.py
+
+<!-- whyline-event: 00c9e7db2677484980bb922a34bbd522 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T14:08:21.707Z"} -->
+
+## 2026-12-30 — Approve PRF-1: description/starters in AgentDef, hash ignores them
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PRF-1
+
+**Because:** diff matches spec: limits enforced at parse, render only when set, hash pops both fields first, Row.description and describe added; service saves use dataclasses.replace so fields survive; tests cover hash pin, round trip, limits, accepted-after-edit, check-in and schedule save; agents suite passes
+
+**Files:** src/whyline/agents/definitions.py
+
+<!-- whyline-event: 936875ee87404987950d4ce62f7af48d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T14:10:10.589Z"} -->
