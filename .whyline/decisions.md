@@ -58546,3 +58546,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: e8a596c30ff44cf18a825dad63c872ac -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:03:00.557Z"} -->
+
+## 2026-12-30 — Include built-in made server tools without tools_hash; require tools_hash for saved MCP servers
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** DRF-1
+
+**Because:** Saved MCP servers only get tools_hash when tested via mcp_config, while the built-in made server exposes accepted made tools directly with an empty base tools_hash.
+
+**Rejected:**
+
+- Require tools_hash on all servers — would drop accepted made tools when no risk overrides are set
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: 6b48f3e2d8234b529cafcba59889ee19 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:04:47.928Z"} -->
+
+## 2026-12-30 — DRF-1 passes testing: draft.py library/build_prompt/parse behave as specified
+
+**Actor:** claude
+**Role:** tester
+**Task:** DRF-1
+
+**Because:** 5 draft tests pass; real run in a temp HOME and git repo built a library, prompt and parse correctly; all nine suite parts pass
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: a0905a297a02420980e0fd17beec8aae -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:22:53.833Z"} -->
+
+## 2026-12-30 — DRF-1 approved: draft.py library/build_prompt/parse match the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** DRF-1
+
+**Because:** Reviewed code: caps, trim, disabled/untested servers excluded, writes flag from read_only, data-block prompt, keep wording, last-fence parse; draft tests and the agents part pass; change adds only two new files so other suite parts are unaffected
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: 61babd2b0e5d4a7fa9ce91b0f1e103e9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:24:40.622Z"} -->
