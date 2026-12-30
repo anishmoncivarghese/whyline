@@ -106,3 +106,85 @@ def test_agents_new_model_for_other_cli_is_refused(home, tmp_path, capsys):
     assert cli.main(["agents", "new", "--from", "example-digest", "--model-for", "oops"]) != 0
     assert "CLI=ID" in capsys.readouterr().err
 
+
+
+def test_agents_list_prints_description(repo, home, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    (repo / ".whyline/agents").mkdir(parents=True)
+    (repo / ".whyline/agents/a.toml").write_text(
+        'name="a"\ndescription="Summarises daily notes."\ninstructions="x"\nrunner="claude"\n',
+        encoding="utf-8",
+    )
+    assert cli.main(["agents", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "a (repo)" in out
+    assert "Summarises daily notes." in out
+
+
+def test_agents_describe_and_starters_cli(repo, home, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    (repo / ".whyline/agents").mkdir(parents=True)
+    (repo / ".whyline/agents/a.toml").write_text(
+        'name="a"\ninstructions="x"\nrunner="claude"\n',
+        encoding="utf-8",
+    )
+    assert cli.main(["agents", "describe", "a", "One-line summary."]) == 0
+    assert cli.main(["agents", "list"]) == 0
+    assert "One-line summary." in capsys.readouterr().out
+
+    for i in range(1, 5):
+        assert cli.main(["agents", "starters", "a", "--add", f"Try {i}"]) == 0
+    assert cli.main(["agents", "starters", "a", "--add", "Try 5"]) != 0
+    assert "at most 4" in capsys.readouterr().err
+
+    assert cli.main(["agents", "starters", "a"]) == 0
+    out = capsys.readouterr().out
+    assert "1. Try 1" in out and "4. Try 4" in out
+
+    assert cli.main(["agents", "starters", "a", "--remove", "2"]) == 0
+    assert cli.main(["agents", "starters", "a"]) == 0
+    out = capsys.readouterr().out
+    assert "Try 2" not in out and "2. Try 3" in out
+
+
+def test_agents_new_requires_description_when_template_has_none(repo, home, tmp_path, monkeypatch, capsys):
+    from whyline.agents import templates
+
+    tpl_dir = tmp_path / "tpls"
+    t = tpl_dir / "bare"
+    t.mkdir(parents=True)
+    (t / "agent.toml").write_text(
+        'name = "bare"\ntitle = "Bare"\nabout = "Bare template."\nrunner = "claude"\n',
+        encoding="utf-8",
+    )
+    (t / "instructions.md").write_text("Do work.\n", encoding="utf-8")
+    monkeypatch.setattr(templates, "TEMPLATES_DIR", tpl_dir)
+
+    assert cli.main(["agents", "new", "--from", "bare"]) != 0
+    assert "Add a description: one line on what this agent is for." in capsys.readouterr().err
+
+    assert cli.main(["agents", "new", "--from", "bare", "--description", "Bare agent."]) == 0
+    capsys.readouterr()
+    assert 'description = "Bare agent."' in (home / ".whyline/agents/bare.toml").read_text(encoding="utf-8")
+
+
+def test_cli_and_console_save_through_one_function(repo, home, monkeypatch):
+    from whyline.agents import definitions as d, service
+
+    monkeypatch.chdir(repo)
+    (repo / ".whyline/agents").mkdir(parents=True)
+    path = repo / ".whyline/agents/a.toml"
+    path.write_text('name="a"\ninstructions="x"\nrunner="claude"\n', encoding="utf-8")
+
+    saved_calls = []
+    real_save = d.save
+
+    def spy_save(defn):
+        saved_calls.append(defn.name)
+        return real_save(defn)
+
+    monkeypatch.setattr(d, "save", spy_save)
+    assert cli.main(["agents", "describe", "a", "From CLI."]) == 0
+    assert cli.main(["agents", "starters", "a", "--add", "Hello"]) == 0
+    service.save_new(d.load(path, kind="repo", repo_root=repo))
+    assert saved_calls == ["a", "a", "a"]

@@ -58391,3 +58391,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 936875ee87404987950d4ce62f7af48d -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T14:10:10.589Z"} -->
+
+## 2026-12-30 — Validate TOML before requiring description on new agents, and save CLI describe/starters through d.save
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PRF-2
+
+**Because:** Validating TOML first keeps name/schema errors clear, and calling d.save in both CLI and console keeps description/starters saves on one path without re-accepting unaccepted agents
+
+**Rejected:**
+
+- Check description before d.parse — masked invalid name errors on blank forms
+
+**Files:** src/whyline/console/agents_screens.py, src/whyline/cli.py
+
+<!-- whyline-event: 95e5903149514b40900528042b2bfafe -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T14:27:32.727Z"} -->
+
+## 2026-12-30 — PRF-2 passes testing: all nine suite parts green, description/starters CLI and console tests exercise real files in tmp_path
+
+**Actor:** claude
+**Role:** tester
+**Task:** PRF-2
+
+**Because:** Targeted description/starter tests pass; CLI tests run real commands against tmp_path repos/homes; console and CLI both save through d.save (spy test)
+
+**Files:** src/whyline/cli.py, src/whyline/console/agents_screens.py
+
+<!-- whyline-event: 54bc290daa074d218c6f0ae12c308d53 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T14:43:50.148Z"} -->
+
+## 2026-12-30 — Approved PRF-2: description and starters in console and CLI
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PRF-2
+
+**Because:** Diff meets the task: description required for new agents (CLI needs --description unless the template has one), starters capped at 4, list shows description, CLI and form both save via d.save; all nine suite parts exit 0
+
+**Files:** src/whyline/cli.py, src/whyline/console/agents_screens.py
+
+<!-- whyline-event: 05d01b37b4594ce9b8ddca584621d9b4 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T15:24:00.199Z"} -->

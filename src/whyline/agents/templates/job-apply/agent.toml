@@ -1,5 +1,6 @@
 name = "job-apply"
 title = "Draft a job application"
+description = "Draft a tailored CV summary, bullet edits, and cover letter for a job posting."
 about = "Read cv.md, profile.md, preferences.toml and one posting to draft a tailored CV summary, bullet edits and a cover letter."
 runner = "claude"
 backup = ["codex", "grok"]

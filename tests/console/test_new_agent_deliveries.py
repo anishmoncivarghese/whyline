@@ -80,6 +80,7 @@ def home(tmp_path, monkeypatch):
 def _fill_basic(screen, work):
     screen.query_one("#na-kind", tui.Select).value = "personal"
     screen.query_one("#na-name", tui.Input).value = "jobs"
+    screen.query_one("#na-description", tui.Input).value = "Scans jobs."
     screen.query_one("#na-instructions").text = "Scan."
     screen.query_one("#na-workdir", tui.Input).value = str(work)
 
@@ -194,7 +195,7 @@ async def test_review_back_reopens_the_form_with_the_delivery(tmp_path, monkeypa
 
     work = tmp_path / "work"
     work.mkdir()
-    defn = d.parse(f'name="jobs"\ninstructions="x"\nrunner="codex"\nworkdir={json.dumps(str(work))}\n',
+    defn = d.parse(f'name="jobs"\ndescription="Scans jobs."\ninstructions="x"\nrunner="codex"\nworkdir={json.dumps(str(work))}\n',
                    kind="personal", path=tmp_path / "jobs.toml")
     delivery = dl.Delivery(email=("a@example.com",), subject="Daily")
     monkeypatch.setattr(account, "agent_status", lambda root: ENABLED_STATUS)

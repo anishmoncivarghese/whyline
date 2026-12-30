@@ -49,6 +49,10 @@ def _row_key(table: DataTable) -> str | None:
     return table.coordinate_to_cell_key(coordinate).row_key.value
 
 
+DESCRIPTION_REQUIRED = "Add a description: one line on what this agent is for."
+NO_DESCRIPTION_HINT = "No description — add one in Edit"
+
+
 class AgentsListScreen(ModalScreen):
     DEFAULT_CSS = _CSS.format(name="AgentsListScreen") + "AgentsListScreen DataTable { height: auto; max-height: 20; }"
 
@@ -83,11 +87,14 @@ class AgentsListScreen(ModalScreen):
                     )
                     continue
                 cli = row.defn.runner + (f" → {', '.join(row.defn.backup)}" if row.defn.backup else "")
+                desc = (getattr(row, "description", "") or getattr(row.defn, "description", "") or "").strip()
+                agent_cell = f"{self._label(row.defn)}\n{desc or NO_DESCRIPTION_HINT}"
                 table.add_row(
-                    self._label(row.defn), cli, row.when, row.next_due or "—",
+                    agent_cell, cli, row.when, row.next_due or "—",
                     row.last_outcome or "—", self._status_text(row),
                     (_watch_line(row) if getattr(row.defn, "watch", None) is not None
                      else service.checkin_line(row.defn)) or "—",
+                    height=2,
                     key=f"{row.defn.kind}:{row.defn.name}",
                 )
             body.append(table)
@@ -1894,6 +1901,8 @@ class NewAgentScreen(ModalScreen):
     NewAgentScreen Checkbox { border: none; height: 1; padding: 0 1; margin: 0; width: auto; }
     NewAgentScreen Checkbox:focus { border: none; }
     NewAgentScreen #na-error { color: $error; height: auto; }
+    NewAgentScreen #na-description-warning { color: $warning; height: auto; }
+    NewAgentScreen .na-starter-input { width: 1fr; }
     NewAgentScreen #na-telegram { width: 1fr; }
     NewAgentScreen #na-test-result { height: auto; width: 1fr; }
     NewAgentScreen #na-every { width: 12; }
@@ -1936,6 +1945,9 @@ class NewAgentScreen(ModalScreen):
         self._lock_name = self._is_edit if lock_name is None else lock_name
         self._sources: list[str] = (
             list(dict.fromkeys((*existing.knowledge, *existing.sources))) if existing else []
+        )
+        self._starter_count: int = (
+            min(len(existing.starters), d.STARTERS_LIMIT) if existing else 0
         )
         self._skills: list[str] = list(existing.skills) if existing else []
         self._tools: dict[str, str] = dict(existing.tools) if existing else {}
@@ -2263,9 +2275,35 @@ class NewAgentScreen(ModalScreen):
                     disabled=self._lock_name,
                 ),
             ),
+            HorizontalGroup(
+                Label("Description", classes="field-label"),
+                Input(
+                    existing.description if existing else "",
+                    placeholder="What it's for, in one line",
+                    id="na-description",
+                ),
+            ),
+            Static(DESCRIPTION_REQUIRED, id="na-description-warning", markup=False),
             Label("Instructions"),
             TextArea(existing.instructions if existing else "", id="na-instructions"),
             Static(_WATCH_HINT, id="na-w-hint", markup=False),
+            Label("Starter prompts"),
+            *(
+                HorizontalGroup(
+                    Input(
+                        existing.starters[i] if (existing and i < len(existing.starters)) else "",
+                        placeholder="e.g. Summarize today's notes",
+                        id=f"na-starter-{i}",
+                        classes="na-starter-input",
+                    ),
+                    Button("Remove", id=f"na-starter-remove-{i}"),
+                    id=f"na-starter-row-{i}",
+                )
+                for i in range(d.STARTERS_LIMIT)
+            ),
+            HorizontalGroup(
+                Button("Add starter", id="na-add-starter"),
+            ),
             HorizontalGroup(
                 Label("Main CLI", classes="field-label"),
                 Select(
@@ -2620,6 +2658,8 @@ class NewAgentScreen(ModalScreen):
         self._sync_gate()
         self._sync_watch()
         self._sync_backups()
+        self._sync_description_warning()
+        self._sync_starters()
         self.query_one("#na-error", Static).display = False
         if self._existing is None:
             self.query_one("#na-name", Input).focus()
@@ -2646,8 +2686,61 @@ class NewAgentScreen(ModalScreen):
             self._refresh_schedule_line()
 
     def on_input_changed(self, event: "Input.Changed") -> None:
+        if event.input.id == "na-description":
+            self._sync_description_warning()
         if event.input.id in _SCHEDULE_IDS:
             self._refresh_schedule_line()
+
+    def _sync_description_warning(self) -> None:
+        try:
+            warn = self.query_one("#na-description-warning", Static)
+            desc = self.query_one("#na-description", Input).value.strip()
+        except NoMatches:
+            return
+        warn.display = bool(self._is_edit and not desc)
+
+    def _sync_starters(self) -> None:
+        for i in range(d.STARTERS_LIMIT):
+            try:
+                self.query_one(f"#na-starter-row-{i}").display = i < self._starter_count
+            except NoMatches:
+                return
+        try:
+            self.query_one("#na-add-starter", Button).disabled = (
+                self._starter_count >= d.STARTERS_LIMIT
+            )
+        except NoMatches:
+            return
+
+    def _add_starter(self) -> None:
+        if self._starter_count >= d.STARTERS_LIMIT:
+            return
+        idx = self._starter_count
+        self._starter_count += 1
+        self.query_one(f"#na-starter-{idx}", Input).value = ""
+        self._sync_starters()
+        self.query_one(f"#na-starter-{idx}", Input).focus()
+
+    def _remove_starter(self, idx: int) -> None:
+        if not (0 <= idx < self._starter_count):
+            return
+        values = [
+            self.query_one(f"#na-starter-{i}", Input).value
+            for i in range(self._starter_count)
+        ]
+        values.pop(idx)
+        self._starter_count = len(values)
+        for i in range(d.STARTERS_LIMIT):
+            self.query_one(f"#na-starter-{i}", Input).value = values[i] if i < len(values) else ""
+        self._sync_starters()
+
+    def _current_starters(self) -> list[str]:
+        out: list[str] = []
+        for i in range(self._starter_count):
+            text = self.query_one(f"#na-starter-{i}", Input).value.strip()
+            if text:
+                out.append(text)
+        return out
 
     def on_checkbox_changed(self, event: "Checkbox.Changed") -> None:
         if event.checkbox.id in _WATCH_IDS:
@@ -2705,6 +2798,10 @@ class NewAgentScreen(ModalScreen):
             self._tools_changed()
         elif button_id == "na-pick-folder":
             self._pick("folder")
+        elif button_id == "na-add-starter":
+            self._add_starter()
+        elif (button_id or "").startswith("na-starter-remove-"):
+            self._remove_starter(int(button_id.removeprefix("na-starter-remove-")))
 
     def _workdir_start(self) -> Path:
         """The folder in Runs in, or the default folder when it is empty or gone."""
@@ -3025,6 +3122,14 @@ class NewAgentScreen(ModalScreen):
         ]
         lines = [
             f"name = {_q(name)}",
+        ]
+        description = self.query_one("#na-description", Input).value.strip()
+        if description:
+            lines.append(f"description = {_q(description)}")
+        starters = self._current_starters()
+        if starters:
+            lines.append("starters = [" + ", ".join(_q(s) for s in starters) + "]")
+        lines += [
             f"instructions = {_q(self.query_one('#na-instructions', TextArea).text)}",
             f"runner = {_q(runner)}",
             "backup = [" + ", ".join(_q(cli) for cli in backups) + "]",
@@ -3136,6 +3241,9 @@ class NewAgentScreen(ModalScreen):
                 defn = service.checkin_defn(defn, **values)
         except ValueError as error:  # DefinitionError is one; so is a gate's reason
             self._show_error(str(error))
+            return
+        if not self._is_edit and not defn.description.strip():
+            self._show_error(DESCRIPTION_REQUIRED)
             return
         if self._name_taken(defn):
             self._show_error(f"an agent named {defn.name} already exists")

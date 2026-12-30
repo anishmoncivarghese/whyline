@@ -1,5 +1,6 @@
 name = "job-companies"
 title = "Company suggestions"
+description = "Suggest up to 40 matching companies from your profile and preferences."
 about = "Read profile.md, preferences.toml, and companies.toml to suggest up to 40 matching companies."
 runner = "claude"
 backup = ["codex", "grok"]

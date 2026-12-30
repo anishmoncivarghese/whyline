@@ -39,6 +39,7 @@ async def test_new_agent_check_in_is_saved_through_save_checkin(tmp_path, env, m
         s = app.screen
         assert not s.query_one("#na-ck-row-minutes").display
         s.query_one("#na-name", Input).value = "watcher"
+        s.query_one("#na-description", Input).value = "Watches events."
         s.query_one("#na-instructions").load_text("Tell me.")
         s.query_one("#na-gate", Select).value = "event-soon"
         await pilot.pause()
@@ -69,6 +70,7 @@ async def test_a_bad_argument_shows_the_gates_reason(tmp_path):
         await pilot.pause()
         s = app.screen
         s.query_one("#na-name", Input).value = "watcher"
+        s.query_one("#na-description", Input).value = "Watches events."
         s.query_one("#na-instructions").load_text("Tell me.")
         s.query_one("#na-gate", Select).value = "event-soon"
         await pilot.pause()
@@ -102,7 +104,7 @@ async def test_test_gate_now_shows_what_it_found_and_keeps_seen_state(tmp_path, 
         await pilot.pause()
         s = app.screen
         assert s.query_one("#na-gate", Select).value == "reminder-overdue"
-        await pilot.click("#na-ck-test")
+        s.query_one("#na-ck-test").press()
         for _ in range(20):
             await pilot.pause(0.05)
             if "found" in str(s.query_one("#na-ck-result", Static).render()):

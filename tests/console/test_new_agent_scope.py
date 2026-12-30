@@ -53,6 +53,7 @@ async def test_new_agent_starts_personal(tmp_path):
         s = app.screen
         assert s.query_one("#na-kind", tui.Select).value == "personal"
         s.query_one("#na-name", tui.Input).value = "solo"
+        s.query_one("#na-description", tui.Input).value = "Personal helper."
         s.query_one("#na-instructions").load_text("Do it.")
         assert s._toml()[1] == "personal"
         await pilot.click("#na-next")
@@ -125,6 +126,7 @@ async def test_personal_agent_gets_no_repo_skill(tmp_path):
         s.query_one("#na-kind", tui.Select).value = "personal"
         await pilot.pause()
         s.query_one("#na-name", tui.Input).value = "solo"
+        s.query_one("#na-description", tui.Input).value = "Personal helper."
         s.query_one("#na-instructions").load_text("Do it.")
         s._skills.append("whyline-repo:local")
         await pilot.click("#na-next")
@@ -146,7 +148,7 @@ async def test_list_row_marks_repository_agents(tmp_path):
         app.push_screen(AgentsListScreen(rows))
         await pilot.pause()
         table = app.screen.query_one("#al-table", DataTable)
-        first = [str(table.get_row_at(i)[0]) for i in range(2)]
+        first = [str(table.get_row_at(i)[0]).splitlines()[0] for i in range(2)]
     assert first == ["repox · this repository only", "personalx"]
 
 

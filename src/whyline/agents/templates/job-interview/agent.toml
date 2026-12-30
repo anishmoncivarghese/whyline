@@ -1,5 +1,6 @@
 name = "job-interview"
 title = "Prepare for a job interview"
+description = "Prepare likely interview questions, STAR answers, and gaps for a job posting."
 about = "Read cv.md, profile.md, preferences.toml and one posting to prepare likely questions with STAR answers, questions to ask and gaps to prepare."
 runner = "claude"
 backup = ["codex", "grok"]

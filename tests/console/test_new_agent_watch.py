@@ -173,6 +173,7 @@ async def test_a_new_watch_agent_is_written_with_its_watch(tmp_path, env):
         await pilot.pause()
         s = app.screen
         s.query_one("#na-name", Input).value = "w"
+        s.query_one("#na-description", Input).value = "Watches a page."
         s.query_one("#na-w-on", Checkbox).value = True
         await pilot.pause()
         s.query_one("#na-w-url-0", Input).value = "https://example.com/p"

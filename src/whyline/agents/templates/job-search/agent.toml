@@ -1,5 +1,6 @@
 name = "job-search"
 title = "Daily job shortlist"
+description = "Score newly fetched job postings against your rubric and return a ranked shortlist."
 about = "Score newly fetched job postings against your rubric and return a ranked shortlist."
 runner = "claude"
 backup = ["codex", "grok"]

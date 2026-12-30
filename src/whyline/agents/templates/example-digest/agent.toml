@@ -1,5 +1,6 @@
 name = "example-digest"
 title = "Example digest"
+description = "Read-only summary of the markdown notes in its working folder."
 about = "Read-only summary of the markdown notes in its working folder."
 runner = "claude"
 backup = ["codex"]

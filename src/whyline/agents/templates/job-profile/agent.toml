@@ -1,5 +1,6 @@
 name = "job-profile"
 title = "Job profile and rubric"
+description = "Draft a candidate profile and scoring rubric from your CV and preferences."
 about = "Read cv.md and preferences.toml to draft a candidate profile and scoring rubric."
 runner = "claude"
 backup = ["codex", "grok"]

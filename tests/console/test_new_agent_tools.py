@@ -153,6 +153,7 @@ async def test_each_section_saves_through_definitions(tmp_path):
         s = app.screen
         s.query_one("#na-kind", tui.Select).value = "repo"
         s.query_one("#na-name", tui.Input).value = "helper"
+        s.query_one("#na-description", tui.Input).value = "Repo helper."
         s.query_one("#na-instructions").load_text("Help.")
         s._page_done("https://example.com/a")
         s._packs_done(["pack:company"])

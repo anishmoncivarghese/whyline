@@ -488,6 +488,8 @@ def _add_agents(subparsers: "argparse._SubParsersAction") -> None:
     new = sub.add_parser("new", help="Create a personal agent from a template")
     new.add_argument("--from", dest="template", required=True, metavar="TEMPLATE")
     new.add_argument("--name", default=None, metavar="N")
+    new.add_argument("--description", default=None, metavar="TEXT",
+                     help="one-line description of what this agent is for")
     new.add_argument("--workdir", default=None, metavar="DIR")
     new.add_argument("--model", default=None, metavar="ID", help="the main CLI's model")
     new.add_argument(
@@ -526,6 +528,14 @@ def _add_agents(subparsers: "argparse._SubParsersAction") -> None:
         ("accept", "Accept its current definition on this Mac"),
     ):
         sub.add_parser(name, help=text).add_argument("name")
+    describe_cmd = sub.add_parser("describe", help="Set an agent's one-line description")
+    describe_cmd.add_argument("name")
+    describe_cmd.add_argument("text", metavar="TEXT")
+    starters_cmd = sub.add_parser("starters", help="Show or edit an agent's starter prompts")
+    starters_cmd.add_argument("name")
+    starters_edit = starters_cmd.add_mutually_exclusive_group()
+    starters_edit.add_argument("--add", metavar="TEXT", help="add a starter prompt (up to 4)")
+    starters_edit.add_argument("--remove", type=int, metavar="N", help="remove starter number N (1-based)")
     hist = sub.add_parser("history", help="Its recent runs")
     hist.add_argument("name")
     hist.add_argument("-n", type=int, default=20)
@@ -2354,7 +2364,9 @@ def cmd_agents(args: argparse.Namespace) -> int:
                 return EXIT_OK
             for row in found:
                 label = row.defn.label if isinstance(row.defn, d.AgentDef) else f"{row.defn.path.name} (broken)"
-                print(f"{label:<32} {row.when:<28} {row.status:<14} {row.last_outcome}")
+                print(f"{label:<32} {row.when:<28} {row.status:<14} {row.last_outcome}".rstrip())
+                if isinstance(row.defn, d.AgentDef) and row.description:
+                    print(f"  {row.description}")
             return EXIT_OK
         if args.agents_command == "models":
             from whyline import models as model_catalog
@@ -2388,9 +2400,13 @@ def cmd_agents(args: argparse.Namespace) -> int:
                     print(f"--model-for needs CLI=ID, not '{item}'.", file=sys.stderr)
                     return EXIT_USAGE
                 wanted[cli_name.strip()] = model_id.strip()
-            built = None
+            built = templates.build(args.template, args.name, args.workdir)
+            if args.description is not None:
+                built = dataclasses.replace(built, description=args.description.strip())
+            if not built.description.strip():
+                print("Add a description: one line on what this agent is for.", file=sys.stderr)
+                return EXIT_USAGE
             if args.model or wanted:
-                built = templates.build(args.template, args.name, args.workdir)
                 if args.model:
                     wanted.setdefault(built.runner, args.model.strip())
                 built = dataclasses.replace(built, model="", models={**built.models, **wanted})
@@ -2415,6 +2431,52 @@ def cmd_agents(args: argparse.Namespace) -> int:
             defn = service.find(args.name, root)
             print(d.render(defn), end="")
             print(service.describe(defn))
+            return EXIT_OK
+        if args.agents_command == "describe":
+            import dataclasses
+
+            defn = service.find(args.name, root)
+            updated = dataclasses.replace(defn, description=args.text.strip())
+            d.parse(
+                d.render(updated),
+                kind=updated.kind,
+                path=updated.path,
+                repo_root=updated.root if updated.kind == "repo" else None,
+            )
+            d.save(updated)
+            return EXIT_OK
+        if args.agents_command == "starters":
+            import dataclasses
+
+            defn = service.find(args.name, root)
+            if args.add is None and args.remove is None:
+                if not defn.starters:
+                    print("No starter prompts.")
+                else:
+                    for idx, starter in enumerate(defn.starters, 1):
+                        print(f"{idx}. {starter}")
+                return EXIT_OK
+            starters = list(defn.starters)
+            if args.add is not None:
+                text = args.add.strip()
+                if not text:
+                    print("Starter prompt cannot be empty.", file=sys.stderr)
+                    return EXIT_USAGE
+                starters.append(text)
+            else:
+                n = args.remove
+                if n < 1 or n > len(starters):
+                    print(f"Starter {n} does not exist (agent has {len(starters)}).", file=sys.stderr)
+                    return EXIT_USAGE
+                starters.pop(n - 1)
+            updated = dataclasses.replace(defn, starters=tuple(starters))
+            d.parse(
+                d.render(updated),
+                kind=updated.kind,
+                path=updated.path,
+                repo_root=updated.root if updated.kind == "repo" else None,
+            )
+            d.save(updated)
             return EXIT_OK
         if args.agents_command == "run":
             if getattr(args, "occurrence", None) is not None:

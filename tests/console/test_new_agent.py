@@ -65,6 +65,7 @@ async def test_fill_review_and_save_a_repo_agent(tmp_path, monkeypatch):
         s = app.screen
         s.query_one("#na-kind", tui.Select).value = "repo"
         s.query_one("#na-name", tui.Input).value = "digest"
+        s.query_one("#na-description", tui.Input).value = "Daily repo digest."
         s.query_one("#na-instructions").load_text("Summarise what changed.")
         s.query_one("#na-runner", tui.Select).value = "claude"
         s.query_one("#na-backup-codex", tui.Checkbox).value = True
@@ -365,6 +366,7 @@ async def test_blank_keeps_todays_flow_without_templates_create(tmp_path, monkey
         assert screen.query_one("#na-kind", tui.Select).value == "personal"
         assert screen.query_one("#na-name", tui.Input).value == ""
         screen.query_one("#na-name", tui.Input).value = "blank-check"
+        screen.query_one("#na-description", tui.Input).value = "Check repo notes."
         screen.query_one("#na-instructions", tui.TextArea).load_text("Check repo notes.")
         screen.query_one("#na-next", tui.Button).press()
         await _until(
@@ -408,3 +410,105 @@ async def test_template_chooser_and_form_fit_80x24(tmp_path, monkeypatch):
             reg = app.screen.query_one(btn_id).region
             assert reg.width > 0 and reg.right <= 80
             assert reg.height > 0 and reg.bottom <= 24
+
+
+async def test_description_required_for_new(tmp_path):
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    async with app.run_test(size=(120, 100)) as pilot:
+        app.push_screen(NewAgentScreen(tmp_path, STATUS), app._new_agent_done)
+        await pilot.pause()
+        s = app.screen
+        s.query_one("#na-name", tui.Input).value = "my-agent"
+        s.query_one("#na-instructions", tui.TextArea).load_text("Do work.")
+        await pilot.click("#na-next")
+        await pilot.pause()
+        assert isinstance(app.screen, NewAgentScreen)
+        assert (
+            str(app.screen.query_one("#na-error").renderable)
+            == "Add a description: one line on what this agent is for."
+        )
+        s.query_one("#na-description", tui.Input).value = "Summarises weekly notes."
+        await pilot.click("#na-next")
+        await pilot.pause()
+        assert isinstance(app.screen, ReviewScreen)
+        assert str(app.screen.query_one("#rv-text").renderable).startswith("Summarises weekly notes.")
+
+
+async def test_agents_list_shows_description_or_hint(tmp_path):
+    from whyline.agents import definitions as d, service
+    from whyline.console.agents_screens import AgentsListScreen
+
+    agents_dir = tmp_path / ".whyline" / "agents"
+    agents_dir.mkdir(parents=True)
+    (agents_dir / "with-desc.toml").write_text(
+        'name = "with-desc"\ndescription = "Watches builds."\ninstructions = "Check."\nrunner = "claude"\n',
+        encoding="utf-8",
+    )
+    (agents_dir / "no-desc.toml").write_text(
+        'name = "no-desc"\ninstructions = "Check."\nrunner = "claude"\n',
+        encoding="utf-8",
+    )
+    rows = service.rows(tmp_path)
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.push_screen(AgentsListScreen(rows))
+        await pilot.pause()
+        table = app.screen.query_one("#al-table")
+        cells = [str(table.get_cell_at((i, 0))) for i in range(table.row_count)]
+        assert any("with-desc" in c and "Watches builds." in c for c in cells)
+        assert any("no-desc" in c and "No description — add one in Edit" in c for c in cells)
+
+
+async def test_edit_old_agent_without_description_warns_and_saves(tmp_path):
+    from whyline.agents import definitions as d
+
+    agents_dir = tmp_path / ".whyline" / "agents"
+    agents_dir.mkdir(parents=True)
+    path = agents_dir / "legacy.toml"
+    path.write_text('name = "legacy"\ninstructions = "Old."\nrunner = "claude"\n', encoding="utf-8")
+    existing = d.load(path, kind="repo", repo_root=tmp_path)
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    async with app.run_test(size=(120, 100)) as pilot:
+        app.push_screen(NewAgentScreen(tmp_path, STATUS, existing=existing, is_edit=True), app._new_agent_done)
+        await pilot.pause()
+        s = app.screen
+        warn = s.query_one("#na-description-warning")
+        assert warn.display is True
+        assert str(warn.renderable) == "Add a description: one line on what this agent is for."
+        s.query_one("#na-instructions", tui.TextArea).load_text("Updated instructions.")
+        await pilot.click("#na-next")
+        await pilot.pause()
+        assert isinstance(app.screen, ReviewScreen)
+        await pilot.click("#rv-save")
+        await pilot.pause()
+    assert "Updated instructions." in path.read_text(encoding="utf-8")
+
+
+async def test_starter_prompts_add_edit_remove_and_limit_four(tmp_path):
+    from whyline.console.agents_screens import AgentForm
+
+    results: list = []
+    app = tui.WhylineConsoleApp(root=tmp_path)
+    async with app.run_test(size=(120, 100)) as pilot:
+        app.push_screen(NewAgentScreen(tmp_path, STATUS), results.append)
+        await pilot.pause()
+        s = app.screen
+        s.query_one("#na-name", tui.Input).value = "starter-agent"
+        s.query_one("#na-description", tui.Input).value = "Has starters."
+        s.query_one("#na-instructions", tui.TextArea).load_text("Help.")
+        add_btn = s.query_one("#na-add-starter", tui.Button)
+        for i in range(4):
+            assert add_btn.disabled is False
+            add_btn.press()
+            await pilot.pause()
+            s.query_one(f"#na-starter-{i}", tui.Input).value = f"Prompt {i + 1}"
+        assert add_btn.disabled is True
+        # Edit starter 2 and remove starter 1
+        s.query_one("#na-starter-1", tui.Input).value = "Prompt 2 edited"
+        s.query_one("#na-starter-remove-0", tui.Button).press()
+        await pilot.pause()
+        assert add_btn.disabled is False
+        await pilot.click("#na-next")
+        await pilot.pause()
+    assert len(results) == 1 and isinstance(results[0], AgentForm)
+    assert results[0].defn.starters == ("Prompt 2 edited", "Prompt 3", "Prompt 4")
