@@ -118,3 +118,55 @@ def test_description_and_starters_survive_checkin_and_schedule_save(repo, home):
     assert reloaded.description == "Watches inbox"
     assert reloaded.starters == ("Any urgent mail?", "Unread count")
 
+
+def test_callee_change_needs_review(repo, home):
+    folder = repo / ".whyline/agents"
+    _write(folder, "helper", 'description = "Helps out"\n')
+    _write(folder, "caller", 'description = "Calls helper"\n[calls]\nhelper = "allowed"\n')
+    service.accept("helper", repo)
+    service.accept("caller", repo)
+    by_name = {r.defn.name: r for r in service.rows(repo)}
+    assert by_name["caller"].status == "active"
+
+    # Re-accepting the callee without changing its definition changes nothing for its callers.
+    service.accept("helper", repo)
+    by_name = {r.defn.name: r for r in service.rows(repo)}
+    assert by_name["caller"].status == "active"
+
+    # Changing the callee's definition makes the caller need review.
+    (folder / "helper.toml").write_text(
+        'name="helper"\ndescription="Helps out"\ninstructions="changed"\nrunner="claude"\n',
+        encoding="utf-8",
+    )
+    by_name = {r.defn.name: r for r in service.rows(repo)}
+    assert by_name["helper"].status == "needs_review"
+    assert by_name["caller"].status == "needs_review"
+
+
+def test_callers_of_and_refused_delete(repo, home):
+    folder = repo / ".whyline/agents"
+    _write(folder, "helper", 'description = "Helps out"\n')
+    _write(folder, "caller", 'description = "Calls helper"\n[calls]\nhelper = "allowed"\n')
+    assert service.callers_of("helper", repo) == ["caller"]
+    with pytest.raises(ValueError, match="caller"):
+        service.delete("helper", repo)
+    assert (folder / "helper.toml").exists()
+
+    # Once the caller is deleted, helper can be deleted too.
+    service.delete("caller", repo)
+    assert service.callers_of("helper", repo) == []
+    service.delete("helper", repo)
+    assert not (folder / "helper.toml").exists()
+
+
+def test_rows_does_not_crash_on_loop_or_missing_or_broken_callee(repo, home):
+    folder = repo / ".whyline/agents"
+    _write(folder, "a", 'description = "A"\n[calls]\nb = "allowed"\n')
+    _write(folder, "b", 'description = "B"\n[calls]\na = "allowed"\n')
+    _write(folder, "c", 'description = "C"\n[calls]\nmissing = "allowed"\n')
+    (folder / "bad.toml").write_text("not = [valid", encoding="utf-8")
+    rows = service.rows(repo)
+    assert len(rows) == 4
+    assert all(isinstance(r.defn, d.Broken) for r in rows)
+
+

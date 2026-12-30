@@ -58787,3 +58787,47 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 32adbea99a704effaca979b60a53ee6e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:03:06.258Z"} -->
+
+## 2026-12-30 — Use shallow parse and hash_context ContextVar for calls validation and hashing
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** CAL-1
+
+**Because:** Validating calls via a shallow parse avoids infinite recursion when discover() encounters loops, and hash_context lets service.py pass repo_root through state.py to definition_hash without editing state.py
+
+**Rejected:**
+
+- Calling service.find inside parse — recurses infinitely through discover() on loops
+- Reading only Path.cwd() in definition_hash — misses repo agents when service.rows(repo_root) runs from another directory
+
+**Files:** src/whyline/agents/definitions.py, src/whyline/agents/service.py
+
+<!-- whyline-event: d2a9eaebca664908a0e77cf53714775a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:06:11.724Z"} -->
+
+## 2026-12-30 — CAL-1 tester: passes
+
+**Actor:** claude
+**Role:** tester
+**Task:** CAL-1
+
+**Because:** Targeted tests (57) and all nine suite parts passed; a throwaway real-files run in tmp_path covered a 3-agent loop message, hand-written loop/missing/broken callee hashing, no-description, self, bad permission, cap of 8, personal callee, render round trip, uses and refused delete (file deleted afterwards)
+
+**Files:** src/whyline/agents/definitions.py
+
+<!-- whyline-event: 71461713848c41618f5f5f8b45f30e64 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:23:13.578Z"} -->
+
+## 2026-12-30 — CAL-1 approved: calls list, validation, hash and callers_of/delete meet the task
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** CAL-1
+
+**Because:** Diff matches every numbered item; shallow parse avoids loop recursion, hash is safe on loops and missing or broken callees; tests cover loop, callee change, re-accept, cap, missing description, refused delete; all nine suite parts passed
+
+**Files:** src/whyline/agents/definitions.py
+
+<!-- whyline-event: d145bf1b6fb0417f8666cf22ec2b9f67 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:38:10.019Z"} -->

@@ -7,6 +7,8 @@ import hashlib
 import json
 import re
 import tomllib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -24,6 +26,17 @@ DESCRIPTION_LIMIT = 200
 STARTERS_LIMIT = 4
 STARTER_LIMIT = 120
 TOOL_PERMISSIONS = ("allowed", "ask")
+MAX_CALLS = 8
+_hash_repo_root: ContextVar[Path | None] = ContextVar("_hash_repo_root", default=None)
+
+
+@contextmanager
+def hash_context(repo_root: Path | None):
+    token = _hash_repo_root.set(repo_root)
+    try:
+        yield
+    finally:
+        _hash_repo_root.reset(token)
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DAY = "(?:mon|tue|wed|thu|fri|sat|sun)"
@@ -82,6 +95,7 @@ class AgentDef:
     skills: tuple[str, ...] = ()  # "origin:name"
     knowledge: tuple[str, ...] = ()  # paths, URLs and "pack:<name>"
     tools: dict[str, str] = field(default_factory=dict)  # "<server>.<tool>" -> allowed | ask
+    calls: dict[str, str] = field(default_factory=dict)  # agent name -> allowed | ask
     limits: dict[str, Limit] = field(default_factory=dict)  # "<server>.<tool>" -> Limit
     workdir: str = ""
     report_folder: str = ""
@@ -283,7 +297,8 @@ def _expand(value: str, base: Path) -> Path:
     return path if path.is_absolute() else base / path
 
 
-def parse(text: str, *, kind: str, path: Path, repo_root: Path | None = None) -> AgentDef:
+def parse(text: str, *, kind: str, path: Path, repo_root: Path | None = None,
+          _validate_calls: bool = True) -> AgentDef:
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
@@ -348,6 +363,7 @@ def parse(text: str, *, kind: str, path: Path, repo_root: Path | None = None) ->
         runner=runner, description=description, starters=starters,
         backup=backup, model=_str(raw, "model"), models=models, sources=sources,
         skills=_strs(raw, "skills"), knowledge=knowledge, tools=_tools(raw.get("tools", {})),
+        calls=_calls(raw.get("calls", {})),
         limits=_limits(raw.get("limits", {})),
         workdir=workdir, report_folder=_str(raw, "report_folder"),
         timeout_minutes=timeout, before=before, trigger=_trigger(raw.get("trigger", {})),
@@ -356,6 +372,8 @@ def parse(text: str, *, kind: str, path: Path, repo_root: Path | None = None) ->
     )
     resolve_sources(defn)  # validates repo containment
     _check_tools(defn)
+    if _validate_calls:
+        _check_calls(defn)
     return defn
 
 
@@ -363,6 +381,92 @@ def _tools(raw: object) -> dict[str, str]:
     if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
         raise DefinitionError("tools must be a table of allowed or ask")
     return dict(raw)
+
+
+def _calls(raw: object) -> dict[str, str]:
+    if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
+        raise DefinitionError("calls must be a table of allowed or ask")
+    if len(raw) > MAX_CALLS:
+        raise DefinitionError(f"calls may list at most {MAX_CALLS} agents")
+    for target, permission in raw.items():
+        if permission not in TOOL_PERMISSIONS:
+            raise DefinitionError(
+                f"calls.{target} must be {' or '.join(TOOL_PERMISSIONS)}, not {permission!r}")
+    return dict(raw)
+
+
+def _scan_shallow(folder: Path, kind: str, repo_root: Path | None) -> list[AgentDef]:
+    found: list[AgentDef] = []
+    if not folder.is_dir():
+        return found
+    for path in folder.glob("*.toml"):
+        try:
+            found.append(parse(path.read_text(encoding="utf-8"), kind=kind, path=path,
+                               repo_root=repo_root, _validate_calls=False))
+        except (DefinitionError, OSError):
+            continue
+    return found
+
+
+def _discover_shallow(repo_root: Path | None) -> list[AgentDef]:
+    found = _scan_shallow(paths.repo_dir(repo_root), "repo", repo_root) if repo_root else []
+    return found + _scan_shallow(Path.home() / ".whyline" / "agents", "personal", None)
+
+
+def _check_calls(defn: AgentDef) -> None:
+    if not defn.calls:
+        return
+    repo_root = defn.root if defn.kind == "repo" else None
+    cache: dict[Path | None, list[AgentDef]] = {}
+
+    def _pool(root: Path | None) -> list[AgentDef]:
+        if root not in cache:
+            cache[root] = _discover_shallow(root)
+        return cache[root]
+
+    def _resolve(target: str, root: Path | None) -> AgentDef:
+        kind = None
+        name = target
+        if ":" in target:
+            kind, name = target.split(":", 1)
+        matches = [a for a in _pool(root) if a.name == name and (kind is None or a.kind == kind)]
+        if not matches:
+            raise DefinitionError(f"unknown agent {target}")
+        if len(matches) > 1:
+            raise DefinitionError(
+                f"Both a repo and a personal agent are named {name}: "
+                f"use repo:{name} or personal:{name}")
+        return matches[0]
+
+    def _walk(current: AgentDef, chain: list[str], visited: dict[str, int]) -> None:
+        cur_root = current.root if current.kind == "repo" else None
+        for next_target in current.calls:
+            try:
+                nxt = _resolve(next_target, cur_root)
+            except DefinitionError:
+                continue
+            if nxt.agent_id in visited:
+                start = visited[nxt.agent_id]
+                cycle = chain[start:] + [nxt.name]
+                msg = f"{cycle[0]} calls {cycle[1]}" + "".join(
+                    f", which calls {n}" for n in cycle[2:]
+                )
+                raise DefinitionError(msg)
+            visited[nxt.agent_id] = len(chain)
+            chain.append(nxt.name)
+            _walk(nxt, chain, visited)
+            chain.pop()
+            del visited[nxt.agent_id]
+
+    for target in defn.calls:
+        if target == defn.name or target == f"{defn.kind}:{defn.name}":
+            raise DefinitionError(f"{defn.name} cannot call itself")
+        callee = _resolve(target, repo_root)
+        if callee.agent_id == defn.agent_id:
+            raise DefinitionError(f"{defn.name} cannot call itself")
+        if not callee.description.strip():
+            raise DefinitionError(f"{callee.name} needs a description before it can be called")
+        _walk(callee, [defn.name, callee.name], {defn.agent_id: 0, callee.agent_id: 1})
 
 
 def _limits(raw: object) -> dict[str, Limit]:
@@ -484,6 +588,8 @@ def render(defn: AgentDef) -> str:
         lines += ["", "[models]"] + [f"{_q(k)} = {_q(v)}" for k, v in sorted(defn.models.items())]
     if defn.tools:
         lines += ["", "[tools]"] + [f"{_q(k)} = {_q(v)}" for k, v in sorted(defn.tools.items())]
+    if defn.calls:
+        lines += ["", "[calls]"] + [f"{_q(k)} = {_q(v)}" for k, v in sorted(defn.calls.items())]
     for key, limit in sorted(defn.limits.items()):
         lines += ["", f"[limits.{_q(key)}]", f"currency = {_q(limit.currency)}"]
         if limit.per_call:
@@ -539,7 +645,45 @@ def save(defn: AgentDef) -> Path:
     return defn.path
 
 
-def definition_hash(text: str) -> str:
+def _called_agent_hash(target: str, repo_root: Path | None, seen: frozenset[str]) -> str:
+    kind = None
+    name = target
+    if ":" in target:
+        kind, name = target.split(":", 1)
+    if name in seen or target in seen:
+        return ""
+    folders: list[tuple[str, Path]] = []
+    if repo_root is not None and kind in (None, "repo"):
+        folders.append(("repo", paths.repo_dir(repo_root)))
+    if kind in (None, "personal"):
+        folders.append(("personal", Path.home() / ".whyline" / "agents"))
+    matches: list[tuple[str, str]] = []
+    for folder_kind, folder in folders:
+        if not folder.is_dir():
+            continue
+        for path in folder.glob("*.toml"):
+            try:
+                text = path.read_text(encoding="utf-8")
+                parsed = tomllib.loads(text)
+            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+                continue
+            if parsed.get("name") == name:
+                matches.append((folder_kind, text))
+    if len(matches) != 1:
+        return ""
+    callee_kind, callee_text = matches[0]
+    try:
+        return definition_hash(
+            callee_text,
+            repo_root=repo_root if callee_kind == "repo" else None,
+            _seen=seen | {name, target},
+        )
+    except (OSError, tomllib.TOMLDecodeError):
+        return ""
+
+
+def definition_hash(text: str, *, repo_root: Path | None = None,
+                    _seen: frozenset[str] = frozenset()) -> str:
     raw = tomllib.loads(text)
     raw.pop("description", None)
     raw.pop("starters", None)
@@ -576,6 +720,19 @@ def definition_hash(text: str) -> str:
                 held[ref] = digest
         if held:
             raw = {**raw, "_skills_hash": held}
+    calls = raw.get("calls")
+    if isinstance(calls, dict) and calls:
+        effective_root = repo_root if repo_root is not None else _hash_repo_root.get()
+        if effective_root is None:
+            effective_root = Path.cwd()
+        self_name = raw.get("name") if isinstance(raw.get("name"), str) else ""
+        seen = _seen | ({self_name} if self_name else set())
+        held_calls = {
+            target: _called_agent_hash(target, effective_root, seen)
+            for target in sorted(calls)
+            if isinstance(target, str)
+        }
+        raw = {**raw, "_calls_hash": held_calls}
     canonical = json.dumps(raw, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -600,6 +757,8 @@ def uses(repo_root: Path | None = None) -> list:
             server = servers.get(server_name)
             for credential in sorted(server.env.values()) if server else ():
                 found.append(users.Use("credential", credential, who))
+        for called in sorted(item.calls):
+            found.append(users.Use("agent", called, who))
     return found
 
 

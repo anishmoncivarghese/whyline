@@ -266,3 +266,126 @@ def test_editing_description_or_starters_keeps_definition_hash():
     assert with_desc == base
     assert with_both == base
 
+
+def _write_agent(folder: Path, name: str, *, desc: str = "Helper agent",
+                 extra: str = "") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    desc_line = f'description = "{desc}"\n' if desc else ""
+    path = folder / f"{name}.toml"
+    path.write_text(
+        f'name = "{name}"\n{desc_line}instructions = "x"\nrunner = "claude"\n{extra}',
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_calls_round_trip_and_omit_when_unset(repo, home):
+    folder = repo / ".whyline/agents"
+    _write_agent(folder, "helper")
+    plain = d.parse(REPO_TOML, kind="repo", path=folder / "research-digest.toml", repo_root=repo)
+    assert plain.calls == {}
+    assert "[calls]" not in d.render(plain)
+
+    with_calls = d.parse(
+        REPO_TOML + '\n[calls]\nhelper = "allowed"\n',
+        kind="repo",
+        path=folder / "research-digest.toml",
+        repo_root=repo,
+    )
+    assert with_calls.calls == {"helper": "allowed"}
+    rendered = d.render(with_calls)
+    assert "[calls]" in rendered and '"helper" = "allowed"' in rendered
+    assert d.parse(rendered, kind="repo", path=with_calls.path, repo_root=repo) == with_calls
+
+
+def test_calls_validation_errors(repo, home):
+    repo_dir = repo / ".whyline/agents"
+    personal_dir = home / ".whyline/agents"
+    _write_agent(repo_dir, "helper")
+    _write_agent(repo_dir, "no-desc", desc="")
+
+    base = 'name = "caller"\ninstructions = "x"\nrunner = "claude"\n'
+    caller_path = repo_dir / "caller.toml"
+
+    with pytest.raises(d.DefinitionError, match="unknown agent ghost"):
+        d.parse(base + '[calls]\nghost = "allowed"\n', kind="repo", path=caller_path, repo_root=repo)
+
+    with pytest.raises(d.DefinitionError, match="allowed or ask"):
+        d.parse(base + '[calls]\nhelper = "always"\n', kind="repo", path=caller_path, repo_root=repo)
+
+    with pytest.raises(d.DefinitionError, match="cannot call itself"):
+        d.parse(base + '[calls]\ncaller = "allowed"\n', kind="repo", path=caller_path, repo_root=repo)
+
+    with pytest.raises(d.DefinitionError, match="no-desc needs a description before it can be called"):
+        d.parse(base + '[calls]\nno-desc = "ask"\n', kind="repo", path=caller_path, repo_root=repo)
+
+    # A personal agent cannot see a repo agent.
+    personal_base = 'name = "p"\ninstructions = "x"\nrunner = "claude"\nworkdir = "~"\n'
+    with pytest.raises(d.DefinitionError, match="unknown agent helper"):
+        d.parse(personal_base + '[calls]\nhelper = "allowed"\n',
+                kind="personal", path=personal_dir / "p.toml")
+
+
+def test_calls_cap_of_8(repo, home):
+    folder = repo / ".whyline/agents"
+    for i in range(9):
+        _write_agent(folder, f"h{i}")
+    base = 'name = "caller"\ninstructions = "x"\nrunner = "claude"\n[calls]\n'
+    eight = base + "".join(f'h{i} = "allowed"\n' for i in range(8))
+    parsed = d.parse(eight, kind="repo", path=folder / "caller.toml", repo_root=repo)
+    assert len(parsed.calls) == 8
+
+    nine = base + "".join(f'h{i} = "allowed"\n' for i in range(9))
+    with pytest.raises(d.DefinitionError, match="at most 8"):
+        d.parse(nine, kind="repo", path=folder / "caller.toml", repo_root=repo)
+
+
+def test_loops_are_refused(repo, home):
+    folder = repo / ".whyline/agents"
+    _write_agent(folder, "a", extra='[calls]\nb = "allowed"\n')
+    _write_agent(folder, "b", extra='[calls]\na = "allowed"\n')
+    found = d.discover(repo)
+    assert all(isinstance(item, d.Broken) for item in found)
+    errors = {item.path.name: item.error for item in found}
+    assert errors["a.toml"] == "a calls b, which calls a"
+    assert errors["b.toml"] == "b calls a, which calls b"
+
+    # Three-way loop a -> b -> c -> a
+    _write_agent(folder, "b", extra='[calls]\nc = "allowed"\n')
+    _write_agent(folder, "c", extra='[calls]\na = "allowed"\n')
+    found3 = d.discover(repo)
+    assert all(isinstance(item, d.Broken) for item in found3)
+    errors3 = {item.path.name: item.error for item in found3}
+    assert errors3["a.toml"] == "a calls b, which calls c, which calls a"
+
+
+def test_definition_hash_is_safe_on_loops_and_missing_or_broken_callees(repo, home):
+    folder = repo / ".whyline/agents"
+    # Hand-written loop on disk must not recurse forever.
+    a_path = _write_agent(folder, "a", extra='[calls]\nb = "allowed"\n')
+    _write_agent(folder, "b", extra='[calls]\na = "allowed"\n')
+    h_loop = d.definition_hash(a_path.read_text(encoding="utf-8"), repo_root=repo)
+    assert isinstance(h_loop, str) and len(h_loop) == 64
+
+    # Missing callee file must not crash.
+    missing_path = _write_agent(folder, "c", extra='[calls]\nghost = "allowed"\n')
+    h_missing = d.definition_hash(missing_path.read_text(encoding="utf-8"), repo_root=repo)
+    assert isinstance(h_missing, str) and len(h_missing) == 64
+
+    # Broken (invalid TOML) callee file must not crash.
+    (folder / "broken.toml").write_text("not = [valid", encoding="utf-8")
+    uses_broken = _write_agent(folder, "d", extra='[calls]\nbroken = "allowed"\n')
+    h_broken = d.definition_hash(uses_broken.read_text(encoding="utf-8"), repo_root=repo)
+    assert isinstance(h_broken, str) and len(h_broken) == 64
+
+
+def test_calls_register_with_tools_users(repo, home, monkeypatch):
+    from whyline.tools import users
+
+    folder = repo / ".whyline/agents"
+    _write_agent(folder, "helper")
+    _write_agent(folder, "caller", extra='[calls]\nhelper = "allowed"\n')
+    monkeypatch.chdir(repo)
+    assert users.of("agent", "helper") == ["agent caller"]
+
+

@@ -91,30 +91,33 @@ def find(name: str, repo_root: Path | None) -> d.AgentDef:
 def rows(repo_root: Path | None) -> list[Row]:
     conn = state.connect()
     out = []
-    for item in d.discover(repo_root):
-        if isinstance(item, d.Broken):
-            out.append(Row(item, "needs_review", "", "", "", item.error))
-            continue
-        status = state.check_hash(conn, item)
-        act = state.get(conn, item.agent_id)
-        last = records.list_runs(item.agent_id, limit=1)
-        out.append(Row(item, status, last[0].outcome if last else "",
-                       last[0].started[:16].replace("T", " ") if last else "",
-                       (act.next_due_at[:16].replace("T", " ") if act and act.next_due_at else ""),
-                       when_text(item.trigger),
-                       act.paused_reason if act and status == "finished" else "",
-                       item.description))
+    with d.hash_context(repo_root):
+        for item in d.discover(repo_root):
+            if isinstance(item, d.Broken):
+                out.append(Row(item, "needs_review", "", "", "", item.error))
+                continue
+            status = state.check_hash(conn, item)
+            act = state.get(conn, item.agent_id)
+            last = records.list_runs(item.agent_id, limit=1)
+            out.append(Row(item, status, last[0].outcome if last else "",
+                           last[0].started[:16].replace("T", " ") if last else "",
+                           (act.next_due_at[:16].replace("T", " ") if act and act.next_due_at else ""),
+                           when_text(item.trigger),
+                           act.paused_reason if act and status == "finished" else "",
+                           item.description))
     return out
 
 
 def save_new(defn: d.AgentDef) -> Path:
     path = d.save(defn)
-    state.accept(state.connect(), defn)
+    with d.hash_context(defn.root if defn.kind == "repo" else None):
+        state.accept(state.connect(), defn)
     return path
 
 
 def accept(name: str, repo_root: Path | None) -> None:
-    state.accept(state.connect(), find(name, repo_root))
+    with d.hash_context(repo_root):
+        state.accept(state.connect(), find(name, repo_root))
 
 
 def checkin_defn(defn: d.AgentDef, *, gate: str, gate_args: dict | None = None,
@@ -154,16 +157,18 @@ def checkin_defn(defn: d.AgentDef, *, gate: str, gate_args: dict | None = None,
 
 def _write_changed(before: d.AgentDef, out: d.AgentDef) -> None:
     conn = state.connect()
+    repo_root = out.root if out.kind == "repo" else None
     try:
-        status = state.check_hash(conn, before)
-        d.save(out)
-        if status not in ("not accepted", "needs_review"):
-            # It was accepted as it stood: the edit you asked for stays accepted, and a
-            # paused agent stays paused.
-            act = state.get(conn, out.agent_id)
-            state.accept(conn, out)
-            if act is not None and act.status != "active":
-                state.set_status(conn, out.agent_id, act.status, act.paused_reason)
+        with d.hash_context(repo_root):
+            status = state.check_hash(conn, before)
+            d.save(out)
+            if status not in ("not accepted", "needs_review"):
+                # It was accepted as it stood: the edit you asked for stays accepted, and a
+                # paused agent stays paused.
+                act = state.get(conn, out.agent_id)
+                state.accept(conn, out)
+                if act is not None and act.status != "active":
+                    state.set_status(conn, out.agent_id, act.status, act.paused_reason)
     finally:
         conn.close()
 
@@ -384,8 +389,9 @@ def pause(name: str, repo_root: Path | None) -> None:
 def resume(name: str, repo_root: Path | None) -> None:
     defn = find(name, repo_root)
     conn = state.connect()
-    if state.check_hash(conn, defn) == "needs_review":
-        raise ValueError(f"{defn.label} changed since you accepted it: accept it first")
+    with d.hash_context(repo_root):
+        if state.check_hash(conn, defn) == "needs_review":
+            raise ValueError(f"{defn.label} changed since you accepted it: accept it first")
     state.update(conn, defn.agent_id, status="active", paused_reason="", consecutive_failures=0)
 
 
@@ -405,8 +411,32 @@ def start_again(name: str, repo_root: Path | None, *, now: datetime | None = Non
                  accepted_at=now.isoformat(timespec="seconds"), consecutive_failures=0)
 
 
+def callers_of(name: str, repo_root: Path | None) -> list[str]:
+    """Names of agents whose `calls` list refers to `name`."""
+    try:
+        target = find(name, repo_root)
+    except (AgentNotFound, Ambiguous):
+        return []
+    found: set[str] = set()
+    for item in d.discover(repo_root):
+        if not isinstance(item, d.AgentDef) or not item.calls:
+            continue
+        scope = item.root if item.kind == "repo" else None
+        for called in item.calls:
+            try:
+                if find(called, scope).agent_id == target.agent_id:
+                    found.add(item.name)
+            except (AgentNotFound, Ambiguous):
+                continue
+    return sorted(found)
+
+
 def delete(name: str, repo_root: Path | None) -> None:
     defn = find(name, repo_root)
+    callers = callers_of(f"{defn.kind}:{defn.name}", repo_root)
+    if callers:
+        who = ", ".join(callers)
+        raise ValueError(f"{defn.name} is called by {who}; remove it from their calls first")
     defn.path.unlink(missing_ok=True)
     state.remove(state.connect(), defn.agent_id)
     from whyline.agents import deliveries
@@ -536,7 +566,8 @@ def trigger(name, repo_root, files=(), *, now=None, spawn=None) -> int:
     now = now or datetime.now().replace(microsecond=0)
     defn = find(name, repo_root)
     conn = state.connect()
-    status = state.check_hash(conn, defn)
+    with d.hash_context(repo_root):
+        status = state.check_hash(conn, defn)
     if status != "active":
         raise ValueError(f"{defn.label} is {status.replace('_', ' ')}; it can't be triggered")
     if not any(capabilities.can_run_unattended(c) for c in (defn.runner, *defn.backup)):
