@@ -36,6 +36,10 @@ class RunRecord:
     deliveries: list = field(default_factory=list)
     model: str = ""  # the model the run used; empty is the CLI's default
     model_note: str = ""
+    request: str = ""
+
+
+MAX_RECORD_REQUEST = 500
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -47,16 +51,18 @@ def _write_private(path: Path, text: str) -> None:
     path.chmod(0o600)
 
 
-def new_run(defn, *, source: str, now: datetime, due_at: str = "") -> tuple[RunRecord, Path]:
+def new_run(defn, *, source: str, now: datetime, due_at: str = "", request: str = "") -> tuple[RunRecord, Path]:
     run_id = f"{now:%Y%m%d-%H%M%S}-{defn.name}-{secrets.token_hex(2)}"
     folder = paths.runs_dir() / run_id
     folder.mkdir(mode=0o700)
     folder.chmod(0o700)
     # Taken once, here. finish keeps this value: the file can change before
     # the run ends, and metadata has to name the definition that started.
+    req = (request or "").strip()[:MAX_RECORD_REQUEST]
     record = RunRecord(
         run_id, defn.agent_id, defn.name, source, now.isoformat(),
         due_at=due_at, definition_hash=_definition_hash(defn),
+        request=req,
     )
     return record, folder
 

@@ -594,7 +594,7 @@ def request(request_id: int) -> int:
             _flush(conn)
             return 1
         try:
-            record = _run_remote_agent(name)
+            record = _run_remote_agent(name, request=_request_text(row))
         except Exception as exc:
             error = " ".join(str(exc).split()) or "the run did not finish"
             assistant_requests.finish(conn, request_id, error=error)
@@ -790,7 +790,7 @@ def _run_do_task_request(conn: sqlite3.Connection, row) -> int:
     return 0
 
 
-def _run_remote_agent(name: str):
+def _run_remote_agent(name: str, *, request: str = ""):
     """Run a chat request through the scheduled-agent safety boundary.
 
     ``service.run_now`` remains the public execution path (and therefore
@@ -809,7 +809,10 @@ def _run_remote_agent(name: str):
 
     runner.execute_once = execute_unattended
     try:
-        record = service.run_now(name, None)
+        if request:
+            record = service.run_now(name, None, request=request)
+        else:
+            record = service.run_now(name, None)
     finally:
         runner.execute_once = execute_once
     # ``run_now`` currently delivers through ``after.finish`` even though it
@@ -1265,6 +1268,17 @@ def _request_agent(row) -> str:
         return "agent"
     name = args.get("agent")
     return name if isinstance(name, str) and name else "agent"
+
+
+def _request_text(row) -> str:
+    try:
+        args = json.loads(row["args_json"] or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(args, dict):
+        return ""
+    req = args.get("request")
+    return req if isinstance(req, str) else ""
 
 
 def _request_label(row) -> str:

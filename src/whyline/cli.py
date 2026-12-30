@@ -521,6 +521,7 @@ def _add_agents(subparsers: "argparse._SubParsersAction") -> None:
     run = sub.add_parser("run", help="Run an agent now")
     run.add_argument("name", nargs="?")
     run.add_argument("--occurrence", type=int)
+    run.add_argument("--request", default="", help="One-off request for this run")
     for name, text in (
         ("show", "One agent's definition and status"),
         ("pause", "Stop its schedule and triggers"),
@@ -2484,7 +2485,11 @@ def cmd_agents(args: argparse.Namespace) -> int:
             if not args.name:
                 print("Run needs an agent name, or --occurrence ID.", file=sys.stderr)
                 return EXIT_USAGE
-            record = service.run_now(args.name, root, progress=lambda line: print(f"· {line}"))
+            req = getattr(args, "request", "") or ""
+            run_kwargs = {"progress": lambda line: print(f"· {line}")}
+            if req:
+                run_kwargs["request"] = req
+            record = service.run_now(args.name, root, **run_kwargs)
             print(f"{record.outcome}: {record.reason}" if record.reason else record.outcome)
             print(records.read_final(record.run_id), end="")
             return EXIT_OK if record.outcome.startswith("succeeded") else EXIT_ERROR

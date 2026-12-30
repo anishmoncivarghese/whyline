@@ -103,6 +103,8 @@ async def test_list_then_detail_then_run_now_streams_and_reports(tmp_path, agent
         await pilot.pause()
         assert isinstance(app.screen, AgentDetailScreen)
         await pilot.click("#ad-run")
+        await pilot.pause()
+        await pilot.click("#rn-run")
         for _ in range(100):
             if any("All quiet." in l for l in _lines(app)):
                 break

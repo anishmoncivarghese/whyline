@@ -413,9 +413,9 @@ def delete(name: str, repo_root: Path | None) -> None:
         pass  # an unreadable file is reported where it is edited, not here
 
 
-def run_now(name: str, repo_root: Path | None, *, progress=None, run_fn=None) -> records.RunRecord:
+def run_now(name: str, repo_root: Path | None, *, request: str = "", progress=None, run_fn=None) -> records.RunRecord:
     defn = find(name, repo_root)
-    record = runner.execute_once(defn, source="manual", progress=progress, run_fn=run_fn)
+    record = runner.execute_once(defn, source="manual", progress=progress, run_fn=run_fn, request=request)
     # A manual run counts toward the streak, backoff and pause. It does not
     # notify: the person who pressed Run now is already watching the result.
     after.finish(state.connect(), defn, record, notify=False)

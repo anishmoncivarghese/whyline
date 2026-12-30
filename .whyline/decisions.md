@@ -58434,3 +58434,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 05d01b37b4594ce9b8ddca584621d9b4 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T15:24:00.199Z"} -->
+
+## 2026-12-30 — Encode Telegram starter callbacks as rs:<idx|->:<name-or-hash> and store request on RunRecord in records.py
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** PRF-3
+
+**Because:** Callback data must stay within Telegram's 64-byte limit even for long agent names and 120-char starters, and RunRecord (in records.py) needs a default-empty request field so pre-PRF-3 metadata.json files still load
+
+**Rejected:**
+
+- Put starter text directly in callback_data — exceeds 64-byte Telegram limit
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/agents/records.py
+
+<!-- whyline-event: 1264ca2ff4834bd6825df71e9c069209 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T15:31:36.509Z"} -->
+
+## 2026-12-30 — PRF-3 passes testing: request reaches prompt, record and Telegram/console/CLI paths
+
+**Actor:** claude
+**Role:** tester
+**Task:** PRF-3
+
+**Because:** All nine suite parts exit 0; tests/agents/test_run_request.py (6) passes, covering prompt unchanged without request, injection stays prompt-only, 500-char record and old-record load, Telegram message to worker to prompt, callback limit, console dialog, CLI
+
+**Files:** src/whyline/agents/runner.py
+
+<!-- whyline-event: 83c8631636e04af6970a05754193bc52 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T15:55:52.090Z"} -->
+
+## 2026-12-30 — PRF-3 approved: request travels Telegram/console/CLI to prompt and record, prompt-only
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** PRF-3
+
+**Because:** Diff matches the task; new tests cover prompt, injection, record truncation and old records, starter buttons within the 64-byte callback limit, and Telegram message to worker to prompt; all nine suite parts exit 0
+
+**Files:** src/whyline/agents/runner.py
+
+<!-- whyline-event: db6714562db74c19b91aa673a67e7cf3 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T16:11:59.257Z"} -->

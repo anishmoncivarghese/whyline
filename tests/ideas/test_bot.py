@@ -776,10 +776,15 @@ def test_run_exact_saved_name_queues_and_extra_words_are_refused(
     assert json.loads(req["args_json"]) == {"agent": "morning-brief"}
 
     bot.handle(conn, _message("run morning-brief now", update_id=2))
-    assert _outbox(conn, "message")[-1]["text"] == (
-        "run takes only a saved agent's name."
+    req2 = _latest_request(conn)
+    assert (req2["action"], req2["state"], req2["approval"]) == (
+        "run_agent", "queued", "none"
     )
-    assert conn.execute("SELECT count(*) FROM requests").fetchone()[0] == 1
+    assert json.loads(req2["args_json"]) == {
+        "agent": "morning-brief",
+        "request": "now",
+    }
+    assert conn.execute("SELECT count(*) FROM requests").fetchone()[0] == 2
 
 
 def test_run_with_a_telegram_file_is_refused(conn, token, monkeypatch):

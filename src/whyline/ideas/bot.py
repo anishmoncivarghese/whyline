@@ -291,6 +291,10 @@ def handle(
             _say(conn, inbound, reply)
         _mark_handled(conn, inbound)
         return
+    if isinstance(callback, str) and callback.startswith("rs:"):
+        _handle_run_starter_tap(conn, inbound, callback)
+        _mark_handled(conn, inbound)
+        return
     if not callback and not question and text.strip().lower().lstrip("/") == "why":
         _say(conn, inbound, waiting.WHY_HELP)
         _mark_handled(conn, inbound)
@@ -820,6 +824,7 @@ def create_run_request(
     channel: str,
     actor: str,
     chat_id: int | None,
+    request: str = "",
 ) -> tuple[requests.Request | None, str | None]:
     """Create a keyword run request for one exact saved-agent name."""
     found = next(
@@ -832,13 +837,17 @@ def create_run_request(
     )
     if found is None:
         return None, f"No saved agent named {name}."
-    request = requests.create(
+    args: dict[str, object] = {"agent": name}
+    req_text = (request or "").strip()
+    if req_text:
+        args["request"] = req_text
+    request_obj = requests.create(
         conn,
         channel=channel,
         actor=actor,
         chat_id=chat_id,
         action="run_agent",
-        args={"agent": name},
+        args=args,
         proposed_by="keyword",
     )
     defn = found.defn
@@ -846,45 +855,131 @@ def create_run_request(
     needs_tap = int(getattr(defn, "timeout_minutes", 15)) > 15 or bool(
         delivery is not None and str(getattr(delivery, "command", "")).strip()
     )
-    if needs_tap and request.state == "queued":
+    if needs_tap and request_obj.state == "queued":
         conn.execute(
             """
             UPDATE requests SET state = 'waiting_tap', approval = 'tap'
             WHERE id = ? AND state = 'queued'
             """,
-            (request.id,),
+            (request_obj.id,),
         )
-        request = requests._request(
+        request_obj = requests._request(
             conn.execute(
-                "SELECT * FROM requests WHERE id = ?", (request.id,)
+                "SELECT * FROM requests WHERE id = ?", (request_obj.id,)
             ).fetchone()
         )
-    return request, None
+    return request_obj, None
 
 
-def _command_run(conn, row, routed: intent.Intent) -> None:
-    if len(routed.args) != 1 or str(_field(row, "kind", "")).endswith(
-        "_attachment"
-    ):
-        _say(conn, row, "run takes only a saved agent's name.")
-        return
+def _starter_key(name: str) -> str:
+    import hashlib
+
+    if len(f"rs:0:{name}".encode("utf-8")) <= CALLBACK_DATA_LIMIT:
+        return name
+    return "#" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
+
+
+def _find_by_starter_key(key: str):
+    import hashlib
+
+    for item in service.rows(None):
+        defn = getattr(item, "defn", None)
+        agent_name = getattr(defn, "name", None)
+        if not agent_name:
+            continue
+        if key.startswith("#"):
+            if hashlib.sha256(agent_name.encode("utf-8")).hexdigest()[:12] == key[1:]:
+                return defn
+        elif agent_name == key:
+            return defn
+    return None
+
+
+def _run_starters_keyboard(name: str, starters: tuple[str, ...]) -> list[list[dict[str, str]]]:
+    key = _starter_key(name)
+    rows: list[list[dict[str, str]]] = []
+    for idx, starter in enumerate(starters):
+        data = f"rs:{idx}:{key}"
+        if len(data.encode("utf-8")) > CALLBACK_DATA_LIMIT:
+            raise ValueError(f"callback_data exceeds {CALLBACK_DATA_LIMIT} bytes: {data!r}")
+        rows.append([{"text": starter, "callback_data": data}])
+    just_run = f"rs:-:{key}"
+    if len(just_run.encode("utf-8")) > CALLBACK_DATA_LIMIT:
+        raise ValueError(f"callback_data exceeds {CALLBACK_DATA_LIMIT} bytes: {just_run!r}")
+    rows.append([{"text": "Just run it", "callback_data": just_run}])
+    return rows
+
+
+def _submit_run_request(conn, row, name: str, *, request: str = "") -> None:
     chat_id = int(_field(row, "chat_id"))
-    request, error = create_run_request(
+    req, error = create_run_request(
         conn,
-        routed.args[0],
+        name,
         channel="telegram",
         actor=str(chat_id),
         chat_id=chat_id,
+        request=request,
     )
     if error:
         _say(conn, row, error)
         return
-    if request is None:
+    if req is None:
         return
-    if request.state == "waiting_tap":
-        offer_request(conn, request)
-    elif request.state == "refused":
-        _say(conn, row, request.error or "Run is turned off in the console.")
+    if req.state == "waiting_tap":
+        offer_request(conn, req)
+    elif req.state == "refused":
+        _say(conn, row, req.error or "Run is turned off in the console.")
+
+
+def _handle_run_starter_tap(conn, row, callback: str) -> None:
+    parts = callback.split(":", 2)
+    if len(parts) != 3 or parts[0] != "rs":
+        _say(conn, row, REQUEST_OUT_OF_DATE)
+        return
+    _, choice, key = parts
+    defn = _find_by_starter_key(key)
+    if defn is None:
+        _say(conn, row, REQUEST_OUT_OF_DATE)
+        return
+    if choice == "-":
+        req_text = ""
+    else:
+        try:
+            idx = int(choice)
+            starters = getattr(defn, "starters", ())
+            if not (0 <= idx < len(starters)):
+                _say(conn, row, REQUEST_OUT_OF_DATE)
+                return
+            req_text = starters[idx]
+        except ValueError:
+            _say(conn, row, REQUEST_OUT_OF_DATE)
+            return
+    _submit_run_request(conn, row, defn.name, request=req_text)
+
+
+def _command_run(conn, row, routed: intent.Intent) -> None:
+    if not routed.args or str(_field(row, "kind", "")).endswith(
+        "_attachment"
+    ):
+        _say(conn, row, "run takes only a saved agent's name.")
+        return
+    name = routed.args[0]
+    req_text = routed.args[1] if len(routed.args) > 1 else ""
+    if not req_text:
+        found = next(
+            (
+                item
+                for item in service.rows(None)
+                if getattr(getattr(item, "defn", None), "name", None) == name
+            ),
+            None,
+        )
+        starters = getattr(getattr(found, "defn", None), "starters", ()) if found is not None else ()
+        if starters:
+            keyboard = _run_starters_keyboard(name, starters)
+            _say(conn, row, f"How should {name} run?", keyboard)
+            return
+    _submit_run_request(conn, row, name, request=req_text)
 
 
 def _command_ask(conn, row, routed: intent.Intent) -> None:

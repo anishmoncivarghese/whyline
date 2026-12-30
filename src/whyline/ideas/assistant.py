@@ -388,7 +388,11 @@ def _action_args(
 ) -> dict[str, object]:
     cleaned = dict(fields)
     if kind == "run_agent":
-        return {"agent": cleaned.get("agent") or cleaned.get("name") or ""}
+        args = {"agent": cleaned.get("agent") or cleaned.get("name") or ""}
+        req = cleaned.get("request")
+        if isinstance(req, str) and req.strip():
+            args["request"] = req.strip()
+        return args
     if kind == "ask_repo":
         repo = cleaned.get("repo")
         if not repo and allowed and len(allowed.repos) == 1:

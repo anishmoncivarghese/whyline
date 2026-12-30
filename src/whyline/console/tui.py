@@ -3354,7 +3354,7 @@ class WhylineConsoleApp(App):
         if not action:
             return
         if action == "run":
-            self._agent_run(name)
+            self._open_run_agent(name)
             return
         if action == "history":
             self._open_runs(name)
@@ -3425,10 +3425,30 @@ class WhylineConsoleApp(App):
             confirmed,
         )
 
+    def _open_run_agent(self, name: str) -> None:
+        from whyline.console.agents_screens import RunNowScreen
+
+        try:
+            defn = named_row(name, self.session.root).defn
+        except Exception as error:
+            self.render_event(SessionEvent(kind="error", text=str(error)))
+            return
+
+        def on_close(request_text: str | None) -> None:
+            if request_text is None:
+                return
+            self._agent_run(name, request=request_text)
+
+        self.push_screen(RunNowScreen(defn.label, getattr(defn, "starters", ())), on_close)
+
     def _agents_command(self, text: str) -> None:
+        import re
+
         parts = text.split()
-        if len(parts) == 2 and parts[0] == "run":
-            self._agent_run(parts[1])
+        if len(parts) >= 2 and parts[0] == "run":
+            match = re.match(r"^\S+\s+(\S+)(?:\s+([\s\S]*))?$", text.strip())
+            req = match.group(2) if match and match.group(2) else ""
+            self._agent_run(parts[1], request=req)
             return
         if len(parts) == 2 and parts[0] == "history":
             self._open_runs(parts[1])
@@ -3443,7 +3463,7 @@ class WhylineConsoleApp(App):
         if parts and parts[0] in ("list", "pause", "resume", "accept"):
             self._refresh_agents_status()
 
-    def _agent_run(self, name: str) -> None:
+    def _agent_run(self, name: str, *, request: str = "") -> None:
         from whyline.agents import records, service
 
         token = object()
@@ -3456,7 +3476,10 @@ class WhylineConsoleApp(App):
                 self.call_from_thread(self._agent_progress, line, token)
 
             try:
-                rec = service.run_now(name, root, progress=progress)
+                if request:
+                    rec = service.run_now(name, root, request=request, progress=progress)
+                else:
+                    rec = service.run_now(name, root, progress=progress)
             except Exception as error:
                 self.call_from_thread(self._agent_failed, error, token)
                 return

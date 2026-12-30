@@ -227,7 +227,7 @@ class AgentDetailScreen(ModalScreen):
 
         row = self._row
         status = row.status
-        buttons = [Button("Run now", id="ad-run", variant="success"), Button("History", id="ad-history")]
+        buttons = [Button("Run now…", id="ad-run", variant="success"), Button("History", id="ad-history")]
         if status == "needs_review":
             buttons.append(Button("Accept changes", id="ad-accept", variant="warning"))
         elif status in ("paused", "needs_attention"):
@@ -482,6 +482,58 @@ class ApprovalsScreen(ModalScreen):
             self.dismiss(None)
 
 
+class RunNowScreen(ModalScreen):
+    """Small dialog opened by Run now…: starter buttons, a request box, and Run."""
+
+    DEFAULT_CSS = _CSS.format(name="RunNowScreen") + """
+    RunNowScreen > Vertical { width: 80; }
+    RunNowScreen #rn-request { height: 6; margin-top: 1; }
+    RunNowScreen .rn-starter { margin-top: 1; }
+    """
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, label: str, starters: tuple[str, ...] = ()) -> None:
+        super().__init__()
+        self._label = label
+        self._starters = tuple(starters or ())
+
+    def compose(self) -> ComposeResult:
+        starter_buttons = [
+            Button(starter, id=f"rn-starter-{idx}", classes="rn-starter")
+            for idx, starter in enumerate(self._starters)
+        ]
+        yield Vertical(
+            Label(f"Run {self._label}"),
+            *starter_buttons,
+            Label("Request (optional)"),
+            TextArea("", id="rn-request"),
+            Horizontal(
+                Button("Run", id="rn-run", variant="success"),
+                Button("Cancel", id="rn-cancel"),
+            ),
+        )
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def on_button_pressed(self, event: "Button.Pressed") -> None:
+        event.stop()
+        btn_id = event.button.id or ""
+        if btn_id == "rn-cancel":
+            self.dismiss(None)
+            return
+        if btn_id == "rn-run":
+            self.dismiss(self.query_one("#rn-request", TextArea).text.strip())
+            return
+        if btn_id.startswith("rn-starter-"):
+            try:
+                idx = int(btn_id[len("rn-starter-"):])
+            except ValueError:
+                return
+            if 0 <= idx < len(self._starters):
+                self.dismiss(self._starters[idx])
+
+
 class RunsScreen(ModalScreen):
     DEFAULT_CSS = _CSS.format(name="RunsScreen") + "RunsScreen VerticalScroll { height: 20; }"
 
@@ -537,6 +589,9 @@ class RunsScreen(ModalScreen):
             text = records.read_final(run_id) or "(no answer)"
         except OSError:
             text = "(no answer)"
+        run = next((r for r in self._runs if r.run_id == run_id), None)
+        if run is not None and getattr(run, "request", ""):
+            text = f"Request: {run.request}\n\n{text}"
         calls = tool_call_lines(run_id)
         if calls:
             text += "\n\nTool calls:\n" + "\n".join(calls)

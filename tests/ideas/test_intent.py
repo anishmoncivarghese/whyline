@@ -115,10 +115,10 @@ def test_status_takes_only_one_target():
 
 def test_run_keeps_extra_words_for_a_deterministic_refusal():
     assert _route("run morning-brief with a prompt") == command(
-        "run", ("morning-brief", "with", "a", "prompt")
+        "run", ("morning-brief", "with a prompt")
     )
-    assert _route("run morning-brief\nextra prompt") == command(
-        "run", ("morning-brief", "extra", "prompt")
+    assert _route("run morning-brief\nextra prompt\nline two") == command(
+        "run", ("morning-brief", "extra prompt\nline two")
     )
 
 

@@ -912,19 +912,31 @@ def _agents_command(session: ConsoleSession, text: str) -> SessionEvent:
         if not rows:
             return SessionEvent(kind="output", text=service.NO_AGENTS)
         return SessionEvent(kind="output", text="\n".join(_list_line(row) for row in rows))
-    if len(parts) == 2 and parts[0] in ("run", "history", "pause", "resume", "accept"):
+    if len(parts) >= 2 and parts[0] == "run":
+        import re
+
+        match = re.match(r"^\S+\s+(\S+)(?:\s+([\s\S]*))?$", text.strip())
+        name = parts[1]
+        req = match.group(2) if match and match.group(2) else ""
+        try:
+            rec = (
+                service.run_now(name, session.root, request=req)
+                if req
+                else service.run_now(name, session.root)
+            )
+            shown = run_result_text(name, rec)
+            try:
+                final = records.read_final(rec.run_id).strip()
+            except OSError:
+                final = ""
+            if final:
+                shown = f"{shown}\n{final}"
+            return SessionEvent(kind="output", text=shown)
+        except (service.AgentNotFound, service.Ambiguous, ValueError) as error:
+            return SessionEvent(kind="error", text=str(error))
+    if len(parts) == 2 and parts[0] in ("history", "pause", "resume", "accept"):
         cmd, name = parts
         try:
-            if cmd == "run":
-                rec = service.run_now(name, session.root)
-                shown = run_result_text(name, rec)
-                try:
-                    final = records.read_final(rec.run_id).strip()
-                except OSError:
-                    final = ""
-                if final:
-                    shown = f"{shown}\n{final}"
-                return SessionEvent(kind="output", text=shown)
             if cmd == "history":
                 runs = service.history(name, session.root)
                 if not runs:

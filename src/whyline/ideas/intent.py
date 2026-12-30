@@ -252,7 +252,18 @@ def _command(body: str) -> Intent | None:
     # Run is deliberately strict, but all of its trailing text still reaches
     # the command handler so it can give the deterministic refusal instead of
     # sending an ad-hoc prompt through the assistant.
-    if name in {"run", "ask", "remind", "remember", "forget", "do", "research"}:
+    if name == "run":
+        if not args:
+            return command(name, ())
+        match = re.match(r"^\S+\s+(\S+)(?:\s+([\s\S]*))?$", body)
+        if not match:
+            return command(name, tuple(args))
+        agent_name = match.group(1)
+        rest = match.group(2)
+        if rest:
+            return command(name, (agent_name, rest))
+        return command(name, (agent_name,))
+    if name in {"ask", "remind", "remember", "forget", "do", "research"}:
         return command(name, tuple(args))
     # Every other command is one line. A newline means prose or settings.
     if "\n" in body or "\r" in body:
