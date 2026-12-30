@@ -1288,10 +1288,75 @@ def _cell(value: object) -> Text:
     return Text("" if value is None else str(value), no_wrap=True, end="")
 
 
-class AgentTemplateScreen(ModalScreen):
-    """First step of New agent: Blank agent or one row per template."""
+_DESCRIBE_HINT = "What should it do, when, and where should the answer go?"
+_DESCRIBE_EXAMPLE = (
+    "Example: Every weekday at 08:00, summarise my inbox and email me the highlights."
+)
+_DRAFT_BANNER = "Drafted from your description. Check each section before saving."
+_DRAFTED_FIELDS = (
+    "name",
+    "description",
+    "starters",
+    "instructions",
+    "skills",
+    "tools",
+    "knowledge",
+    "trigger",
+    "delivery",
+)
 
-    BINDINGS = [("escape", "dismiss(None)", "Cancel")]
+
+def _delivery_from_draft(text: str) -> dl.Delivery:
+    """Turn a Draft.delivery label back into a Delivery object."""
+    clean = (text or "").strip()
+    if not clean:
+        return dl.Delivery()
+    lower = clean.lower()
+    if lower.startswith("email:"):
+        addr = clean.split(":", 1)[1].strip()
+        return dl.Delivery(email=dl.parse_emails(addr)) if addr else dl.Delivery()
+    if lower.startswith("telegram:"):
+        target = clean.split(":", 1)[1].strip()
+        from whyline.agents import telegram
+
+        chats = telegram.known_chats()
+        for chat_id, label in chats.items():
+            if target == label or target == str(chat_id):
+                return dl.Delivery(telegram_chat=chat_id, telegram_label=label)
+        return dl.Delivery()
+    if lower.startswith("command:"):
+        cmd = clean.split(":", 1)[1].strip()
+        return dl.Delivery(command=cmd) if cmd else dl.Delivery()
+    return dl.Delivery()
+
+
+def _delivery_label(delivery: dl.Delivery) -> str:
+    """Turn a Delivery object into the single-line label Draft.delivery uses."""
+    if delivery.email:
+        return f"email: {delivery.email[0]}"
+    if delivery.telegram_chat:
+        return f"telegram: {delivery.telegram_label or delivery.telegram_chat}"
+    if delivery.command:
+        return f"command: {delivery.command}"
+    return ""
+
+
+def _missing_tab(sentence: str) -> tuple[str, str]:
+    """Return (tab_id, tab_label) for the Tools tab named in a missing sentence."""
+    lower = sentence.lower()
+    if "credential" in lower:
+        return "tl-credentials", "Credentials"
+    if "knowledge" in lower:
+        return "tl-knowledge", "Knowledge"
+    if "skill" in lower:
+        return "tl-skills", "Skills"
+    return "tl-connectors", "Connectors"
+
+
+class AgentTemplateScreen(ModalScreen):
+    """First step of New agent: Describe it, Blank agent, or one row per template."""
+
+    BINDINGS = [("escape", "cancel_screen", "Cancel")]
 
     DEFAULT_CSS = """
     AgentTemplateScreen { align: center middle; }
@@ -1299,14 +1364,23 @@ class AgentTemplateScreen(ModalScreen):
         width: 88; max-width: 100%; height: auto; max-height: 100%;
         padding: 0 2; border: thick $accent; background: $surface;
     }
-    AgentTemplateScreen DataTable { height: auto; max-height: 55vh; }
+    AgentTemplateScreen #nt-describe { height: 3; }
+    AgentTemplateScreen #nt-describe-hint,
+    AgentTemplateScreen #nt-describe-example { color: $text-muted; height: auto; }
+    AgentTemplateScreen #nt-draft-status { color: $text-muted; height: auto; padding: 1 0 0 0; }
+    AgentTemplateScreen #nt-draft-error { color: $error; height: auto; }
+    AgentTemplateScreen DataTable { height: auto; max-height: 30vh; }
     AgentTemplateScreen Horizontal { height: auto; margin-top: 1; }
     AgentTemplateScreen Button { margin-right: 1; }
     """
 
-    def __init__(self, items=None) -> None:
+    def __init__(self, items=None, *, root=None, status=None) -> None:
         super().__init__()
         self._templates = list(templates.list_templates() if items is None else items)
+        self._root = Path(root) if root is not None else None
+        self._status = status
+        self._draft_gen = 0
+        self._drafting = False
 
     def compose(self) -> ComposeResult:
         table = DataTable(id="nt-table", cursor_type="row")
@@ -1326,6 +1400,17 @@ class AgentTemplateScreen(ModalScreen):
             )
         yield Vertical(
             Label("New agent"),
+            Label("Describe it", id="nt-describe-title"),
+            Static(_DESCRIBE_HINT, id="nt-describe-hint", markup=False),
+            TextArea("", id="nt-describe"),
+            Static(_DESCRIBE_EXAMPLE, id="nt-describe-example", markup=False),
+            Horizontal(
+                Button("Draft", id="nt-draft", variant="primary"),
+                Button("Cancel", id="nt-draft-cancel"),
+                Static("", id="nt-draft-status", markup=False),
+                id="nt-draft-row",
+            ),
+            Static("", id="nt-draft-error", markup=False),
             table,
             Horizontal(
                 Button("Continue", id="nt-continue", variant="primary"),
@@ -1334,7 +1419,131 @@ class AgentTemplateScreen(ModalScreen):
         )
 
     def on_mount(self) -> None:
+        self.query_one("#nt-draft-cancel", Button).display = False
+        self.query_one("#nt-draft-status", Static).display = False
+        self.query_one("#nt-draft-error", Static).display = False
         self.query_one("#nt-table", DataTable).focus()
+
+    def on_unmount(self) -> None:
+        self._draft_gen += 1
+        self._drafting = False
+
+    def action_cancel_screen(self) -> None:
+        self._draft_gen += 1
+        self._drafting = False
+        self.dismiss(None)
+
+    def _effective_root(self) -> Path:
+        if self._root is not None:
+            return self._root
+        session = getattr(self.app, "session", None)
+        root = getattr(session, "root", None)
+        return Path(root) if root is not None else Path.cwd()
+
+    def _effective_status(self, root: Path) -> dict:
+        if isinstance(self._status, dict):
+            return self._status
+        try:
+            from whyline.console import relay_ops
+
+            return relay_ops.cached_agent_status(root)
+        except Exception:
+            return {}
+
+    def _post_from_thread(self, fn, *args) -> None:
+        try:
+            app = self.app
+        except Exception:
+            return
+        try:
+            app.call_from_thread(fn, *args)
+        except Exception:
+            return
+
+    def _start_draft(self) -> None:
+        if self._drafting:
+            return
+        description = self.query_one("#nt-describe", TextArea).text
+        root = self._effective_root()
+        self._draft_gen += 1
+        gen = self._draft_gen
+        self._drafting = True
+        self.query_one("#nt-draft", Button).disabled = True
+        self.query_one("#nt-draft-cancel", Button).display = True
+        status = self.query_one("#nt-draft-status", Static)
+        status.update("Drafting…")
+        status.display = True
+        err = self.query_one("#nt-draft-error", Static)
+        err.update("")
+        err.display = False
+
+        def work() -> None:
+            from whyline.agents import draft as agent_draft
+
+            try:
+                result = agent_draft.create(
+                    description,
+                    kind="personal",
+                    repo_root=root,
+                )
+            except Exception as error:
+                message = str(error) or "Drafting failed."
+                self._post_from_thread(self._draft_failed, gen, message)
+                return
+            self._post_from_thread(self._draft_succeeded, gen, result, root)
+
+        self.run_worker(work, thread=True, group="agent-draft")
+
+    def _cancel_draft(self) -> None:
+        self._draft_gen += 1
+        self._drafting = False
+        try:
+            self.query_one("#nt-draft", Button).disabled = False
+            self.query_one("#nt-draft-cancel", Button).display = False
+            status = self.query_one("#nt-draft-status", Static)
+            status.update("")
+            status.display = False
+        except NoMatches:
+            pass
+
+    def _draft_failed(self, gen: int, message: str) -> None:
+        if gen != self._draft_gen or not self.is_attached:
+            return
+        self._drafting = False
+        try:
+            self.query_one("#nt-draft", Button).disabled = False
+            self.query_one("#nt-draft-cancel", Button).display = False
+            status = self.query_one("#nt-draft-status", Static)
+            status.update("")
+            status.display = False
+            err = self.query_one("#nt-draft-error", Static)
+            err.update(message)
+            err.display = True
+        except NoMatches:
+            pass
+
+    def _draft_succeeded(self, gen: int, result, root: Path) -> None:
+        if gen != self._draft_gen or not self.is_attached:
+            return
+        self._drafting = False
+        app = self.app
+        status = self._effective_status(root)
+        delivery = _delivery_from_draft(getattr(result, "delivery", ""))
+        done = getattr(app, "_new_agent_done", None)
+        if hasattr(app, "_editing_agent_id"):
+            app._editing_agent_id = None
+            app._template_agent_name = None
+            app._new_agent_allow_back = True
+        screen = NewAgentScreen(
+            root,
+            status,
+            existing=result.defn,
+            delivery=delivery,
+            allow_back=True,
+            draft=result,
+        )
+        self.dismiss(None)
+        app.push_screen(screen, done)
 
     def _choose(self) -> None:
         key = _row_key(self.query_one("#nt-table", DataTable))
@@ -1350,10 +1559,14 @@ class AgentTemplateScreen(ModalScreen):
 
     def on_button_pressed(self, event: "Button.Pressed") -> None:
         event.stop()
-        if event.button.id == "nt-continue":
+        if event.button.id == "nt-draft":
+            self._start_draft()
+        elif event.button.id == "nt-draft-cancel":
+            self._cancel_draft()
+        elif event.button.id == "nt-continue":
             self._choose()
         elif event.button.id == "nt-cancel":
-            self.dismiss(None)
+            self.action_cancel_screen()
 
 
 class _TextPromptScreen(ModalScreen):
@@ -1974,6 +2187,16 @@ class NewAgentScreen(ModalScreen):
     }
     NewAgentScreen #na-buttons { height: auto; margin-top: 1; }
     NewAgentScreen Button { margin-right: 1; }
+    NewAgentScreen .na-drafted-badge { color: $accent; width: auto; padding: 1 0 0 1; }
+    NewAgentScreen .na-drafted-inline { color: $accent; width: auto; padding: 0 0 0 1; }
+    NewAgentScreen #na-draft-banner { color: $accent; height: auto; margin-bottom: 1; }
+    NewAgentScreen #na-draft-missing, NewAgentScreen #na-draft-notes,
+    NewAgentScreen #na-redraft-box {
+        height: auto; border: solid $accent; padding: 0 1; margin: 1 0;
+    }
+    NewAgentScreen .na-missing-text { width: 1fr; height: auto; }
+    NewAgentScreen #na-redraft-input { width: 1fr; }
+    NewAgentScreen #na-redraft-status { color: $text-muted; height: auto; }
     """
 
     def __init__(self, root, status, existing: d.AgentDef | None = None,
@@ -1981,8 +2204,15 @@ class NewAgentScreen(ModalScreen):
                  lock_name: bool | None = None,
                  template: str | None = None,
                  allow_back: bool = False,
-                 is_edit: bool | None = None) -> None:
+                 is_edit: bool | None = None,
+                 draft=None) -> None:
         super().__init__()
+        self._draft = draft
+        if draft is not None:
+            if existing is None:
+                existing = draft.defn
+            if delivery is None and getattr(draft, "delivery", ""):
+                delivery = _delivery_from_draft(draft.delivery)
         self._root = Path(root)
         self._status = status if isinstance(status, dict) else {}
         self._existing = existing
@@ -1993,6 +2223,7 @@ class NewAgentScreen(ModalScreen):
             self._is_edit = (
                 existing is not None
                 and template is None
+                and draft is None
                 and existing.path.is_file()
             )
         else:
@@ -2013,6 +2244,14 @@ class NewAgentScreen(ModalScreen):
         self._picking = False
         # CLI -> the model last chosen for it, so changing Main CLI back restores it.
         self._picked: dict[str, str] = dict(existing.models) if existing else {}
+        self._drafted_fields: set[str] = (
+            set(draft.drafted) if draft is not None else set()
+        )
+        self._edited_fields: set[str] = set()
+        self._suppress_edit_track: bool = True
+        self._missing_tabs: list[str] = []
+        self._redraft_gen: int = 0
+        self._redrafting: bool = False
 
     def _takes_model(self, cli: str) -> bool:
         """True when the CLI's adapter has a model flag, as the runner reads it."""
@@ -2205,6 +2444,81 @@ class NewAgentScreen(ModalScreen):
         value = self.query_one(widget_id, Select).value
         return value if isinstance(value, str) else ""
 
+    def _drafted_badge(self, field: str, *, inline: bool = False) -> Static:
+        badge = Static(
+            "drafted",
+            id=f"na-drafted-{field}",
+            classes="na-drafted-inline" if inline else "na-drafted-badge",
+            markup=False,
+        )
+        badge.display = field in self._drafted_fields
+        return badge
+
+    def _missing_widgets(self) -> list:
+        self._missing_tabs = []
+        items = tuple(getattr(self._draft, "missing", ()) or ()) if self._draft is not None else ()
+        if not items:
+            return []
+        widgets: list = [Label("What's missing")]
+        for idx, sentence in enumerate(items):
+            tab_id, tab_label = _missing_tab(sentence)
+            self._missing_tabs.append(tab_id)
+            widgets.append(
+                HorizontalGroup(
+                    Static(sentence, markup=False, classes="na-missing-text"),
+                    Button(f"Open {tab_label}", id=f"na-missing-open-{idx}"),
+                )
+            )
+        return widgets
+
+    def _notes_widgets(self) -> list:
+        items = tuple(getattr(self._draft, "notes", ()) or ()) if self._draft is not None else ()
+        if not items:
+            return []
+        widgets: list = [Label("Changed for safety")]
+        for note in items:
+            widgets.append(Static(note, markup=False))
+        return widgets
+
+    def _sync_draft_boxes(self) -> None:
+        has_draft = self._draft is not None
+        try:
+            self.query_one("#na-draft-banner", Static).display = has_draft
+            missing_box = self.query_one("#na-draft-missing", VerticalGroup)
+            missing_box.display = has_draft and bool(getattr(self._draft, "missing", ()))
+            notes_box = self.query_one("#na-draft-notes", VerticalGroup)
+            notes_box.display = has_draft and bool(getattr(self._draft, "notes", ()))
+            self.query_one("#na-redraft-box", VerticalGroup).display = has_draft
+            self.query_one("#na-redraft-cancel", Button).display = self._redrafting
+            status = self.query_one("#na-redraft-status", Static)
+            if not self._redrafting and not str(status.renderable):
+                status.display = False
+        except NoMatches:
+            return
+
+    def _sync_drafted_badges(self) -> None:
+        for field in _DRAFTED_FIELDS:
+            try:
+                self.query_one(f"#na-drafted-{field}", Static).display = (
+                    field in self._drafted_fields
+                )
+            except NoMatches:
+                pass
+
+    def _enable_edit_tracking(self) -> None:
+        self._suppress_edit_track = False
+
+    def _mark_edited(self, field: str) -> None:
+        if self._suppress_edit_track or self._draft is None:
+            return
+        self._edited_fields.add(field)
+        if field in self._drafted_fields:
+            self._drafted_fields.discard(field)
+            try:
+                self.query_one(f"#na-drafted-{field}", Static).display = False
+            except NoMatches:
+                pass
+
     def compose(self) -> ComposeResult:
         existing = self._existing
         try:
@@ -2322,6 +2636,9 @@ class NewAgentScreen(ModalScreen):
         buttons.append(Button("Cancel", id="na-cancel"))
         fields = VerticalScroll(
             Label(title),
+            Static(_DRAFT_BANNER, id="na-draft-banner", markup=False),
+            VerticalGroup(*self._missing_widgets(), id="na-draft-missing"),
+            VerticalGroup(*self._notes_widgets(), id="na-draft-notes"),
             HorizontalGroup(
                 Label("Where", classes="field-label"),
                 Select(_KIND, value=kind, allow_blank=False, id="na-kind"),
@@ -2335,6 +2652,7 @@ class NewAgentScreen(ModalScreen):
                     id="na-name",
                     disabled=self._lock_name,
                 ),
+                self._drafted_badge("name"),
             ),
             HorizontalGroup(
                 Label("Description", classes="field-label"),
@@ -2343,12 +2661,19 @@ class NewAgentScreen(ModalScreen):
                     placeholder="What it's for, in one line",
                     id="na-description",
                 ),
+                self._drafted_badge("description"),
             ),
             Static(DESCRIPTION_REQUIRED, id="na-description-warning", markup=False),
-            Label("Instructions"),
+            HorizontalGroup(
+                Label("Instructions"),
+                self._drafted_badge("instructions", inline=True),
+            ),
             TextArea(existing.instructions if existing else "", id="na-instructions"),
             Static(_WATCH_HINT, id="na-w-hint", markup=False),
-            Label("Starter prompts"),
+            HorizontalGroup(
+                Label("Starter prompts"),
+                self._drafted_badge("starters", inline=True),
+            ),
             *(
                 HorizontalGroup(
                     Input(
@@ -2384,7 +2709,10 @@ class NewAgentScreen(ModalScreen):
                 Button("Refresh models", id="na-refresh-models"),
             ),
             *model_rows,
-            Label("Knowledge"),
+            HorizontalGroup(
+                Label("Knowledge"),
+                self._drafted_badge("knowledge", inline=True),
+            ),
             HorizontalGroup(
                 Button("Add files", id="na-add-sources"),
                 Button("Add web page", id="na-add-page"),
@@ -2392,13 +2720,19 @@ class NewAgentScreen(ModalScreen):
                 Button("Clear", id="na-clear-sources"),
             ),
             Static(self._sources_text(), id="na-sources-list", markup=False),
-            Label("Skills"),
+            HorizontalGroup(
+                Label("Skills"),
+                self._drafted_badge("skills", inline=True),
+            ),
             HorizontalGroup(
                 Button("Add skills…", id="na-add-skills"),
                 Button("Clear", id="na-clear-skills"),
             ),
             Static(self._skills_text(), id="na-skills-list", markup=False),
-            Label("Tools"),
+            HorizontalGroup(
+                Label("Tools"),
+                self._drafted_badge("tools", inline=True),
+            ),
             HorizontalGroup(
                 Button("Add tools…", id="na-add-tools"),
                 Button("Clear", id="na-clear-tools"),
@@ -2407,6 +2741,7 @@ class NewAgentScreen(ModalScreen):
             HorizontalGroup(
                 Label("When", classes="field-label"),
                 Select(_WHEN, value=when, allow_blank=False, id="na-when"),
+                self._drafted_badge("trigger"),
             ),
             on_row,
             at_row,
@@ -2455,7 +2790,10 @@ class NewAgentScreen(ModalScreen):
                     placeholder="15",
                 ),
             ),
-            Label("Deliver to"),
+            HorizontalGroup(
+                Label("Deliver to"),
+                self._drafted_badge("delivery", inline=True),
+            ),
             HorizontalGroup(
                 Label("Email to", classes="field-label"),
                 Input(", ".join(existing_delivery.email), id="na-email",
@@ -2488,6 +2826,17 @@ class NewAgentScreen(ModalScreen):
             HorizontalGroup(
                 Button("Send test", id="na-send-test"),
                 Static("", id="na-test-result", markup=False),
+            ),
+            VerticalGroup(
+                Label("Change it", id="na-redraft-title"),
+                HorizontalGroup(
+                    Input("", placeholder="What should change?", id="na-redraft-input"),
+                    Button("Redraft", id="na-redraft"),
+                    Button("Cancel", id="na-redraft-cancel"),
+                    id="na-redraft-row",
+                ),
+                Static("", id="na-redraft-status", markup=False),
+                id="na-redraft-box",
             ),
             id="na-fields",
         )
@@ -2721,9 +3070,16 @@ class NewAgentScreen(ModalScreen):
         self._sync_backups()
         self._sync_description_warning()
         self._sync_starters()
+        self._sync_draft_boxes()
+        self._sync_drafted_badges()
         self.query_one("#na-error", Static).display = False
         if self._existing is None:
             self.query_one("#na-name", Input).focus()
+        self.call_after_refresh(self._enable_edit_tracking)
+
+    def on_unmount(self) -> None:
+        self._redraft_gen += 1
+        self._redrafting = False
 
     def on_select_changed(self, event: "Select.Changed") -> None:
         select_id = event.select.id
@@ -2739,18 +3095,36 @@ class NewAgentScreen(ModalScreen):
             self._model_changed(event)
         elif select_id == "na-when":
             self._sync_when()
+            self._mark_edited("trigger")
         elif select_id == "na-every-unit":
             self._sync_when()
+            self._mark_edited("trigger")
+        elif select_id in ("na-telegram", "na-attach", "na-on-failure"):
+            self._mark_edited("delivery")
         if select_id in _WATCH_IDS:
             self._sync_watch()
         if select_id in _SCHEDULE_IDS:
             self._refresh_schedule_line()
 
     def on_input_changed(self, event: "Input.Changed") -> None:
-        if event.input.id == "na-description":
+        input_id = event.input.id or ""
+        if input_id == "na-name":
+            self._mark_edited("name")
+        elif input_id == "na-description":
             self._sync_description_warning()
-        if event.input.id in _SCHEDULE_IDS:
+            self._mark_edited("description")
+        elif input_id.startswith("na-starter-"):
+            self._mark_edited("starters")
+        elif input_id in ("na-email", "na-subject", "na-command"):
+            self._mark_edited("delivery")
+        elif input_id in ("na-on", "na-at", "na-every", "na-folder", "na-from", "na-until", "na-max-runs"):
+            self._mark_edited("trigger")
+        if input_id in _SCHEDULE_IDS:
             self._refresh_schedule_line()
+
+    def on_text_area_changed(self, event: "TextArea.Changed") -> None:
+        if event.text_area.id == "na-instructions":
+            self._mark_edited("instructions")
 
     def _sync_description_warning(self) -> None:
         try:
@@ -2780,6 +3154,7 @@ class NewAgentScreen(ModalScreen):
         self._starter_count += 1
         self.query_one(f"#na-starter-{idx}", Input).value = ""
         self._sync_starters()
+        self._mark_edited("starters")
         self.query_one(f"#na-starter-{idx}", Input).focus()
 
     def _remove_starter(self, idx: int) -> None:
@@ -2794,6 +3169,7 @@ class NewAgentScreen(ModalScreen):
         for i in range(d.STARTERS_LIMIT):
             self.query_one(f"#na-starter-{i}", Input).value = values[i] if i < len(values) else ""
         self._sync_starters()
+        self._mark_edited("starters")
 
     def _current_starters(self) -> list[str]:
         out: list[str] = []
@@ -2810,6 +3186,7 @@ class NewAgentScreen(ModalScreen):
             self._sync_model_rows()
         if (event.checkbox.id or "").startswith("na-day-"):
             self._refresh_schedule_line()
+            self._mark_edited("trigger")
 
     def on_button_pressed(self, event: "Button.Pressed") -> None:
         event.stop()
@@ -2822,6 +3199,14 @@ class NewAgentScreen(ModalScreen):
             self._submit()
         elif button_id == "na-test":
             self._open_test()
+        elif button_id == "na-redraft":
+            self._start_redraft()
+        elif button_id == "na-redraft-cancel":
+            self._cancel_redraft()
+        elif (button_id or "").startswith("na-missing-open-"):
+            idx = int(button_id.removeprefix("na-missing-open-"))
+            if 0 <= idx < len(self._missing_tabs):
+                _open_tools_tab(self, self._missing_tabs[idx], lambda _res: None)
         elif button_id == "na-refresh-models":
             self._refresh_models()
         elif button_id == "na-send-test":
@@ -2839,6 +3224,7 @@ class NewAgentScreen(ModalScreen):
         elif button_id == "na-clear-sources":
             self._sources.clear()
             self._refresh_sources()
+            self._mark_edited("knowledge")
         elif button_id == "na-add-page":
             self.app.push_screen(
                 _TextPromptScreen("Add web page", "https://example.com/page"), self._page_done)
@@ -2852,6 +3238,7 @@ class NewAgentScreen(ModalScreen):
         elif button_id == "na-clear-skills":
             self._skills.clear()
             self._refresh_list("#na-skills-list", self._skills_text())
+            self._mark_edited("skills")
         elif button_id == "na-add-tools":
             picker = ToolPickScreen(self._tools, limits=self._limits, on_skill=self._add_skill)
             self.app.push_screen(picker, lambda picked: self._tools_done(picked, picker.limits))
@@ -2859,6 +3246,7 @@ class NewAgentScreen(ModalScreen):
             self._tools.clear()
             self._limits.clear()
             self._tools_changed()
+            self._mark_edited("tools")
         elif button_id == "na-pick-folder":
             self._pick("folder")
         elif button_id == "na-add-starter":
@@ -3054,23 +3442,27 @@ class NewAgentScreen(ModalScreen):
         if isinstance(url, str) and url not in self._sources:
             self._sources.append(url)
             self._refresh_sources()
+            self._mark_edited("knowledge")
 
     def _packs_done(self, packs) -> None:
         if not isinstance(packs, list):
             return
         self._sources[:] = [s for s in self._sources if not s.startswith("pack:")] + packs
         self._refresh_sources()
+        self._mark_edited("knowledge")
 
     def _skills_done(self, refs) -> None:
         if not isinstance(refs, list):
             return
         self._skills[:] = refs
         self._refresh_list("#na-skills-list", self._skills_text())
+        self._mark_edited("skills")
 
     def _add_skill(self, ref: str) -> None:
         if ref not in self._skills:
             self._skills.append(ref)
             self._refresh_list("#na-skills-list", self._skills_text())
+            self._mark_edited("skills")
 
     def _tools_done(self, picked, limits=None) -> None:
         if not isinstance(picked, dict):
@@ -3078,6 +3470,7 @@ class NewAgentScreen(ModalScreen):
         self._tools = dict(picked)
         self._limits = {k: v for k, v in (limits or {}).items() if k in self._tools}
         self._tools_changed()
+        self._mark_edited("tools")
 
     def _tools_changed(self) -> None:
         """Tools narrow the CLIs that can run the agent: redo both lists."""
@@ -3150,6 +3543,7 @@ class NewAgentScreen(ModalScreen):
                 added = True
         if added:
             self._show_error("")
+            self._mark_edited("knowledge")
         self._refresh_sources()
 
     def _stored_path(self, path: Path, *, allow_outside: bool) -> str:
@@ -3452,6 +3846,212 @@ class NewAgentScreen(ModalScreen):
             select.value = current if current in chats else (next(iter(chats)) if chats else 0)
 
         self.app.push_screen(TelegramSetupScreen(), done)
+
+    def _post_from_thread(self, fn, *args) -> None:
+        try:
+            app = self.app
+        except Exception:
+            return
+        try:
+            app.call_from_thread(fn, *args)
+        except Exception:
+            return
+
+    def _current_draft_base(self):
+        from whyline.agents import draft as agent_draft
+
+        kind = self._choice("#na-kind") or "personal"
+        name = self.query_one("#na-name", Input).value.strip() or (
+            self._existing.name if self._existing else "agent"
+        )
+        description = self.query_one("#na-description", Input).value.strip()
+        instructions = self.query_one("#na-instructions", TextArea).text
+        runner_cli = self._choice("#na-runner") or (
+            self._existing.runner if self._existing else "claude"
+        )
+        backups = tuple(
+            cli for cli in self._choice_clis()
+            if cli != runner_cli and self.query_one(f"#na-backup-{cli}", Checkbox).value
+        )
+        try:
+            trigger = self._schedule_trigger(self._schedule_values())
+        except ValueError:
+            trigger = self._existing.trigger if self._existing else d.Trigger()
+        path = (
+            self._existing.path
+            if self._existing is not None
+            else (paths.repo_dir(self._root) / f"{name}.toml"
+                  if kind == "repo" else paths.home() / f"{name}.toml")
+        )
+        defn = d.AgentDef(
+            name=name,
+            kind=kind,
+            path=path,
+            root=self._root if kind == "repo" else Path.home(),
+            instructions=instructions,
+            runner=runner_cli,
+            description=description,
+            starters=tuple(self._current_starters()),
+            backup=backups,
+            skills=tuple(self._skills),
+            knowledge=tuple(self._sources),
+            tools=dict(self._tools),
+            limits=dict(self._limits),
+            workdir=self.query_one("#na-workdir", Input).value.strip() if kind == "personal" else "",
+            trigger=trigger,
+        )
+        return agent_draft.Draft(
+            defn=defn,
+            missing=tuple(getattr(self._draft, "missing", ()) or ()),
+            drafted=tuple(sorted(self._drafted_fields)),
+            notes=tuple(getattr(self._draft, "notes", ()) or ()),
+            delivery=_delivery_label(self._delivery()),
+        )
+
+    def _start_redraft(self) -> None:
+        if self._redrafting or self._draft is None:
+            return
+        followup = self.query_one("#na-redraft-input", Input).value
+        kind = self._choice("#na-kind") or "personal"
+        base = self._current_draft_base()
+        keep = tuple(sorted(self._edited_fields))
+        self._redraft_gen += 1
+        gen = self._redraft_gen
+        self._redrafting = True
+        self.query_one("#na-redraft", Button).disabled = True
+        self.query_one("#na-redraft-cancel", Button).display = True
+        status = self.query_one("#na-redraft-status", Static)
+        status.update("Drafting…")
+        status.display = True
+
+        def work() -> None:
+            from whyline.agents import draft as agent_draft
+
+            try:
+                result = agent_draft.create(
+                    followup,
+                    kind=kind,
+                    repo_root=self._root,
+                    base=base,
+                    keep=keep,
+                )
+            except Exception as error:
+                message = str(error) or "Redrafting failed."
+                self._post_from_thread(self._redraft_failed, gen, message)
+                return
+            self._post_from_thread(self._redraft_succeeded, gen, result, set(keep))
+
+        self.run_worker(work, thread=True, group="agent-redraft")
+
+    def _cancel_redraft(self) -> None:
+        self._redraft_gen += 1
+        self._redrafting = False
+        try:
+            self.query_one("#na-redraft", Button).disabled = False
+            self.query_one("#na-redraft-cancel", Button).display = False
+            status = self.query_one("#na-redraft-status", Static)
+            status.update("")
+            status.display = False
+        except NoMatches:
+            pass
+
+    def _redraft_failed(self, gen: int, message: str) -> None:
+        if gen != self._redraft_gen or not self.is_attached:
+            return
+        self._redrafting = False
+        try:
+            self.query_one("#na-redraft", Button).disabled = False
+            self.query_one("#na-redraft-cancel", Button).display = False
+            status = self.query_one("#na-redraft-status", Static)
+            status.update(message)
+            status.display = True
+        except NoMatches:
+            pass
+
+    def _redraft_succeeded(self, gen: int, result, keep_set: set[str]) -> None:
+        if gen != self._redraft_gen or not self.is_attached:
+            return
+        self._redrafting = False
+        self._suppress_edit_track = True
+        try:
+            self._draft = result
+            self._existing = result.defn
+            defn = result.defn
+            if "name" not in keep_set:
+                self.query_one("#na-name", Input).value = defn.name
+            if "description" not in keep_set:
+                self.query_one("#na-description", Input).value = defn.description
+                self._sync_description_warning()
+            if "instructions" not in keep_set:
+                self.query_one("#na-instructions", TextArea).load_text(defn.instructions)
+            if "starters" not in keep_set:
+                self._starter_count = min(len(defn.starters), d.STARTERS_LIMIT)
+                for i in range(d.STARTERS_LIMIT):
+                    self.query_one(f"#na-starter-{i}", Input).value = (
+                        defn.starters[i] if i < len(defn.starters) else ""
+                    )
+                self._sync_starters()
+            if "knowledge" not in keep_set:
+                self._sources = list(dict.fromkeys((*defn.knowledge, *defn.sources)))
+                self._refresh_sources()
+            if "skills" not in keep_set:
+                self._skills = list(defn.skills)
+                self._refresh_list("#na-skills-list", self._skills_text())
+            if "tools" not in keep_set:
+                self._tools = dict(defn.tools)
+                self._limits = dict(defn.limits)
+                self._tools_changed()
+            if "trigger" not in keep_set:
+                trig = defn.trigger
+                self.query_one("#na-when", Select).value = trig.kind
+                self.query_one("#na-on", Input).value = trig.on
+                self.query_one("#na-at", Input).value = trig.at
+                for day in d.DAYS:
+                    self.query_one(f"#na-day-{day}", Checkbox).value = day in trig.days
+                every_num, every_unit = _every_fields(trig)
+                self.query_one("#na-every", Input).value = every_num
+                self.query_one("#na-every-unit", Select).value = every_unit
+                self.query_one("#na-folder", Input).value = trig.folder
+                self.query_one("#na-from", Input).value = trig.starts
+                self.query_one("#na-until", Input).value = trig.ends
+                self.query_one("#na-max-runs", Input).value = (
+                    str(trig.max_runs) if trig.max_runs else ""
+                )
+                self._sync_when()
+            if "delivery" not in keep_set:
+                delivery = _delivery_from_draft(getattr(result, "delivery", ""))
+                self.query_one("#na-email", Input).value = ", ".join(delivery.email)
+                from whyline.agents import telegram
+
+                chats = telegram.known_chats()
+                chat_val = delivery.telegram_chat if delivery.telegram_chat in chats else 0
+                self.query_one("#na-telegram", Select).value = chat_val
+                self.query_one("#na-command", Input).value = delivery.command
+            self._drafted_fields = set(result.drafted) - self._edited_fields
+            self._sync_drafted_badges()
+            self._rebuild_draft_boxes()
+            self.query_one("#na-redraft-input", Input).value = ""
+            self.query_one("#na-redraft", Button).disabled = False
+            self.query_one("#na-redraft-cancel", Button).display = False
+            status = self.query_one("#na-redraft-status", Static)
+            status.update("")
+            status.display = False
+        finally:
+            self.call_after_refresh(self._enable_edit_tracking)
+
+    def _rebuild_draft_boxes(self) -> None:
+        try:
+            missing_box = self.query_one("#na-draft-missing", VerticalGroup)
+            missing_box.remove_children()
+            for widget in self._missing_widgets():
+                missing_box.mount(widget)
+            notes_box = self.query_one("#na-draft-notes", VerticalGroup)
+            notes_box.remove_children()
+            for widget in self._notes_widgets():
+                notes_box.mount(widget)
+        except NoMatches:
+            pass
+        self._sync_draft_boxes()
 
 
 class AgentTestScreen(ModalScreen):

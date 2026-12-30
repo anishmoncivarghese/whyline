@@ -58675,3 +58675,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: f5b4574d713245c9b15b96c12e91b287 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T19:39:49.897Z"} -->
+
+## 2026-12-30 — Open NewAgentScreen directly from AgentTemplateScreen on draft success and guard worker callbacks with a generation counter
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** DRF-4
+
+**Because:** DRF-4 restricts edits to agents_screens.py and its tests so tui.py cannot be changed; pushing NewAgentScreen with app._new_agent_done preserves Review/Save/Accept and Back unchanged, and a monotonic generation counter plus is_attached check ignores late results after Cancel or screen close
+
+**Rejected:**
+
+- Return a Draft sentinel from AgentTemplateScreen to tui._new_agent_template_chosen — would require editing tui.py
+
+**Files:** src/whyline/console/agents_screens.py
+
+<!-- whyline-event: 80eec7918b2e431e81fc71fc2bb61de0 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T19:45:11.178Z"} -->
+
+## 2026-12-30 — DRF-4 passes testing: all nine suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** DRF-4
+
+**Because:** Draft/redraft/cancel/closed-window/failed-draft tests drive the real console in tmp_path with draft.create stubbed (no network); all nine parts exit 0
+
+**Files:** src/whyline/console/agents_screens.py
+
+<!-- whyline-event: 668616cc634246c69bd2c5bca1b10899 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T20:01:56.175Z"} -->
+
+## 2026-12-30 — Approved DRF-4: Describe it, Draft/Cancel, drafted marks, What's missing, Change it/Redraft
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** DRF-4
+
+**Because:** Diff meets every task point: off-thread draft.create, generation counter ignores late results after Cancel or close, errors shown with text kept, redraft passes base and hand-edited keep; Save/Review/Accept untouched; targeted tests cover each point and all nine suite parts exit 0
+
+**Files:** src/whyline/console/agents_screens.py
+
+<!-- whyline-event: 98224a5b2f074a7db2711e0377e9f425 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T20:53:30.827Z"} -->
