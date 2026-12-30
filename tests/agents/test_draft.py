@@ -522,3 +522,144 @@ def test_validate_limits_empty_instructions_and_draft_error(monkeypatch, tmp_pat
 
     with pytest.raises(draft.DraftError, match="no usable CLI"):
         draft.validate({"name": "no-cli", "instructions": "Hi."}, draft.Library(clis=()), kind="repo", repo_root=tmp_path)
+
+
+def _patch_create_env(monkeypatch, *, selected=("claude", "codex")):
+    from whyline.ideas import assistant as ideas_assistant
+
+    monkeypatch.setattr(ideas_assistant, "selected", lambda _conn: selected)
+    monkeypatch.setattr(account, "enabled_agents", lambda: {"claude", "codex"})
+    monkeypatch.setattr(capabilities, "can_run_unattended", lambda cli: cli in ("claude", "codex"))
+    monkeypatch.setattr(capabilities, "can_run", lambda _cli: True)
+    monkeypatch.setattr(capabilities, "tools_support", lambda _cli: "per-run")
+
+
+def test_drafting_saves_nothing(repo, home, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from whyline import cli
+
+    monkeypatch.chdir(repo)
+    _patch_create_env(monkeypatch)
+
+    reply = (
+        "```json\n"
+        '{"name": "morning-brief", "description": "Daily brief.", '
+        '"instructions": "Summarize open issues.", "trigger": {"kind": "manual"}}\n'
+        "```"
+    )
+
+    def fake_run(command, prompt, **kwargs):
+        assert kwargs["timeout_seconds"] == 90
+        return SimpleNamespace(exit_code=0, output=reply)
+
+    result = draft.create("Summarize open issues.", kind="personal", repo_root=repo, run_fn=fake_run)
+    assert result.defn.name == "morning-brief"
+    assert not list((home / ".whyline" / "agents").glob("*.toml")) if (home / ".whyline" / "agents").exists() else True
+    assert not list((repo / ".whyline" / "agents").glob("*.toml")) if (repo / ".whyline" / "agents").exists() else True
+
+    # CLI without --save also saves nothing
+    from whyline_relay import agents as relay_agents
+
+    monkeypatch.setattr(relay_agents, "run", fake_run)
+    code = cli.main(["agents", "draft", "Summarize open issues."])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert 'name = "morning-brief"' in out
+    assert not (home / ".whyline" / "agents" / "morning-brief.toml").exists()
+    assert not (repo / ".whyline" / "agents" / "morning-brief.toml").exists()
+
+
+def test_create_uses_backup_when_main_gives_nothing(repo, home, monkeypatch):
+    from types import SimpleNamespace
+
+    _patch_create_env(monkeypatch, selected=("claude", "codex"))
+    seen_agents: list[str] = []
+
+    def fake_run(command, prompt, **kwargs):
+        agent_name = kwargs["agent_name"]
+        seen_agents.append(agent_name)
+        if agent_name == "claude":
+            return SimpleNamespace(exit_code=0, output="I have nothing to say.")
+        return SimpleNamespace(
+            exit_code=0,
+            output='```json\n{"name": "from-backup", "instructions": "Check PRs."}\n```',
+        )
+
+    result = draft.create("Check PRs.", kind="repo", repo_root=repo, run_fn=fake_run)
+    assert seen_agents == ["claude", "codex"]
+    assert result.defn.name == "from-backup"
+    assert result.defn.kind == "repo"
+
+
+def test_create_error_text_when_no_agent_gives_readable_block(repo, home, monkeypatch):
+    from types import SimpleNamespace
+
+    _patch_create_env(monkeypatch, selected=("claude", "codex"))
+
+    def fake_run(command, prompt, **kwargs):
+        return SimpleNamespace(exit_code=0, output="not a json block at all")
+
+    with pytest.raises(draft.DraftError) as exc_info:
+        draft.create("Check PRs.", kind="personal", repo_root=repo, run_fn=fake_run)
+
+    msg = str(exc_info.value)
+    assert msg.startswith("Couldn't draft that: ")
+    assert msg.endswith(". Try again, or start from a template.")
+
+
+def test_create_and_cli_refuse_empty_description(repo, home, monkeypatch, capsys):
+    from whyline import cli
+
+    monkeypatch.chdir(repo)
+    with pytest.raises(draft.DraftError):
+        draft.create("   ", kind="personal", repo_root=repo)
+
+    code = cli.main(["agents", "draft", "   "])
+    assert code != 0
+    assert capsys.readouterr().err.strip()
+
+
+def test_cli_draft_save_writes_unaccepted_agent_and_prints_sections_and_json(repo, home, monkeypatch, capsys):
+    import json
+    from types import SimpleNamespace
+    from whyline import cli
+    from whyline_relay import agents as relay_agents
+
+    monkeypatch.chdir(repo)
+    _patch_create_env(monkeypatch, selected=("claude", None))
+
+    reply = (
+        "```json\n"
+        '{"name": "My_Draft!!", "description": "Check repo.", '
+        '"instructions": "Check open PRs.", '
+        '"tools": {"missing.tool": "allowed"}, '
+        '"missing": ["Needs a GitHub connector."]}\n'
+        "```"
+    )
+    monkeypatch.setattr(relay_agents, "run", lambda *a, **kw: SimpleNamespace(exit_code=0, output=reply))
+
+    # Plain output with What's missing: and Changed for safety:
+    assert cli.main(["agents", "draft", "Check open PRs.", "--repo", "--save"]) == 0
+    out = capsys.readouterr().out
+    assert 'name = "my-draft"' in out
+    assert "What's missing:" in out
+    assert "Needs a GitHub connector." in out
+    assert "Changed for safety:" in out
+    assert "Renamed to my-draft" in out
+
+    saved = repo / ".whyline" / "agents" / "my-draft.toml"
+    assert saved.is_file()
+
+    # Must be unaccepted
+    assert cli.main(["agents", "list"]) == 0
+    list_out = capsys.readouterr().out
+    assert "my-draft (repo)" in list_out
+    assert "not accepted" in list_out
+
+    # --json output
+    assert cli.main(["agents", "draft", "Check open PRs.", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["draft"]["name"] == "my-draft"
+    assert "toml" in data
+    assert data["missing"]
+    assert data["notes"]

@@ -495,6 +495,14 @@ def _add_agents(subparsers: "argparse._SubParsersAction") -> None:
     new.add_argument(
         "--model-for", dest="model_for", action="append", default=[], metavar="CLI=ID",
         help="a model for one CLI (the main or a backup); repeatable")
+    draft_cmd = sub.add_parser("draft", help="Draft an agent from a plain description")
+    draft_cmd.add_argument("description", metavar="DESCRIPTION")
+    draft_cmd.add_argument("--repo", action="store_true",
+                           help="draft a repository agent instead of a personal one")
+    draft_cmd.add_argument("--save", action="store_true",
+                           help="save the drafted agent (not accepted)")
+    draft_cmd.add_argument("--json", dest="as_json", action="store_true",
+                           help="print the draft as JSON")
     limit = sub.add_parser("limit", help="What an agent may spend through one pays tool")
     limit.add_argument("name")
     limit.add_argument("tool", metavar="SERVER.TOOL")
@@ -2485,6 +2493,45 @@ def cmd_agents(args: argparse.Namespace) -> int:
                 f"Not accepted yet: review with `whyline agents show {defn.name}`, "
                 f"then run `whyline agents accept {defn.name}`."
             )
+            return EXIT_OK
+        if args.agents_command == "draft":
+            import json
+            from whyline.agents import draft
+
+            kind = "repo" if args.repo else "personal"
+            if kind == "repo" and root is None:
+                print("Not inside a git repository; drop --repo for a personal agent.", file=sys.stderr)
+                return EXIT_USAGE
+            try:
+                result = draft.create(args.description, kind=kind, repo_root=root)
+            except draft.DraftError as error:
+                print(str(error), file=sys.stderr)
+                return EXIT_USAGE
+            saved_path = d.save(result.defn) if args.save else None
+            if args.as_json:
+                payload = {
+                    "toml": d.render(result.defn),
+                    "draft": draft.to_dict(result),
+                    "missing": list(result.missing),
+                    "notes": list(result.notes),
+                    "drafted": list(result.drafted),
+                    "delivery": result.delivery,
+                }
+                if saved_path is not None:
+                    payload["saved"] = str(saved_path)
+                print(json.dumps(payload, indent=2))
+                return EXIT_OK
+            print(d.render(result.defn), end="")
+            if result.missing:
+                print("\nWhat's missing:")
+                for item in result.missing:
+                    print(f"- {item}")
+            if result.notes:
+                print("\nChanged for safety:")
+                for item in result.notes:
+                    print(f"- {item}")
+            if saved_path is not None:
+                print(f"\nSaved {result.defn.label} to {saved_path} (not accepted yet).")
             return EXIT_OK
         if args.agents_command == "limit":
             from whyline.tools.cli import agents_limit

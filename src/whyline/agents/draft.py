@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +22,7 @@ MAX_DESCRIPTION = 160
 MAX_INSTRUCTIONS = 8000
 MAX_MISSING_FROM_DRAFTER = 8
 MAX_MISSING_LENGTH = 200
+DRAFT_TIMEOUT_SECONDS = 90
 
 _FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 _NON_NAME = re.compile(r"[^a-z0-9-]+")
@@ -641,4 +644,174 @@ def validate(
         drafted=tuple(drafted),
         notes=tuple(notes),
         delivery=delivery,
+    )
+
+
+def to_dict(item: Draft) -> dict:
+    """Serialize a Draft into the JSON shape used by redrafting and `--json`."""
+    defn = item.defn
+    trig = defn.trigger
+    trigger_dict: dict[str, object] = {"kind": trig.kind}
+    if trig.at:
+        trigger_dict["at"] = trig.at
+    if trig.on:
+        trigger_dict["on"] = trig.on
+    if trig.days:
+        trigger_dict["days"] = list(trig.days)
+    if trig.every_hours:
+        trigger_dict["every_hours"] = trig.every_hours
+    if trig.every_minutes:
+        trigger_dict["every_minutes"] = trig.every_minutes
+    if trig.folder:
+        trigger_dict["folder"] = trig.folder
+    if trig.min_gap_minutes != 10:
+        trigger_dict["min_gap_minutes"] = trig.min_gap_minutes
+    return {
+        "name": defn.name,
+        "description": defn.description,
+        "instructions": defn.instructions,
+        "skills": list(defn.skills),
+        "tools": dict(defn.tools),
+        "knowledge": list(defn.knowledge),
+        "trigger": trigger_dict,
+        "delivery": item.delivery,
+        "starters": list(defn.starters),
+        "missing": list(item.missing),
+    }
+
+
+def _embedded_reply(text: str) -> str:
+    """Lift a fenced JSON block wrapped in an adapter's JSON envelope."""
+    try:
+        from whyline_relay.adapters.base import json_object
+    except Exception:
+        return ""
+    parsed = json_object(text)
+    if not isinstance(parsed, dict):
+        return ""
+    for field in ("result", "response", "text", "message"):
+        value = parsed.get(field)
+        if isinstance(value, str) and "```" in value:
+            return value
+    return ""
+
+
+def _parse_reply(text: str) -> dict | None:
+    parsed = parse(text)
+    if parsed is not None:
+        return parsed
+    lifted = _embedded_reply(text)
+    if lifted and lifted != text:
+        return parse(lifted)
+    return None
+
+
+def _draft_argv(agent: str, cwd: Path, tmp_dir: Path) -> tuple[list[str], Path | None] | None:
+    from whyline.ideas import analyse as scoring
+
+    base = scoring._base_command(agent)
+    if base is None:
+        return None
+    command = capabilities.read_only_command(agent, base)
+    if command is None:
+        return None
+    command = scoring._without_missing_settings(command, cwd)
+    answer: Path | None = None
+    if scoring._uses_output_file(agent):
+        answer = tmp_dir / f"draft-{agent}-{uuid.uuid4().hex}-answer.txt"
+        command = [*command, "-o", str(answer)]
+    return command, answer
+
+
+def _run_turn(agent: str, prompt: str, *, cwd: Path, run_fn) -> tuple[dict | None, str]:
+    from whyline.ideas import analyse as scoring
+    from whyline_relay import agents as relay_agents
+
+    with tempfile.TemporaryDirectory(prefix="whyline-draft-") as raw_tmp:
+        tmp_dir = Path(raw_tmp)
+        built = _draft_argv(agent, cwd, tmp_dir)
+        if built is None:
+            return None, f"{agent} cannot run read-only"
+        command, answer_file = built
+        log_path = tmp_dir / f"draft-{agent}.log"
+        try:
+            result = run_fn(
+                command,
+                prompt,
+                cwd=cwd,
+                log_path=log_path,
+                timeout_seconds=DRAFT_TIMEOUT_SECONDS,
+                capture=True,
+                echo=False,
+                agent_name=agent,
+            )
+        except relay_agents.AgentCancelled:
+            raise
+        except Exception as exc:
+            return None, str(exc) or f"{agent} failed"
+        code, text = scoring._collect(result, answer_file, log_path)
+        if code not in (0, None) or not str(text).strip():
+            return None, f"{agent} returned no output"
+        parsed = _parse_reply(str(text))
+        if parsed is None:
+            return None, f"{agent} did not return a readable JSON block"
+        return parsed, ""
+
+
+def create(
+    description: str,
+    *,
+    kind: str,
+    repo_root: Path | None = None,
+    run_fn=None,
+    base: Draft | None = None,
+    keep: tuple[str, ...] | list[str] = (),
+) -> Draft:
+    """Draft an agent from a plain description without saving anything."""
+    if not isinstance(description, str) or not description.strip():
+        raise DraftError("Describe what the agent should do.")
+    if kind not in ("repo", "personal"):
+        raise DraftError(f"kind must be 'repo' or 'personal', not {kind!r}")
+    if kind == "repo" and repo_root is None:
+        raise DraftError("a repo agent needs its repository")
+
+    lib = library(repo_root)
+    base_dict = to_dict(base) if base is not None else None
+    prompt = build_prompt(description, lib, base=base_dict, keep=tuple(keep))
+
+    if run_fn is None:
+        from whyline_relay import agents as relay_agents
+
+        run_fn = relay_agents.run
+
+    from whyline.ideas import assistant as ideas_assistant, store as ideas_store
+
+    conn = ideas_store.connect()
+    try:
+        primary, backup = ideas_assistant.selected(conn)
+    finally:
+        conn.close()
+
+    order: list[str] = []
+    for name in (primary, backup):
+        if name and name not in order:
+            order.append(name)
+
+    if not order:
+        raise DraftError(
+            "Couldn't draft that: no assistant agent is available. "
+            "Try again, or start from a template."
+        )
+
+    cwd = Path(repo_root) if repo_root is not None else Path.cwd()
+    last_reason = "no agent returned a readable draft"
+    for agent in order:
+        parsed, reason = _run_turn(agent, prompt, cwd=cwd, run_fn=run_fn)
+        if parsed is not None:
+            return validate(parsed, lib, kind=kind, repo_root=repo_root)
+        if reason:
+            last_reason = reason
+
+    raise DraftError(
+        f"Couldn't draft that: {last_reason}. Try again, or start from a template."
     )

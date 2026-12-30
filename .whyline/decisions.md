@@ -58632,3 +58632,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 0b707f107e254b379747d42c31706b56 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T19:04:28.804Z"} -->
+
+## 2026-12-30 — Save drafted agents via definitions.save instead of service.save_new so --save leaves them unaccepted
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** DRF-3
+
+**Because:** service.save_new calls state.accept immediately, whereas DRF-3 requires --save to write an unaccepted agent and restricts edits to draft.py and cli.py
+
+**Rejected:**
+
+- Call service.save_new directly — would accept the drafted agent immediately, violating the unaccepted requirement
+
+**Files:** src/whyline/cli.py
+
+<!-- whyline-event: 063417493c324217b110329854acb0da -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T19:07:07.900Z"} -->
+
+## 2026-12-30 — DRF-3 passes testing: draft.create and whyline agents draft behave as specified
+
+**Actor:** claude
+**Role:** tester
+**Task:** DRF-3
+
+**Because:** 28 draft/CLI tests pass; drafting saves nothing, backup agent used, error text, empty description, --save writes unaccepted agent; all nine suite parts exit 0. --save uses definitions.save not service.save_new (which accepts), keeping the unaccepted behaviour asked for
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: cf50f4f72f084e7bb57d6984547f8a52 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T19:25:08.025Z"} -->
+
+## 2026-12-30 — DRF-3 approved: draft.create and whyline agents draft match the task; --save uses definitions.save to stay unaccepted
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** DRF-3
+
+**Because:** Reviewed diff: create tries main then backup read-only, 90s, DraftError text exact, empty description refused; CLI prints render, What's missing, Changed for safety, --json; tests cover saves-nothing, backup, error text, unaccepted --save, empty description; all nine suite parts exit 0. service.save_new accepts, so definitions.save is the right call for the unaccepted behaviour
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: f5b4574d713245c9b15b96c12e91b287 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T19:39:49.897Z"} -->
