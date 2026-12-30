@@ -58589,3 +58589,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 61babd2b0e5d4a7fa9ce91b0f1e103e9 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:24:40.622Z"} -->
+
+## 2026-12-30 — Use placeholder instructions when draft instructions are empty so defn passes definitions validation while still reporting the missing line
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** DRF-2
+
+**Because:** definitions.parse rejects empty instructions, so keeping instructions empty would always raise DraftError instead of returning Draft.missing with the empty-instructions line
+
+**Rejected:**
+
+- Leave instructions empty and raise DraftError — callers could never see the missing instructions line
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: 6d5c4e115a764d18837da4eac5e3a9f6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:27:55.482Z"} -->
+
+## 2026-12-30 — DRF-2 passes testing: draft.validate behaves as specified
+
+**Actor:** claude
+**Role:** tester
+**Task:** DRF-2
+
+**Because:** 13 draft tests pass; real run in tmp git repo cut name/description/missing, set writing tool to ask, dropped unknown tool, removed unlisted delivery, floored interval; all nine suite parts pass
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: bbd2d1e8a314456db1c9d6cb779ed6ee -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T18:43:16.164Z"} -->
+
+## 2026-12-30 — DRF-2 approved: draft.validate matches the task; Draft carries delivery beside defn
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** DRF-2
+
+**Because:** Reviewed code: name fixes, limits, unknown items removed with missing lines, writing tools ask, pays tools removed, trigger floors, delivery in lib only, CLI via usable_clis, result re-parsed through definitions; 13 draft tests and all nine suite parts pass
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: 0b707f107e254b379747d42c31706b56 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T19:04:28.804Z"} -->

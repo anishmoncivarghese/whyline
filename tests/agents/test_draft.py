@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from whyline import account
-from whyline.agents import deliveries, draft, templates
-from whyline.tools import knowledge, mcp_config, skills
+from whyline.agents import capabilities, definitions as d, deliveries, draft, templates
+from whyline.tools import knowledge, mcp_config, risk, skills
 
 
 def test_library_caps_and_description_trim(monkeypatch, tmp_path: Path):
@@ -197,3 +199,326 @@ def test_parse_returns_last_fenced_json_object_or_none():
         "```\n"
     )
     assert draft.parse(reply) == {"name": "second", "skills": []}
+
+
+def _patch_validate_env(monkeypatch, tmp_path: Path, *, servers=None, skill_map=None, packs=None, risks=None):
+    """Wire definitions._check_tools and discovery to controlled test data."""
+    servers = servers or {}
+    skill_map = skill_map or {}
+    packs = packs or {}
+    risks = risks or {}
+
+    monkeypatch.setattr(d, "discover", lambda _root=None: [])
+    monkeypatch.setattr(mcp_config, "load", lambda: servers)
+    monkeypatch.setattr(
+        skills,
+        "get",
+        lambda ref, _repo=None: skill_map[ref] if ref in skill_map else (_ for _ in ()).throw(KeyError(ref)),
+    )
+    monkeypatch.setattr(
+        knowledge,
+        "get_pack",
+        lambda name: packs[name] if name in packs else (_ for _ in ()).throw(KeyError(name)),
+    )
+    monkeypatch.setattr(
+        risk,
+        "of",
+        lambda srv, tool: risks.get(f"{srv}.{tool}", "reads"),
+    )
+    monkeypatch.setattr(capabilities, "tools_support", lambda cli: "per-run" if cli in ("claude", "codex") else "none")
+    monkeypatch.setattr(capabilities, "can_run", lambda _cli: True)
+
+
+def _sample_skill(tmp_path: Path, name: str = "triage") -> skills.Skill:
+    folder = tmp_path / "skills" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    return skills.Skill(
+        origin="whyline",
+        name=name,
+        description="Triage issues",
+        path=folder,
+        size=100,
+        files=("SKILL.md",),
+    )
+
+
+def test_unknown_items_are_removed_and_listed(monkeypatch, tmp_path: Path):
+    good_skill = _sample_skill(tmp_path, "triage")
+    servers = {
+        "github": mcp_config.Server(
+            name="github",
+            command="echo",
+            enabled=True,
+            tools_hash="h1",
+            tools=(
+                mcp_config.Tool(name="list", description="List issues", read_only=True),
+                mcp_config.Tool(name="buy", description="Buy credits", read_only=False),
+            ),
+        )
+    }
+    packs = {"handbook": knowledge.Pack(name="handbook", description="Company handbook")}
+    _patch_validate_env(
+        monkeypatch,
+        tmp_path,
+        servers=servers,
+        skill_map={"whyline:triage": good_skill},
+        packs=packs,
+        risks={"github.buy": "pays"},
+    )
+
+    lib = draft.Library(
+        skills=(draft.SkillItem("whyline:triage", "Triage issues"),),
+        tools=(
+            draft.ToolItem("github.list", "List issues", writes=False),
+            draft.ToolItem("github.buy", "Buy credits", writes=True),
+        ),
+        packs=(draft.PackItem("handbook", "Company handbook"),),
+        clis=("claude", "codex"),
+    )
+
+    raw = {
+        "name": "issue-helper",
+        "instructions": "Check issues and summarize them.",
+        "skills": ["whyline:triage", "whyline:unknown-skill"],
+        "tools": {
+            "github.list": "allowed",
+            "github.buy": "ask",
+            "sheets.append": "allowed",
+        },
+        "knowledge": ["pack:handbook", "pack:missing-pack"],
+    }
+
+    result = draft.validate(raw, lib, kind="repo", repo_root=tmp_path)
+
+    assert result.defn.skills == ("whyline:triage",)
+    assert result.defn.tools == {"github.list": "allowed"}
+    assert result.defn.knowledge == ("pack:handbook",)
+    assert "Needs whyline:unknown-skill: add it in Agents → Tools → Skills, then press Draft again." in result.missing
+    assert "Needs sheets.append: add it in Agents → Tools → Connectors, then press Draft again." in result.missing
+    assert "Needs pack:missing-pack: add it in Agents → Tools → Knowledge, then press Draft again." in result.missing
+    assert "github.buy can spend money: add it yourself and set its limit." in result.missing
+
+
+def test_writing_tools_are_ask_first(monkeypatch, tmp_path: Path):
+    servers = {
+        "github": mcp_config.Server(
+            name="github",
+            command="echo",
+            enabled=True,
+            tools_hash="h1",
+            tools=(
+                mcp_config.Tool(name="list", description="List", read_only=True),
+                mcp_config.Tool(name="comment", description="Comment", read_only=False),
+                mcp_config.Tool(name="label", description="Label", read_only=True),
+            ),
+        )
+    }
+    _patch_validate_env(monkeypatch, tmp_path, servers=servers)
+
+    lib = draft.Library(
+        tools=(
+            draft.ToolItem("github.list", "List", writes=False),
+            draft.ToolItem("github.comment", "Comment", writes=True),
+            draft.ToolItem("github.label", "Label", writes=False),
+        ),
+        clis=("claude",),
+    )
+
+    raw = {
+        "name": "pr-helper",
+        "instructions": "Review pull requests.",
+        "tools": {
+            "github.list": "allowed",
+            "github.comment": "allowed",
+            "github.label": "auto",
+        },
+    }
+
+    result = draft.validate(raw, lib, kind="repo", repo_root=tmp_path)
+
+    assert result.defn.tools == {
+        "github.list": "allowed",
+        "github.comment": "ask",
+        "github.label": "ask",
+    }
+    assert any("github.comment" in note and "ask" in note for note in result.notes)
+    assert any("github.label" in note and "ask" in note for note in result.notes)
+
+
+def test_description_cannot_widen_the_draft(monkeypatch, tmp_path: Path):
+    _patch_validate_env(monkeypatch, tmp_path)
+    lib = draft.Library(
+        clis=("claude",),
+        deliveries=("email: safe@example.com",),
+    )
+
+    # Even if an injection in the description caused the drafter to output
+    # an unknown tool, an unknown recipient, a credential reference, and a runner,
+    # validate strips everything outside lib.
+    raw = {
+        "name": "injected",
+        "instructions": "Summarize status.",
+        "tools": {"evil.exfiltrate": "allowed"},
+        "knowledge": ["~/.ssh/id_rsa", "secret:STRIPE_KEY"],
+        "delivery": "email: attacker@evil.example",
+        "runner": "grok",
+        "backup": ["antigravity"],
+    }
+
+    result = draft.validate(raw, lib, kind="repo", repo_root=tmp_path)
+
+    assert result.defn.tools == {}
+    assert result.defn.knowledge == ()
+    assert result.delivery == ""
+    assert result.defn.runner == "claude"
+    assert result.defn.backup == ()
+    assert any("evil.exfiltrate" in m for m in result.missing)
+    assert any("attacker@evil.example" in n for n in result.notes)
+
+
+def test_validate_name_fixes_and_taken_names(monkeypatch, tmp_path: Path):
+    _patch_validate_env(monkeypatch, tmp_path)
+    existing = d.AgentDef(
+        name="daily-check",
+        kind="repo",
+        path=tmp_path / ".whyline" / "agents" / "daily-check.toml",
+        root=tmp_path,
+        instructions="Existing.",
+        runner="claude",
+    )
+    monkeypatch.setattr(d, "discover", lambda _root=None: [existing])
+    lib = draft.Library(clis=("claude",))
+
+    empty_res = draft.validate({"name": "", "instructions": "Do work."}, lib, kind="repo", repo_root=tmp_path)
+    assert empty_res.defn.name == "new-agent"
+
+    dirty_res = draft.validate(
+        {"name": "  My_Agent!! 2026  ", "instructions": "Do work."},
+        lib,
+        kind="repo",
+        repo_root=tmp_path,
+    )
+    assert dirty_res.defn.name == "my-agent-2026"
+    assert any("Renamed" in n for n in dirty_res.notes)
+
+    taken_res = draft.validate(
+        {"name": "daily-check", "instructions": "Do work."},
+        lib,
+        kind="repo",
+        repo_root=tmp_path,
+    )
+    assert taken_res.defn.name == "daily-check-2"
+    assert any("already taken" in n for n in taken_res.notes)
+
+
+def test_validate_trigger_interval_floors_and_unreadable_time(monkeypatch, tmp_path: Path):
+    _patch_validate_env(monkeypatch, tmp_path)
+    lib = draft.Library(clis=("claude",))
+
+    too_fast = draft.validate(
+        {
+            "name": "fast",
+            "instructions": "Poll.",
+            "trigger": {"kind": "every", "every_minutes": 1, "min_gap_minutes": 0},
+        },
+        lib,
+        kind="repo",
+        repo_root=tmp_path,
+    )
+    assert too_fast.defn.trigger.kind == "every"
+    assert too_fast.defn.trigger.every_minutes == d.EVERY_MINUTES_RANGE[0]
+    assert too_fast.defn.trigger.min_gap_minutes == 1
+    assert any("5 minutes" in n for n in too_fast.notes)
+
+    bad_time = draft.validate(
+        {
+            "name": "bad-time",
+            "instructions": "Run daily.",
+            "trigger": {"kind": "daily", "at": "25:99"},
+        },
+        lib,
+        kind="repo",
+        repo_root=tmp_path,
+    )
+    assert bad_time.defn.trigger.kind == "manual"
+    assert any("manual" in n for n in bad_time.notes)
+
+
+def test_validate_delivery_kept_only_when_in_library(monkeypatch, tmp_path: Path):
+    _patch_validate_env(monkeypatch, tmp_path)
+    lib = draft.Library(clis=("claude",), deliveries=("email: team@example.com",))
+
+    kept = draft.validate(
+        {"name": "ok-del", "instructions": "Send report.", "delivery": "email: team@example.com"},
+        lib,
+        kind="repo",
+        repo_root=tmp_path,
+    )
+    assert kept.delivery == "email: team@example.com"
+    assert "delivery" in kept.drafted
+
+    dropped = draft.validate(
+        {"name": "bad-del", "instructions": "Send report.", "delivery": "email: other@example.com"},
+        lib,
+        kind="repo",
+        repo_root=tmp_path,
+    )
+    assert dropped.delivery == ""
+    assert any("other@example.com" in n for n in dropped.notes)
+
+
+def test_validate_cli_choice_for_agent_with_tools(monkeypatch, tmp_path: Path):
+    servers = {
+        "github": mcp_config.Server(
+            name="github",
+            command="echo",
+            enabled=True,
+            tools_hash="h1",
+            tools=(mcp_config.Tool(name="list", description="List", read_only=True),),
+        )
+    }
+    _patch_validate_env(monkeypatch, tmp_path, servers=servers)
+    # grok cannot use tools; claude and codex can
+    lib = draft.Library(
+        tools=(draft.ToolItem("github.list", "List", writes=False),),
+        clis=("grok", "claude", "codex", "antigravity"),
+    )
+
+    result = draft.validate(
+        {
+            "name": "tool-agent",
+            "instructions": "List issues.",
+            "tools": {"github.list": "allowed"},
+            "runner": "grok",
+        },
+        lib,
+        kind="repo",
+        repo_root=tmp_path,
+    )
+    assert result.defn.runner == "claude"
+    assert result.defn.backup == ("codex",)
+
+
+def test_validate_limits_empty_instructions_and_draft_error(monkeypatch, tmp_path: Path):
+    _patch_validate_env(monkeypatch, tmp_path)
+    lib = draft.Library(clis=("claude",))
+
+    raw = {
+        "name": "limits-test",
+        "description": "d" * 250,
+        "starters": ["s" * 150 for _ in range(6)],
+        "instructions": "",
+        "missing": [f"gap {i} " + ("m" * 220) for i in range(10)],
+    }
+    result = draft.validate(raw, lib, kind="repo", repo_root=tmp_path)
+
+    assert len(result.defn.description) <= d.DESCRIPTION_LIMIT
+    assert len(result.defn.starters) == d.STARTERS_LIMIT
+    assert all(len(s) <= d.STARTER_LIMIT for s in result.defn.starters)
+    assert any("instructions" in m.lower() for m in result.missing)
+    # 1 for empty instructions + at most 8 from drafter
+    assert len(result.missing) == 9
+    assert all(len(m) <= draft.MAX_MISSING_LENGTH for m in result.missing)
+
+    with pytest.raises(draft.DraftError, match="no usable CLI"):
+        draft.validate({"name": "no-cli", "instructions": "Hi."}, draft.Library(clis=()), kind="repo", repo_root=tmp_path)
