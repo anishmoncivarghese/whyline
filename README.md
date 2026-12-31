@@ -277,6 +277,17 @@ main CLI, backups and timeout:
   needs **Save** and **Accept** before it can run unattended. See
   [Tools for agents](docs/agent-tools.md#drafting-an-agent-from-a-description).
 
+- **Calling other agents (`Can call`):** let an agent call other described
+  agents as tools, each set to **Ask first** (default, and forced on drafts) or
+  **Allowed**. A called agent uses **only its own tools** and permissions, never
+  the caller's. Calls are capped at **depth 2** (no grandchild calls), **5 calls
+  per run**, and **no loops**. If a called agent changes later, any caller is
+  marked **needs review** until you review the diff and accept it again. In
+  **Agents → Runs** (and `whyline agents runs <name>`), called runs appear
+  under their caller so you can inspect each run's detail. Terminal:
+  `whyline agents calls <name> [--add <agent> | --remove <agent>] [--allowed]`.
+  See [Calling other agents](docs/agent-tools.md#calling-other-agents-can-call).
+
 Examples: a weekday dependency and security watch, a nightly summary of what
 changed in a repository, or a weekly review of open issues.
 

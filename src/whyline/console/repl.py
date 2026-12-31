@@ -121,7 +121,12 @@ def _help_text() -> str:
         "           (new agent <description>) or `whyline agents draft`. A drafted agent\n"
         "           still needs Save and Accept. Use Test in the agent form (or whyline\n"
         "           agents test <name>) to try an agent in a temp folder: no record, state,\n"
-        "           gate, report or delivery, and writes ask first",
+        "           gate, report or delivery, and writes ask first. Can call lets an agent\n"
+        "           call other described agents (Ask first by default, or Allowed; terminal:\n"
+        "           whyline agents calls). A called agent uses only its own tools; limits\n"
+        "           are depth 2, 5 calls per run and no loops. If a called agent changes,\n"
+        "           its caller needs review before running again. Agents → Runs (and\n"
+        "           whyline agents runs) shows called runs under their caller",
         "  Tools    in Agents: Connectors (local MCP servers, imported from Claude and codex),\n"
         "           Skills, Knowledge packs and Credentials (kept in the Keychain). An agent\n"
         "           uses each tool as Allowed or Ask first; Ask first waits up to 10 minutes\n"

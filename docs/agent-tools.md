@@ -351,3 +351,38 @@ fields you already edited by hand are kept.
 
 A drafted agent is never active on its own: it still needs **Save** and
 **Accept** (or `whyline agents accept <name>`) before it can run unattended.
+
+## Calling other agents (`Can call`)
+
+An agent can call other saved agents as tools (`agent__<name>`). In **New
+agent** or **Edit agent**, open **Can call** to tick which agents it may call.
+Only agents that have a **description** can be called; the agent itself and any
+agent that would create a loop are greyed out with the reason.
+
+- **Permissions:** each called agent is set to **Ask first** (the default) or
+  **Allowed**. Drafted calls are always forced to **Ask first** for safety.
+  When a call is **Ask first**, the approval prompt names both the calling
+  agent and the called agent.
+- **Own tools only:** a called agent runs with **only its own tools**,
+  instructions, skills, knowledge, CLI/model and tool permissions. It never
+  inherits the caller's tools or permissions.
+- **Limits:**
+  - **Depth 2:** a top-level agent can call another agent, but a called agent
+    cannot call a third agent.
+  - **5 calls per run:** a run can make at most 5 agent calls; further calls
+    are refused (`This run has used its 5 agent calls.`).
+  - **No loops:** an agent cannot call itself, and cycles between agents are
+    blocked. Unlisted agents are also refused.
+- **Why a caller needs review after a called agent changes:** accepting a
+  caller approves what it can delegate to. If a called agent is edited later
+  (its description, instructions, tools or other settings change), every caller
+  that can call it is marked **needs review** and will not run unattended until
+  you review the diff of what changed and accept the caller again.
+- **How calls show in Runs:** in **Agents → Runs**, a run lists any agent runs
+  it called; selecting a called run opens its run detail with a **called by**
+  header so you can inspect its answer and tool calls. From a terminal,
+  `whyline agents runs <name>` (or `whyline agents history <name>`) shows
+  indented lines for called runs.
+
+Terminal: `whyline agents calls <name> [--add <agent> | --remove <agent>]
+[--allowed]` and `whyline agents runs <name>`.

@@ -58975,3 +58975,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 3f1cefb024ed4710ab4b426528f2449f -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T01:47:52.907Z"} -->
+
+## 2026-12-31 — Pass CAL-5 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** CAL-5
+
+**Because:** Only README.md, docs/agent-tools.md and console Help changed; documented commands (agents calls --add/--remove/--allowed, agents runs/history) exist per --help; all nine suite parts exit 0. No real provider run: docs-only, CLI help checked instead.
+
+**Files:** docs/agent-tools.md
+
+<!-- whyline-event: 2396bf2d23814fd7a8192ed1c5388834 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T02:41:11.828Z"} -->
+
+## 2026-12-31 — Approve CAL-5 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** CAL-5
+
+**Because:** Diff limited to README.md, docs/agent-tools.md and console Help; covers Can call permissions, own-tools-only, depth 2 / 5 calls / no loops, needs review after a called agent changes, and Runs display; claims match code (LIMIT_REFUSAL text, --allowed flag, called-by prompt, needs review); all nine suite parts exit 0.
+
+**Files:** docs/agent-tools.md
+
+<!-- whyline-event: 90f6c0b3c59b4c2fb7ed3ef8a5bd1689 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:06:23.069Z"} -->
