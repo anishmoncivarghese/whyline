@@ -79,6 +79,9 @@ def _route(text, callback=None, *, open_question=False):
         ("drp 5", "drop", ("5",)),
         ("do TASK-1", "do", ("TASK-1",)),
         ("/do TASK-1", "do", ("TASK-1",)),
+        ("recall morning calls", "recall", ("morning", "calls")),
+        ("/recall morning calls", "recall", ("morning", "calls")),
+        ("recall", "recall", ()),
     ],
 )
 def test_commands_and_near_misses(text, name, args):

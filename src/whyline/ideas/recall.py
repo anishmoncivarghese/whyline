@@ -131,12 +131,22 @@ def sync_note_day(day: date) -> None:
 
 
 def _search_fallback(
-    conn: sqlite3.Connection, tokens: list[str], limit: int
+    conn: sqlite3.Connection,
+    tokens: list[str],
+    limit: int,
+    *,
+    source: str | None = None,
 ) -> list[Hit]:
     needles = [token.lower() for token in tokens]
-    rows = conn.execute(
-        "SELECT source, ref, text FROM recall_index"
-    ).fetchall()
+    if source is not None:
+        rows = conn.execute(
+            "SELECT source, ref, text FROM recall_index WHERE source = ?",
+            (source,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT source, ref, text FROM recall_index"
+        ).fetchall()
     hits: list[Hit] = []
     for row in rows:
         text = str(row["text"])
@@ -149,7 +159,11 @@ def _search_fallback(
 
 
 def search(
-    conn: sqlite3.Connection, words: str, limit: int = 10
+    conn: sqlite3.Connection,
+    words: str,
+    limit: int = 10,
+    *,
+    source: str | None = None,
 ) -> list[Hit]:
     """Search ``recall_index`` for all space-separated ``words``."""
     tokens = str(words or "").split()
@@ -158,11 +172,18 @@ def search(
     if _is_fts5(conn):
         query = _quote_query(words)
         try:
-            rows = conn.execute(
-                "SELECT source, ref, text FROM recall_index "
-                "WHERE recall_index MATCH ? LIMIT ?",
-                (query, limit),
-            ).fetchall()
+            if source is not None:
+                rows = conn.execute(
+                    "SELECT source, ref, text FROM recall_index "
+                    "WHERE recall_index MATCH ? AND source = ? LIMIT ?",
+                    (query, source, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT source, ref, text FROM recall_index "
+                    "WHERE recall_index MATCH ? LIMIT ?",
+                    (query, limit),
+                ).fetchall()
             return [
                 Hit(
                     source=str(row["source"]),
@@ -173,4 +194,4 @@ def search(
             ]
         except sqlite3.OperationalError:
             pass
-    return _search_fallback(conn, tokens, limit)
+    return _search_fallback(conn, tokens, limit, source=source)

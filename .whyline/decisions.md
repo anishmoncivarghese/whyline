@@ -59215,3 +59215,122 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: cca51c4eee9645f19fd65f5869bf44ca -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T11:41:55.300Z"} -->
+
+## 2026-12-31 — Pass matched memory and up to 3 note hits from turn._route and router.preview while keeping router.decide unchanged
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** MEM-4
+
+**Because:** turn._route and router.preview build the router prompt via router.build_prompt, whereas router.decide receives the finished prompt; memory.for_prompt uses recall.search when ideas.sqlite3 exists and falls back to substring matching when no DB exists yet
+
+**Rejected:**
+
+- Changing router.decide to rebuild prompts — would duplicate prompt assembly and break callers passing prebuilt prompts
+
+**Files:** src/whyline/ideas/turn.py, src/whyline/ideas/router.py, src/whyline/ideas/memory.py
+
+<!-- whyline-event: c1b4e6358f784366831daa7b949405d6 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T11:45:16.279Z"} -->
+
+## 2026-12-31 — MEM-4 failed Round 2 testing: recall reply cap and source-specific context selection have reproducible defects
+
+**Actor:** codex
+**Role:** tester
+**Task:** MEM-4
+
+**Because:** All nine required suite parts finished sequentially: parts 1,3,4,5,6,7,9 exited 0; part 2 had three unchanged awake process-detection test failures; part 8 had three macOS AppKit/PDF test failures. Isolated real SQLite/files/imports under pytest tmp_path passed the normal flow, both router prompt paths, and no-argument assistant/brief memory use, but failed three edge cases: a valid 4096-character recall message with no hits queues a 4110-character reply; 301 matching notes hide an older matching memory from the 40-line prompt; 15 matching memories hide three available note hits. The latter two apply the global search limit before filtering source. Reproducer: /private/tmp/test_mem4_round2_real.py; results: /private/tmp/mem4-real-run.log; suite logs: /private/tmp/mem4-part1.log through mem4-part9.log.
+
+**Rejected:**
+
+- Pass based only on the submitted tests — real indexed files reproduce missing required matches and an over-limit reply
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/memory.py, src/whyline/ideas/router.py
+
+<!-- whyline-event: 0e11cd7ae4694de188dc5ae5c1c51d1c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T12:16:48.144Z"} -->
+
+## 2026-12-31 — Push optional source filter into recall.search before LIMIT
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** MEM-4
+
+**Because:** Filtering source in memory.for_prompt and router.note_hits after recall.search allowed matching rows from the other source to fill the LIMIT and crowd out all desired hits
+
+**Rejected:**
+
+- Raise over-fetch multiplier in callers — still fails whenever the other source has more matching rows than the multiplier
+
+**Files:** src/whyline/ideas/recall.py, src/whyline/ideas/memory.py, src/whyline/ideas/router.py
+
+<!-- whyline-event: e789bc493c0c4131babdcae34afc39ab -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T12:18:18.297Z"} -->
+
+## 2026-12-31 — MEM-4 failed Round 4 testing: existing memory loses match priority after database creation
+
+**Actor:** codex
+**Role:** tester
+**Task:** MEM-4
+
+**Because:** All nine required suite parts finished sequentially: 1,3,4,5,6,7,9 exited 0; part 2 repeated three unchanged awake process-detection failures; part 8 repeated three unchanged AppKit/PDF failures. Independent pytest tmp_path runs used real imports, memory/note files and SQLite with network and subprocess calls prohibited. Both database-first variants passed command replies, 10-hit and 4096-character caps, 301-note source crowding, both router prompt paths and assistant/brief no-argument compatibility. Both files-first variants failed: memory.add saved 300 facts before the database existed, memory.for_prompt("quasar") correctly selected old fact 1, then store.connect created an empty recall index and the same prompt omitted fact 1 and began at fact 261. memory._matched_memory_indices returns the empty indexed result at line 144 rather than handling persisted but unindexed memory. Reproducer: /private/tmp/mem4-round4/test_mem4_real_run.py; final evidence: /private/tmp/mem4-round4/real-final.log (2 passed, 2 failed); suite logs: /private/tmp/mem4-round4/part1.log through part9.log.
+
+**Rejected:**
+
+- Approve from database-first tests alone — they miss a supported file-first memory lifecycle and silently lose relevant old facts after database creation
+
+**Files:** src/whyline/ideas/memory.py
+
+<!-- whyline-event: 06c984b557b44d4c8e95e415f03ec103 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T12:49:49.501Z"} -->
+
+## 2026-12-31 — Lazy-populate recall_index memory rows in memory._matched_memory_indices when database exists without indexed memory
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** MEM-4
+
+**Because:** Memory facts written before ideas.sqlite3 is created are not yet in recall_index when store.connect() creates an empty schema; checking for any source='memory' row and calling recall.reindex_memory(conn) populates the index once so both FTS5 and plain-table searches match persisted facts.
+
+**Rejected:**
+
+- Fallback to in-memory substring search on empty hits — would miss populating recall_index for subsequent recall commands and would hide genuinely empty search results behind a second scan
+
+**Files:** src/whyline/ideas/memory.py
+
+<!-- whyline-event: 20f03ce07c734951998dfb874e8cae17 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T12:52:04.519Z"} -->
+
+## 2026-12-31 — MEM-4 passes Round 6 behavioral testing with six unchanged host-dependent suite failures
+
+**Actor:** codex
+**Role:** tester
+**Task:** MEM-4
+
+**Because:** All nine required suite parts finished sequentially without timeouts. Parts 1,3,4,5,6,7 passed; part 9 passed when rerun with a fresh temporary HOME and WHYLINE_IDEAS_HOME after the first run consumed a stale request left by part 8 in the shared temporary ideas folder. Part 2 repeated the three unchanged awake process-detection failures and part 8 repeated the three unchanged macOS AppKit/PDF failures recorded in Rounds 2 and 4; their implementation and test files are unchanged. All MEM-4 tests passed. Independent pytest tmp_path acceptance with real files, SQLite and imports passed all four FTS5/plain-table and database-first/files-first combinations, with network and subprocess calls prohibited. Verified 300 stored facts, 40 prompt lines with old matches first, source crowding, immediate recall replies, 10-hit and 4096-character limits, both router prompt paths with three note hits inside a data block, and assistant/brief no-argument compatibility. Evidence: /private/tmp/mem4-round6-suite.iXeWjb/real-run.log and part1.log through part9.log, with the corrected final part in part9-clean.log.
+
+**Rejected:**
+
+- Return MEM-4 for the awake and PDF failures — the same failures were recorded before this fix and their code is unchanged; no MEM-4 behavioral failure remains.
+
+**Files:** src/whyline/ideas/memory.py, src/whyline/ideas/bot.py, src/whyline/ideas/router.py, src/whyline/ideas/turn.py
+
+<!-- whyline-event: b9be5d8108bb48b1bf61f202b69aed40 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T13:26:34.510Z"} -->
+
+## 2026-12-31 — Approve MEM-4 recall and bounded router context after Round 7 review
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** MEM-4
+
+**Because:** Working-tree review found the requested keyword action, generated help, 300 stored facts, 40 prompt lines with matching memory first, source-filtered note hits inside data blocks, and correct prompt wiring in turn._route and router.preview while decide stays unchanged. All nine suite parts finished sequentially with fresh temporary HOME, USERPROFILE and WHYLINE_IDEAS_HOME: parts 1,3,4,5,6,7,9 passed; part 2 repeated three unchanged awake failures and part 8 repeated three unchanged AppKit/PDF failures. All MEM-4 tests passed. Independent pytest tmp_path acceptance passed all four FTS5/plain-table and database-first/files-first cases with real files, SQLite and imports, network and subprocess calls forbidden; verified immediate recall, 10-hit and 4096-character caps, source crowding, both prompt paths and no-argument assistant/brief consumers. Reproducer: /private/tmp/mem4-review7-acceptance/test_acceptance.py; 4 passed in 2.93s. git diff --check passed.
+
+**Rejected:**
+
+- Reject for the six suite failures — the failures match prior rounds and their implementation and test files are unchanged; no MEM-4 defect was found.
+
+**Files:** src/whyline/ideas/actions.py, src/whyline/ideas/bot.py, src/whyline/ideas/intent.py, src/whyline/ideas/memory.py, src/whyline/ideas/recall.py, src/whyline/ideas/router.py, src/whyline/ideas/turn.py, tests/ideas/test_actions.py, tests/ideas/test_intent.py, tests/ideas/test_memory.py, tests/ideas/test_recall.py, tests/ideas/test_router.py
+
+<!-- whyline-event: e136ff325c574b1ba2c111ff12abebfa -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T14:00:40.630Z"} -->

@@ -27,6 +27,7 @@ from whyline.ideas import (
     documents,
     intent,
     memory,
+    recall,
     reminders,
     requests,
     setup,
@@ -182,6 +183,7 @@ _HELP_EXAMPLES = {
     "remind": "/remind tomorrow 9:00 call the bank",
     "remember": "/remember I prefer short answers",
     "forget": "/forget 2",
+    "recall": "/recall morning calls",
     "do_task": "/do whyline ASST-1",
     "stop": "/stop 3",
     "research": "/research deep pack:docs how do vector databases index?",
@@ -827,6 +829,8 @@ def _command(
         _command_remember(conn, row, routed)
     elif name == "forget":
         _command_forget(conn, row, routed)
+    elif name == "recall":
+        _command_recall(conn, row, routed)
     elif name == "stop":
         _command_stop(conn, row, routed)
     elif name == "do":
@@ -1147,6 +1151,22 @@ def _command_forget(conn, row, routed: intent.Intent) -> None:
         _say(conn, row, f"No memory item {n}.")
         return
     _say(conn, row, f"Forgot ({count}).")
+
+
+def _command_recall(conn, row, routed: intent.Intent) -> None:
+    words = " ".join(routed.args).strip()
+    if not words:
+        _say(conn, row, "recall needs words to search for.")
+        return
+    hits = recall.search(conn, words, limit=10)
+    if not hits:
+        _say(conn, row, f'Nothing found for "{words}".'[:_MESSAGE_LIMIT])
+        return
+    lines = []
+    for hit in hits:
+        label = "memory" if hit.source == "memory" else hit.ref.split(":", 1)[0]
+        lines.append(f"{label} · {hit.text}")
+    _say(conn, row, "\n".join(lines)[:_MESSAGE_LIMIT])
 
 
 def create_run_request(

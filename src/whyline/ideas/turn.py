@@ -557,7 +557,7 @@ def _research(conn, row, routed: intent.Intent, decided) -> str:
 
 def _route(conn, row, routed: intent.Intent, run_fn) -> tuple[str, str]:
     """Place one message: an idea shortcut stays local, the rest asks the router."""
-    from whyline.ideas import assistant, bot, router
+    from whyline.ideas import assistant, bot, memory, router
 
     if routed.kind == "capture":
         bot._capture(conn, row, routed)
@@ -579,7 +579,8 @@ def _route(conn, row, routed: intent.Intent, run_fn) -> tuple[str, str]:
         recent=recent,
         examples=router.examples(conn),
         allowed=allowed,
-        memory="",
+        memory=memory.for_prompt(routed.text),
+        notes=router.note_hits(conn, routed.text),
         instruction=_ASK_INSTRUCTION.get(forced, ""),
     )
     started = time.monotonic()

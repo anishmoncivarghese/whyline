@@ -161,3 +161,84 @@ def test_memory_and_notes_writes_do_not_create_db_and_survive_index_error(
         "done",
     )
     assert len(notes.read(date(2026, 12, 31))) == 2
+
+
+def test_telegram_recall_command_replies_and_truncates(conn):
+    from whyline.ideas import bot
+
+    memory.add("Prefer espresso in the morning")
+    notes.add(
+        date(2026, 12, 30),
+        datetime(2026, 12, 30, 8, 15),
+        "ordered espresso beans",
+        "idea",
+        "saved as idea",
+    )
+
+    def send(update_id: int, text: str) -> str:
+        row = {
+            "update_id": update_id,
+            "chat_id": 42,
+            "message_id": update_id,
+            "text": text,
+            "callback_data": None,
+            "handled": 0,
+        }
+        bot.handle(conn, row)
+        out = conn.execute(
+            "SELECT text FROM outbox WHERE chat_id = 42 ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        return str(out["text"])
+
+    reply = send(1, "recall espresso")
+    assert "memory · Prefer espresso in the morning" in reply
+    assert "2026-12-30 · " in reply
+    assert "ordered espresso beans" in reply
+
+    missing = send(2, "recall nonexistentword")
+    assert missing == 'Nothing found for "nonexistentword".'
+
+    help_reply = send(3, "/help")
+    assert "recall:" in help_reply
+
+    # 10-hit cap and 4096-char truncation
+    for i in range(15):
+        memory.add(f"longtoken {i} " + ("x" * 280))
+    capped = send(4, "recall longtoken")
+    assert len(capped) <= 4096
+    assert len(capped.splitlines()) <= 10
+
+    # No-results reply is also capped at 4096 characters
+    long_missing = send(5, "recall " + ("q" * 4089))
+    assert len(long_missing) <= 4096
+    assert long_missing.startswith('Nothing found for "qqq')
+
+
+def test_source_filter_applied_before_limit(conn):
+    from whyline.ideas import router
+
+    # Defect 2: 301 matching notes must not crowd out a matching memory line
+    day = date(2026, 12, 30)
+    ts = datetime(2026, 12, 30, 9, 0)
+    for i in range(301):
+        notes.add(day, ts, f"crowdtoken note {i}", "idea", "saved")
+    memory.add("crowdtoken older memory")
+    for i in range(50):
+        memory.add(f"unrelated recent memory {i}")
+
+    prompt_mem = memory.for_prompt("crowdtoken")
+    body_lines = [
+        line for line in prompt_mem.splitlines() if line and line[0].isdigit()
+    ]
+    assert len(body_lines) == 40
+    assert body_lines[0] == "1. crowdtoken older memory"
+
+    # Defect 3: 15 matching memories must not crowd out 3 matching notes
+    for i in range(15):
+        memory.add(f"notecrowd memory {i}")
+    for i in range(3):
+        notes.add(day, ts, f"notecrowd note {i}", "idea", "saved")
+
+    note_hits = router.note_hits(conn, "notecrowd")
+    assert len(note_hits) == 3
+    assert all("notecrowd note" in h for h in note_hits)

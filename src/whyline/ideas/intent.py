@@ -25,6 +25,7 @@ COMMANDS = (
     "remind",
     "remember",
     "forget",
+    "recall",
     "excel",
     "brainstorm",
     "plan",
@@ -282,7 +283,7 @@ def _command(body: str) -> Intent | None:
         if rest:
             return command(name, (agent_name, rest))
         return command(name, (agent_name,))
-    if name in {"ask", "remind", "remember", "forget", "do", "research"}:
+    if name in {"ask", "remind", "remember", "forget", "recall", "do", "research"}:
         return command(name, tuple(args))
     if name == "new" and args and args[0].lower() == "agent":
         match = re.match(r"^\S+\s+agent(?:\s+([\s\S]*))?$", body, re.IGNORECASE)

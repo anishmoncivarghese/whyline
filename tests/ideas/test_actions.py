@@ -29,6 +29,7 @@ EXPECTED = (
     ("remind", False, "instant", "none", "none"),
     ("remember", False, "instant", "none", "none"),
     ("forget", False, "instant", "none", "none"),
+    ("recall", False, "instant", "none", "none"),
     ("do_task", True, "long", "tap", "tap"),
     ("stop", True, "instant", "tap", "tap"),
     ("research", False, "long", "none", "none"),
