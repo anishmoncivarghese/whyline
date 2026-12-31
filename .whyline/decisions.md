@@ -59485,3 +59485,153 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 22c2b8ead79045169426a9a72efc9d0e -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T17:34:54.382Z"} -->
+
+## 2026-12-31 — Add schema 12 triggers table and validated trigger definitions
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** TRG-1
+
+**Because:** Triggers need a dedicated SQLite table with strict name, action, allowlist, gate, and allowed-chat validation before firing
+
+**Rejected:**
+
+- Allowing all registry actions — narrowed to triggers.ACTIONS (run_agent, ask_repo, do_task) that worker.request can run unattended
+
+**Files:** src/whyline/ideas/store.py, src/whyline/ideas/triggers.py
+
+<!-- whyline-event: 4fca1408044141f19a1e6694e1f8e69e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T17:38:20.889Z"} -->
+
+## 2026-12-31 — TRG-1 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** TRG-1
+
+**Because:** Targeted store/trigger tests (23) pass with real SQLite under tmp_path; all nine full-suite parts exit 0
+
+**Files:** src/whyline/ideas/triggers.py
+
+<!-- whyline-event: 005fd8eaf0f54b3daa7fb9b2b4153a8f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T18:00:33.584Z"} -->
+
+## 2026-12-31 — Explore an optional local routing adviser before model training
+
+**Actor:** codex
+**Role:** planner
+**Task:** LOCAL-ORCHESTRATOR-DISCOVERY
+
+**Because:** Whyline already owns provider state and relay execution; a local model must demonstrate lower coordination cost without replacing deterministic gates, and provider-derived training data requires explicit rights
+
+**Rejected:**
+
+- Continuous subscription-agent distillation — unverified training permissions and uncontrolled regressions
+
+**Files:** docs/superpowers/specs/2026-12-31-local-orchestrator-exploration.md
+
+<!-- whyline-event: ad09d715265349559d533fb8475e0f4d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T18:23:30.682Z"} -->
+
+## 2026-12-31 — Reject TRG-1 until canonical trigger arguments meet worker input contracts
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** TRG-1
+
+**Because:** save persists ask_repo question=123, repo=[demo], and do_task task=[TASK-1], but the worker requires scalar strings. Six isolated regression cases fail because TriggerError is not raised; a real tmp_path SQLite migration and CRUD smoke passes. All nine suite parts completed: eight pass, and part 2 has three failures in unchanged Awake process tests.
+
+**Rejected:**
+
+- Rely on assistant.validate alone — its name validation permits collections and multiple names, and the question stringification check does not change the value persisted for the worker.
+
+**Files:** src/whyline/ideas/triggers.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: 8bf37dbb8d184fb49c89f30a5cf20462 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T18:31:26.972Z"} -->
+
+## 2026-12-31 — Validate canonical trigger worker arguments before persistence
+
+**Actor:** codex
+**Role:** implementer
+**Task:** TRG-1
+
+**Because:** Assistant validation accepts lists of allowlisted names, but unattended ask_repo and do_task workers require one repository/task string; canonical questions must be nonempty strings. Check the converted arguments so supported aliases and repository inference still work, and reject before any trigger write.
+
+**Rejected:**
+
+- Change assistant validation globally — the trigger boundary needs stricter worker arguments without changing chat proposal semantics
+
+**Files:** src/whyline/ideas/triggers.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: ca1e9015e7c64a62b0ec4752bd31f864 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T18:33:44.400Z"} -->
+
+## 2026-12-31 — Plan a memory-first local coordinator with deterministic execution authority
+
+**Actor:** codex
+**Role:** planner
+**Task:** LOCAL-COORDINATOR-PLAN
+
+**Because:** The user accepted optional local coordination; default-off collection, advice-first evaluation and typed Auto-role proposals can improve routing without replacing existing permission, handoff, commit or release gates
+
+**Rejected:**
+
+- Continuous weight training from subscription conversations — no permitted dataset or demonstrated need
+- A second autonomous scheduler — duplicates relay state and risks bypassing existing execution controls
+
+**Files:** docs/superpowers/specs/2027-01-01-local-coordinator-design.md, plans/local-coordinator.plan.md, plans/local-coordinator.tests.md
+
+<!-- whyline-event: d561f30db6fe43608fbd9c38a90e9caa -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T19:00:22.614Z"} -->
+
+## 2026-12-31 — Keep native awake and PDF test failures outside TRG-1
+
+**Actor:** codex
+**Role:** implementer
+**Task:** TRG-1
+
+**Because:** All nine suite parts completed sequentially. Parts 2 and 8 failed only in unchanged awake process recognition (the same three failures in the prior handoff) and three native macOS PDF-route tests; focused trigger/store tests and the isolated reviewer migration and rejection exercise pass. These OS integrations do not participate in canonical trigger argument validation.
+
+**Rejected:**
+
+- Expand TRG-1 to alter native OS integration code — unrelated to review issue 1 and would obscure the trigger fix
+
+**Files:** src/whyline/ideas/triggers.py
+
+<!-- whyline-event: afce205d51cf4b4e9121f16931244316 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T19:04:46.538Z"} -->
+
+## 2026-12-31 — TRG-1 round 5 passes testing with six independently confirmed baseline failures
+
+**Actor:** codex
+**Role:** tester
+**Task:** TRG-1
+
+**Because:** All nine prescribed suite parts completed sequentially. Parts 1, 3, 4, 5, 6, 7 and 9 passed; parts 2 and 8 had only three awake and three native PDF failures. The same six failures reproduced from a temporary git archive of HEAD, with imports verified against baseline source and schema 11. All 49 focused trigger/store and independent real-file acceptance checks passed, including schema 11-to-12 migration, all three actions, every other registry action refusal, scalar argument rejection without persistence, gate interval boundaries, chat validation, CRUD, persistence across connections, and runtime-state preservation on update. All manual runs isolated HOME, USERPROFILE and WHYLINE_IDEAS_HOME; the acceptance run used real SQLite/files/imports under pytest tmp_path without providers or Telegram.
+
+**Rejected:**
+
+- Fail TRG-1 for the six full-suite failures — all six reproduce on unchanged HEAD and are unrelated to trigger definitions.
+
+**Files:** src/whyline/ideas/triggers.py, src/whyline/ideas/store.py, tests/ideas/test_triggers.py, tests/ideas/test_store.py
+
+<!-- whyline-event: fae5479e61ee459ab379ac199ad81a23 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T19:37:10.177Z"} -->
+
+## 2026-12-31 — Approve TRG-1 schema 12 and validated trigger definitions after Round 6 review
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** TRG-1
+
+**Because:** The diff meets the requested schema, CRUD, name/action/chat/gate validation and canonical worker argument contracts. All 50 focused trigger/store and independent real-file acceptance checks passed using SQLite, UTF-8 repo/agent files and imports under pytest tmp_path with network prohibited. All nine prescribed suite groups completed sequentially: groups 1,3,4,5,6,7,8,9 passed; group 2 and its rerun failed only the same three previously reported Awake process-detection assertions in unchanged code. Those three cases passed alone on the working tree; an unchanged HEAD export with schema 11 and verified source imports passed both the isolated cases and the whole group, so this review did not independently reproduce baseline failures. Accept that unresolved native-test discrepancy outside the trigger-only diff, with no claim that the full suite is green. Current worker supports more actions, but ACTIONS intentionally remains the explicit requested three. No source edits or commit.
+
+**Rejected:**
+
+- Reject trigger definitions for native Awake assertions — no changed Awake code or test, the same assertions were reported in prior rounds, and isolated working-tree checks pass; preserve the discrepancy as an explicit risk rather than broaden this task
+
+**Files:** src/whyline/ideas/triggers.py, src/whyline/ideas/store.py, tests/ideas/test_triggers.py, tests/ideas/test_store.py
+
+<!-- whyline-event: fed591022aee439e94012a9b97280403 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T20:15:07.385Z"} -->

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from whyline.ideas import paths
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 STATUSES = (
     "captured",
@@ -300,6 +300,28 @@ CREATE TABLE IF NOT EXISTS recall_index (
 )
 """
 
+# Schema 12: trigger definitions for script and gate-driven actions.
+_SCHEMA_12 = (
+    """
+    CREATE TABLE IF NOT EXISTS triggers (
+      name TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      gate TEXT NOT NULL DEFAULT '',
+      gate_args TEXT NOT NULL DEFAULT '{}',
+      every_minutes INTEGER NOT NULL DEFAULT 15,
+      action TEXT NOT NULL,
+      args TEXT NOT NULL DEFAULT '{}',
+      chat_id INTEGER NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      gate_state TEXT NOT NULL DEFAULT '{}',
+      last_fired TEXT,
+      fired_today INTEGER NOT NULL DEFAULT 0,
+      dropped INTEGER NOT NULL DEFAULT 0,
+      created TEXT NOT NULL
+    )
+    """,
+)
+
 
 class IllegalMove(Exception):
     pass
@@ -452,6 +474,11 @@ def _apply_schema_11(conn: sqlite3.Connection) -> None:
         conn.execute(_SCHEMA_11_PLAIN)
 
 
+def _apply_schema_12(conn: sqlite3.Connection) -> None:
+    for statement in _SCHEMA_12:
+        conn.execute(statement)
+
+
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
     found = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if column not in found:
@@ -499,6 +526,8 @@ def _check_schema(conn: sqlite3.Connection) -> None:
             _apply_schema_10(conn)
         if version < 11:
             _apply_schema_11(conn)
+        if version < 12:
+            _apply_schema_12(conn)
         if version == 0:
             conn.execute(
                 "INSERT INTO kv (key, value) VALUES ('schema_version', ?)",

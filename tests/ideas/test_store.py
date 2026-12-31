@@ -56,11 +56,11 @@ def test_home_uses_env_and_is_private(ideas_home):
     assert paths.workbook() == ideas_home / "ideas.xlsx"
 
 
-def test_connect_creates_schema_11(conn, ideas_home):
+def test_connect_creates_schema_12(conn, ideas_home):
     version = conn.execute(
         "SELECT value FROM kv WHERE key = 'schema_version'"
     ).fetchone()[0]
-    assert version == "11"
+    assert version == "12"
     tables = {
         row[0]
         for row in conn.execute(
@@ -79,7 +79,25 @@ def test_connect_creates_schema_11(conn, ideas_home):
         "reminders",
         "turns",
         "recall_index",
+        "triggers",
     } <= tables
+    triggers_cols = [row[1] for row in conn.execute("PRAGMA table_info(triggers)")]
+    assert triggers_cols == [
+        "name",
+        "source",
+        "gate",
+        "gate_args",
+        "every_minutes",
+        "action",
+        "args",
+        "chat_id",
+        "enabled",
+        "gate_state",
+        "last_fired",
+        "fired_today",
+        "dropped",
+        "created",
+    ]
     jobs = [row[1] for row in conn.execute("PRAGMA table_info(jobs)")]
     assert jobs == [
         "id",
@@ -201,9 +219,9 @@ def test_events_are_appended_in_order(conn):
 
 def test_newer_schema_version_is_refused(ideas_home):
     conn = store.connect()
-    conn.execute("UPDATE kv SET value = '12' WHERE key = 'schema_version'")
+    conn.execute("UPDATE kv SET value = '13' WHERE key = 'schema_version'")
     conn.close()
-    with pytest.raises(store.SchemaError, match="schema version 12"):
+    with pytest.raises(store.SchemaError, match="schema version 13"):
         store.connect()
 
 
@@ -252,7 +270,7 @@ def test_schema_5_migrates_to_6_keeping_ideas_jobs_and_outbox(ideas_home):
         version = conn.execute(
             "SELECT value FROM kv WHERE key = 'schema_version'"
         ).fetchone()[0]
-        assert version == "11"
+        assert version == "12"
         idea = conn.execute("SELECT original_text, status FROM ideas").fetchone()
         assert tuple(idea) == ("keep this idea", "captured")
         job = conn.execute(
