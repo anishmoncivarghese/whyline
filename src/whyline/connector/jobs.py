@@ -22,7 +22,7 @@ from whyline.relaychat import ask
 from whyline.state import atomic_write_json
 
 PROMPT_TAIL = (
-    "\n\nYou are answering a question from Claude in the Claude app. "
+    "\n\nYou are answering a question through the Whyline connector. "
     "Read only; change nothing."
 )
 _ID = re.compile(r"^[0-9a-f]{12}$")
@@ -376,7 +376,7 @@ def run_job(job_id, *, run=None, clock=None, tmpdir=None) -> None:
                     capture=True,
                     echo=False,
                     agent_name=job.agent,
-                    env={"GIT_OPTIONAL_LOCKS": "0"},
+                    env={"GIT_OPTIONAL_LOCKS": "0", "WHYLINE_CONNECTOR_CHILD": "1"},
                 )
                 code, output, stderr = _result_fields(result)
             else:
@@ -388,7 +388,7 @@ def run_job(job_id, *, run=None, clock=None, tmpdir=None) -> None:
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+                    env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "WHYLINE_CONNECTOR_CHILD": "1"},
                     **_group(),
                 )
                 timed_out, output, stderr, code = _wait_piped(

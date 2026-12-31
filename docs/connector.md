@@ -1,6 +1,103 @@
-# Claude Connector
+# Claude and Codex connectors
 
 The Claude connector exposes your local whyline agents (`claude`, `codex`, `grok`, and `antigravity` / `gemini`) to the **Claude desktop app** over MCP (Model Context Protocol). You can ask any enabled agent — or several at once — read-only questions about your named projects directly from a Claude chat, using the CLI subscriptions you are already signed in to.
+
+The **Codex connector** uses the same server and adds the full software lifecycle:
+brainstorm → specification → plan → implementation → tests → review → release.
+Codex directs Whyline, while Claude, Grok and Antigravity perform the selected
+roles through their installed CLIs. Each agent uses its own existing sign-in and
+subscription allowance. Whyline does not require an API key for these calls.
+
+## Add to Codex
+
+Open **Settings → Connectors → Add to Codex**, then restart Codex or open a new
+chat. The same screen has **Update**, **Remove**, and **Workflows** to run and
+inspect lifecycle work directly in the console.
+
+The CLI counterpart is:
+
+```bash
+whyline connector setup --client codex
+whyline connector status --client codex
+whyline connector remove --client codex
+```
+
+Setup calls Codex's supported `mcp add` command, registering `whyline_connector`
+with `whyline connector serve --workflows`. It saves the shell PATH so CLIs
+installed with nvm or under `~/.local/bin` remain reachable. Codex owns its TOML
+serialization; existing settings and other servers are preserved, and a
+`config.toml.whyline-backup` is made before the first change. `CODEX_HOME` is
+honoured. The separate server name avoids colliding with Whyline's per-agent
+`whyline tools serve` configuration.
+
+For example, tell Codex:
+
+> In project agentdock, use Whyline to brainstorm and plan this feature. Have
+> Claude implement it, Grok test it and Antigravity review it. Continue through
+> the configured GitHub and PyPI release for version 1.2.3.
+
+Codex should first inspect `list_agents`, `list_projects` and `project_status`.
+Only select providers enabled in Whyline and installed on the computer.
+
+### Lifecycle tools
+
+The Codex connection exposes the five question tools below plus:
+
+| Tool | Purpose |
+|---|---|
+| `run_workflow` | Queue Auto planning/execution, an existing relay, or a release operation. |
+| `get_workflow` | Inspect a job's state, pause reason and recent progress. |
+| `project_status` | Inspect the project's relay, plans, release state and recent workflow jobs. |
+| `resume_workflow` | Answer a planning question or resume paused work, preserving its goal and version. |
+| `stop_workflow` | Request cancellation without resetting or stashing the project. |
+
+`run_workflow` accepts a named `project`, an `operation`, and `options`:
+
+- `auto`: requires `name` and `topic`; researches, drafts documents, runs full
+  preflight, then launches the existing implementation/test/review pipeline.
+- `plan`: the same document flow, stopping before implementation.
+- `relay_start` / `relay_resume`: run an existing plan with its saved roles.
+  Optional `plan` must resolve to a file inside the named project.
+- `release_check` / `release_rehearse`: check readiness or rehearse without publishing.
+- `release` / `release_resume`: run or continue Whyline's existing release engine.
+
+For Auto/Plan, `agents`, `final_agent`, `drafter`, `plan_reviewer`, `implementer`,
+`tester`, `reviewer`, `passes` and `timeout_minutes` select the team and limits.
+Defaults use Claude, Grok and Antigravity. Auto and relay jobs can set
+`publish: true` and an exact `version` to continue through release after reviewed
+work finishes. Direct publishing also requires an exact version. Release targets,
+checks, authentication, merge policy and GitHub/registry publishing all come from
+the project's existing Release settings; the connector does not invent targets
+or bypass failed reviews, required manual checks or release readiness.
+
+Jobs return immediately with an id and continue outside the MCP request timeout.
+Codex polls `get_workflow` until `done`, `paused`, `failed`, `stopped` or
+`interrupted`; queued/running is never a success report. For a planning question,
+pass `answer` to `resume_workflow`. A relay already launched is resumed without
+researching and planning again. A failed publishing stage resumes the saved
+release, retaining its exact version.
+
+Jobs and bounded progress logs live in `~/.whyline/connector/workflows/`. One
+connector workflow may run per project, with `max_running` limiting total
+concurrent workflow jobs. Active console/Telegram relays, Auto planning and
+releases are refused rather than overlapped. Delegated agents inherit a guard
+that hides lifecycle tools and refuses nested workflow starts.
+
+The console **Workflows** screen and these commands call the same functions:
+
+```bash
+whyline connector workflow start my-project auto --options '{"name":"my-feature","topic":"Build the requested feature","agents":["claude","grok","antigravity"]}'
+whyline connector workflow status
+whyline connector workflow status <id>
+whyline connector workflow project my-project
+whyline connector workflow resume <id> --answer 'Use SQLite'
+whyline connector workflow stop <id>
+```
+
+The existing Claude registration still launches the question-only server.
+`whyline connector serve` exposes those five tools; the explicit `--workflows`
+flag enables lifecycle tools for a client. Asking a question stays read-only even
+when a client also has workflow access.
 
 ## Setup
 
@@ -54,12 +151,12 @@ Once loaded, the Claude app sees five read-only tools from the `whyline` server:
 >
 > **Claude** *(calls `get_answer` with `job_id: "a1b2c3d4e5f6"`)*: Here is `grok`'s answer…
 
-## What agents can't do
+## What the question tools can do
 
-The connector is **strictly read-only**:
+`ask_agent` and `ask_agents` are **strictly read-only**:
 
 - Every agent runs in its verified read-only command mode (`capabilities.read_only_command`). No write or auto-approve flags (`--dangerously-skip-permissions`, `--yolo`, `--always-approve`, `--mode accept-edits`, `--mode auto`, `-s workspace-write`) are ever passed.
-- Agents cannot edit files, run `git push`, open pull requests, start a relay, touch the queue, or trigger a release.
+- These question jobs cannot edit files, run `git push`, open pull requests, start a relay, touch the queue, or trigger a release. Lifecycle tools use the separate workflow path described above.
 - Agents cannot browse arbitrary directories: they only run inside a named project you registered, or an empty temporary folder when no project is given.
 
 ## Limits

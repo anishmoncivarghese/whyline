@@ -44,6 +44,18 @@ Whyline puts them to work together:
 
 ## What you can do with it
 
+### Direct your agent team from Codex
+
+Open **Settings → Connectors → Add to Codex**. Codex can then use Whyline to
+brainstorm, write a spec and plan, delegate implementation, tests and review to
+Claude, Grok and Antigravity, and run the project's configured release to GitHub
+and package registries. Work runs in the background, with progress, pause/resume
+and stop available in the chat and Whyline console. The agents use their existing
+CLI sign-ins and subscription allowances.
+
+The existing Claude desktop connector also remains available for read-only
+questions and second opinions. See [connector setup and workflow tools](docs/connector.md).
+
 ### 🧠 Ask the whole panel
 
 Type `/brainstorm` and choose which models take part. Each one researches the

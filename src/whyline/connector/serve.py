@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 from whyline.connector import agents as connector_agents
@@ -99,12 +100,14 @@ class Server:
         get=None,
         readiness=None,
         projects=None,
+        workflows: bool = False,
     ):
         self._start = start or jobs.start
         self._wait = wait or jobs.wait
         self._get = get or jobs.get
         self._readiness = readiness or connector_agents.readiness
         self._projects = projects or listed_projects
+        self._workflows = workflows and os.environ.get("WHYLINE_CONNECTOR_CHILD") != "1"
 
     def handle(self, message: dict) -> dict | None:
         method, ident = message.get("method"), message.get("id")
@@ -113,25 +116,37 @@ class Server:
         params = message.get("params")
         params = params if isinstance(params, dict) else {}
         if method == "initialize":
-            return self._result(ident, {
+            result = {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "whyline", "version": "1"},
-            })
+            }
+            if self._workflows:
+                from whyline.connector.workflow_tools import INSTRUCTIONS
+                result["instructions"] = INSTRUCTIONS
+            return self._result(ident, result)
         if method == "tools/list":
-            return self._result(ident, {"tools": [dict(t) for t in TOOLS]})
+            tools = list(TOOLS)
+            if self._workflows:
+                from whyline.connector.workflow_tools import TOOLS as workflow_tools
+                tools.extend(workflow_tools)
+            return self._result(ident, {"tools": [dict(t) for t in tools]})
         if method == "tools/call":
             name = str(params.get("name", ""))
             arguments = params.get("arguments")
             arguments = arguments if isinstance(arguments, dict) else {}
             try:
                 body = self._call(name, arguments)
-            except _REFUSALS as exc:
+            except (*_REFUSALS, ValueError, OSError) as exc:
                 return self._result(ident, self._text(str(exc), error=True))
             return self._result(ident, body)
         return self._error(ident, -32601, f"no such method: {method}")
 
     def _call(self, name: str, arguments: dict) -> dict:
+        if self._workflows:
+            from whyline.connector import workflow_tools
+            if name in {t["name"] for t in workflow_tools.TOOLS}:
+                return self._text(json.dumps(workflow_tools.call(name, arguments), ensure_ascii=False, default=str))
         if name == "list_agents":
             return self._list_agents()
         if name == "list_projects":

@@ -14,7 +14,7 @@ from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
 
-from whyline.connector import agents, claude_app, jobs, settings
+from whyline.connector import agents, claude_app, codex_app, jobs, settings
 
 _LOG_LIMIT = 20
 _MANAGE_PROJECTS_HINT = "whyline idea repos add <name> <path>"
@@ -99,9 +99,13 @@ class ConfirmRemoveScreen(ModalScreen[bool]):
     ConfirmRemoveScreen #cc-confirm-buttons Button { margin-right: 1; }
     """
 
+    def __init__(self, client: str = "Claude desktop app") -> None:
+        super().__init__()
+        self._client = client
+
     def compose(self) -> ComposeResult:
         yield Vertical(
-            Label("Remove whyline from the Claude desktop app?"),
+            Label(f"Remove whyline from {self._client}?"),
             Horizontal(
                 Button("Remove", id="cc-confirm-remove", variant="error"),
                 Button("Cancel", id="cc-confirm-cancel"),
@@ -152,6 +156,7 @@ class ConnectorScreen(ModalScreen[None]):
     ) -> None:
         super().__init__()
         self._open_repos = open_repos
+        self._codex_busy = False
 
     def compose(self) -> ComposeResult:
         try:
@@ -164,7 +169,7 @@ class ConnectorScreen(ModalScreen[None]):
         log_entries = read_recent_log()
 
         yield Vertical(
-            Label("Claude connector", id="cc-title"),
+            Label("Whyline connectors", id="cc-title"),
             VerticalScroll(
                 Static(_format_status(app_status), id="cc-status", markup=False),
                 Horizontal(
@@ -181,6 +186,16 @@ class ConnectorScreen(ModalScreen[None]):
                     Button("Update", id="cc-update"),
                     classes="cc-row",
                 ),
+                Label("Codex · full software lifecycle", classes="cc-section-title"),
+                Static(_format_status(codex_app.status()), id="cc-codex-status", markup=False),
+                Static("Plan, implement, test, review and release through Whyline.", markup=False),
+                Horizontal(
+                    Button("Add to Codex", id="cc-codex-add", variant="primary"),
+                    Button("Update", id="cc-codex-update"),
+                    Button("Remove", id="cc-codex-remove"),
+                    classes="cc-row",
+                ),
+                Horizontal(Button("Workflows", id="cc-workflows"), classes="cc-row"),
                 Label("Agents", classes="cc-section-title"),
                 Static(_format_agents(agent_rows), id="cc-agents", markup=False),
                 Label("Projects", classes="cc-section-title"),
@@ -234,6 +249,44 @@ class ConnectorScreen(ModalScreen[None]):
             self._manage_projects()
         elif button_id == "cc-save-limits":
             self._save_limits()
+        elif button_id in ("cc-codex-add", "cc-codex-update"):
+            self._codex_change()
+        elif button_id == "cc-codex-remove":
+            self.app.push_screen(ConfirmRemoveScreen("Codex"),
+                                 lambda confirmed: self._codex_change(remove=True) if confirmed else None)
+        elif button_id == "cc-workflows":
+            from whyline.console.workflow_screen import WorkflowScreen
+            self.app.push_screen(WorkflowScreen())
+
+    def _codex_change(self, *, remove: bool = False) -> None:
+        """Codex's config CLI runs off the UI thread; both clients use shared setup functions."""
+        if self._codex_busy:
+            return
+        self._set_error("")
+        executable = shutil.which("whyline")
+        if not remove and executable is None:
+            self._set_error("whyline isn't on your PATH")
+            return
+        path_env = os.environ.get("PATH", "")
+        self._codex_busy = True
+        self._set_notice("Updating Codex connection…")
+        def work():
+            try:
+                message = codex_app.remove() if remove else codex_app.add(executable, path_env)
+            except (ValueError, OSError) as exc:
+                message, error = "", str(exc)
+            else:
+                error = ""
+            if self.is_attached:
+                self.app.call_from_thread(self._codex_finished, message, error)
+        self.run_worker(work, thread=True, group="codex-connector", exclusive=True)
+
+    def _codex_finished(self, message: str, error: str) -> None:
+        self._codex_busy = False
+        if self.is_attached:
+            self._set_notice(message)
+            self._set_error(error)
+            self._update_static("#cc-codex-status", _format_status(codex_app.status()))
 
     def _do_add(self) -> None:
         self._set_error("")

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from textual.widgets import Input, Static
 
-from whyline.connector import agents, claude_app, jobs, settings
+from whyline.connector import agents, claude_app, codex_app, jobs, settings, workflows
 from whyline.console import tui
 from whyline.console.connector_screen import ConfirmRemoveScreen, ConnectorScreen
 from whyline.console.settings_screen import PROVIDERS, ProviderSettingsScreen
@@ -267,3 +267,64 @@ async def test_settings_screen_opens_connector_screen(monkeypatch, tmp_path: Pat
         await pilot.click("#ss-connector")
         await pilot.pause()
         assert isinstance(app.screen, ConnectorScreen)
+
+
+@pytest.mark.asyncio
+async def test_add_to_codex_uses_shared_function_in_worker(monkeypatch, tmp_path):
+    _patch_defaults(monkeypatch, tmp_path)
+    monkeypatch.setattr(codex_app, "status", lambda: claude_app.AppStatus("not added"))
+    monkeypatch.setattr("shutil.which", lambda n: "/bin/whyline")
+    monkeypatch.setenv("PATH", "/custom/bin")
+    called = []
+    monkeypatch.setattr(codex_app, "add", lambda *a: called.append(a) or "Restart Codex")
+    app = _Host()
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = ConnectorScreen()
+        app.push_screen(screen)
+        await pilot.pause()
+        screen.query_one("#cc-codex-add").scroll_visible(animate=False)
+        await pilot.pause()
+        await pilot.click("#cc-codex-add")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert called == [("/bin/whyline", "/custom/bin")]
+        assert "Restart Codex" in str(screen.query_one("#cc-notice", Static).render())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+async def test_workflows_reachable_and_can_start_refresh_resume_stop(monkeypatch, tmp_path, size):
+    from whyline.console.workflow_screen import WorkflowScreen
+    from textual.widgets import Select, TextArea
+    _patch_defaults(monkeypatch, tmp_path)
+    monkeypatch.setattr(workflows, "recent", lambda: [])
+    calls = []
+    monkeypatch.setattr(workflows, "start", lambda *a: calls.append(("start", a)) or {"id": "a" * 12, "state": "queued"})
+    monkeypatch.setattr(workflows, "get", lambda j: calls.append(("get", j)) or {"id": j, "state": "paused"})
+    monkeypatch.setattr(workflows, "resume", lambda j, **kw: calls.append(("resume", j, kw)) or {"id": "b" * 12})
+    monkeypatch.setattr(workflows, "stop", lambda j: calls.append(("stop", j)) or {"id": j, "state": "stopping"})
+    app = _Host()
+    async with app.run_test(size=size) as pilot:
+        connector = ConnectorScreen()
+        app.push_screen(connector)
+        await pilot.pause()
+        connector.query_one("#cc-workflows").scroll_visible(animate=False)
+        await pilot.pause()
+        await pilot.click("#cc-workflows")
+        await pilot.pause()
+        screen = app.screen
+        assert isinstance(screen, WorkflowScreen)
+        screen.query_one("#wf-project", Select).value = "demo"
+        screen.query_one("#wf-name", Input).value = "new-feature"
+        screen.query_one("#wf-topic", TextArea).text = "Build a feature"
+        for button in ("wf-start", "wf-refresh", "wf-resume", "wf-stop"):
+            screen.query_one(f"#{button}").scroll_visible(animate=False)
+            await pilot.pause()
+            await pilot.click(f"#{button}")
+            await pilot.pause()
+        assert calls[0][0] == "start"
+        assert calls[0][1][0:2] == ("demo", "auto")
+        assert calls[0][1][2]["implementer"] == "claude"
+        assert calls[1] == ("get", "a" * 12)
+        assert calls[2][0:2] == ("resume", "a" * 12)
+        assert calls[3] == ("stop", "b" * 12)

@@ -95,7 +95,7 @@ class _ConnectorCallScanner(ast.NodeVisitor):
         self.violations: list[str] = []
 
     def _in_allowed_subprocess_scope(self) -> bool:
-        if self.module_name == "claude_app":
+        if self.module_name in ("claude_app", "codex_app"):
             return True
         if self.module_name == "jobs" and "run_job" in self.func_stack:
             return True
@@ -163,7 +163,10 @@ class _ConnectorCallScanner(ast.NodeVisitor):
 
 
 def test_connector_ast_has_no_forbidden_calls():
-    py_files = sorted(CONNECTOR_DIR.glob("*.py"))
+    # Workflows are an explicitly enabled, separate write surface. The
+    # original questions path must still never invoke orchestration.
+    py_files = sorted(p for p in CONNECTOR_DIR.glob("*.py")
+                      if p.stem not in ("workflows", "workflow_tools"))
     assert py_files, f"No Python files found in {CONNECTOR_DIR}"
 
     violations: list[str] = []

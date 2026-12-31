@@ -22,7 +22,7 @@ from whyline.connector.settings import ConnectorSettings, UnknownProject, save
 
 
 PROMPT_TAIL = (
-    "\n\nYou are answering a question from Claude in the Claude app. "
+    "\n\nYou are answering a question through the Whyline connector. "
     "Read only; change nothing."
 )
 _ID = re.compile(r"^[0-9a-f]{12}$")

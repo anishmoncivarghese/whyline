@@ -204,7 +204,7 @@ class ProviderSettingsScreen(ModalScreen):
             Static("", id="ss-error", markup=False),
             Horizontal(
                 Button("Check selected", id="ss-check-selected"),
-                Button("Claude connector", id="ss-connector"),
+                Button("Connectors", id="ss-connector"),
                 Button("Save", id="ss-save", variant="success"),
                 Button("Cancel", id="ss-cancel"),
                 id="ss-buttons",

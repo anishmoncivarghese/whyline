@@ -9,26 +9,29 @@ import os
 import shutil
 import sys
 
-from whyline.connector import agents, claude_app, jobs, serve as serve_mod, settings
+from whyline.connector import agents, claude_app, codex_app, jobs, serve as serve_mod, settings
 
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_USAGE = 2
 
-_PUBLIC_COMMANDS = ("serve", "setup", "remove", "status", "settings")
+_PUBLIC_COMMANDS = ("serve", "setup", "remove", "status", "settings", "workflow")
 
 
 def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     parser = subparsers.add_parser(
         "connector",
-        help="Ask whyline agents from the Claude desktop app",
-        description="Manage and run the MCP connector for the Claude desktop app.",
+        help="Connect Claude and Codex to Whyline agents and workflows",
+        description="Manage the local Whyline MCP connectors.",
     )
     sub = parser.add_subparsers(dest="connector_command", metavar="command")
-    sub.add_parser("serve", help="Run the MCP server for the Claude app (stdio)")
-    sub.add_parser("setup", help="Add whyline to the Claude desktop app")
-    sub.add_parser("remove", help="Remove whyline from the Claude desktop app")
-    sub.add_parser("status", help="Show connector status, agents, projects and limits")
+    server = sub.add_parser("serve", help="Run the MCP server (stdio)")
+    server.add_argument("--workflows", action="store_true", help="Expose lifecycle tools, including publishing")
+    for name, help_text in (("setup", "Add Whyline to a client"),
+                            ("remove", "Remove Whyline from a client"),
+                            ("status", "Show connector status, agents, projects and limits")):
+        client = sub.add_parser(name, help=help_text)
+        client.add_argument("--client", choices=("claude", "codex"), default="claude")
 
     settings_parser = sub.add_parser("settings", help="Show or change connector limits")
     settings_parser.add_argument(
@@ -49,48 +52,69 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     # Hidden from `whyline connector --help` by omitting help=.
     ask_parser = sub.add_parser("_ask", description="Run one connector question (internal)")
     ask_parser.add_argument("job_id", metavar="ID")
+    worker = sub.add_parser("_workflow", description="Run one lifecycle job (internal)")
+    worker.add_argument("job_id")
+    from whyline.connector import workflows
+    workflow = sub.add_parser("workflow", help="Run or inspect lifecycle jobs (also in Settings → Connectors)")
+    actions = workflow.add_subparsers(dest="workflow_action", required=True)
+    start = actions.add_parser("start")
+    start.add_argument("project")
+    start.add_argument("operation", choices=workflows.OPERATIONS)
+    start.add_argument("--options", default="{}", help="JSON workflow options")
+    inspect = actions.add_parser("status")
+    inspect.add_argument("job_id", nargs="?")
+    project = actions.add_parser("project")
+    project.add_argument("project")
+    resume = actions.add_parser("resume")
+    resume.add_argument("job_id")
+    resume.add_argument("--answer", default="")
+    resume.add_argument("--allow-dirty", action="store_true")
+    stop = actions.add_parser("stop")
+    stop.add_argument("job_id")
 
 
-def _serve(_args: argparse.Namespace) -> int:
-    return serve_mod.serve()
+def _serve(args: argparse.Namespace) -> int:
+    return serve_mod.serve(workflows=True) if args.workflows else serve_mod.serve()
 
 
-def _setup(_args: argparse.Namespace) -> int:
+def _setup(args: argparse.Namespace) -> int:
     whyline_path = shutil.which("whyline")
     if whyline_path is None:
         print("whyline isn't on your PATH", file=sys.stderr)
         return EXIT_ERROR
     try:
-        message = claude_app.add(whyline_path, os.environ.get("PATH", ""))
-    except claude_app.ClaudeAppError as exc:
+        client = codex_app if args.client == "codex" else claude_app
+        message = client.add(whyline_path, os.environ.get("PATH", ""))
+    except (claude_app.ClaudeAppError, codex_app.CodexAppError) as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_ERROR
     print(message)
     return EXIT_OK
 
 
-def _remove(_args: argparse.Namespace) -> int:
+def _remove(args: argparse.Namespace) -> int:
     try:
-        message = claude_app.remove()
-    except claude_app.ClaudeAppError as exc:
+        client = codex_app if args.client == "codex" else claude_app
+        message = client.remove()
+    except (claude_app.ClaudeAppError, codex_app.CodexAppError) as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_ERROR
     print(message)
     return EXIT_OK
 
 
-def _status(_args: argparse.Namespace) -> int:
+def _status(args: argparse.Namespace) -> int:
     try:
         cfg = settings.load()
     except settings.SettingsError as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_ERROR
 
-    app = claude_app.status()
+    app = (codex_app if args.client == "codex" else claude_app).status()
     agent_rows = agents.readiness()
     project_map = settings.projects()
 
-    print(f"Claude app: {app.state}")
+    print(f"{'Codex' if args.client == 'codex' else 'Claude app'}: {app.state}")
     print(f"whyline path: {app.whyline_path or 'not set'}")
     print(f"PATH saved: {app.path_saved_at or 'never'}")
 
@@ -148,6 +172,31 @@ def _ask(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _workflow(args: argparse.Namespace) -> int:
+    import json
+    from whyline.connector import workflows
+    try:
+        if args.connector_command == "_workflow":
+            workflows.run_job(args.job_id)
+            return EXIT_OK
+        action = args.workflow_action
+        if action == "start":
+            result = workflows.start(args.project, args.operation, json.loads(args.options))
+        elif action == "project":
+            result = workflows.project_status(args.project)
+        elif action == "resume":
+            result = workflows.resume(args.job_id, answer=args.answer, allow_dirty=args.allow_dirty)
+        elif action == "stop":
+            result = workflows.stop(args.job_id)
+        else:
+            result = workflows.get(args.job_id) if args.job_id else workflows.recent()
+        print(json.dumps(result, indent=2, ensure_ascii=False, default=str))
+        return EXIT_OK
+    except (ValueError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERROR
+
+
 _HANDLERS = {
     "serve": _serve,
     "setup": _setup,
@@ -155,6 +204,8 @@ _HANDLERS = {
     "status": _status,
     "settings": _settings,
     "_ask": _ask,
+    "workflow": _workflow,
+    "_workflow": _workflow,
 }
 
 
