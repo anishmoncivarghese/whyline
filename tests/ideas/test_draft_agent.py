@@ -151,8 +151,8 @@ def test_worker_runs_draft_saves_pending_0600_and_writes_no_agent(env, monkeypat
     # Pending draft file written with 0600 under drafts/
     draft_files = list((ideas_home / "drafts").glob("*.json"))
     assert len(draft_files) == 1
-    mode = stat.S_IMODE(draft_files[0].stat().st_mode)
-    assert mode == 0o600
+    if os.name != "nt":  # Windows has no owner-only file mode
+        assert stat.S_IMODE(draft_files[0].stat().st_mode) == 0o600
 
     # No agent file written from Telegram
     assert not list(agents_home.rglob("*.toml")) if agents_home.exists() else True

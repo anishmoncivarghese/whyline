@@ -378,3 +378,16 @@ def test_a_called_agent_stops_with_its_caller(home, tmp_path, how):
         server.stdin.close()
         server.stdout.close()
         server.wait()
+
+
+def test_a_real_server_answers_on_every_system(home, tmp_path):
+    path = tmp_path / "tools.json"
+    path.write_text(json.dumps({"run": "r", "agent": "a", "calls": [
+        {"name": "helper", "description": "h", "permission": "allowed"}]}), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-c", "from whyline.cli import main; main(['tools', 'serve'])"],
+                          env={**os.environ, serve.ENV_VAR: str(path)}, text=True, encoding="utf-8",
+                          input='{"id": 1, "method": "ping"}\n{"id": 2, "method": "tools/list"}\n',
+                          capture_output=True, timeout=60)
+    replies = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    assert [r["id"] for r in replies] == [1, 2], done.stderr
+    assert replies[1]["result"]["tools"][0]["name"] == "agent__helper"
