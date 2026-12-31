@@ -59129,3 +59129,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: d561948f2cde4bfe95460f446ce8d8fe -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T10:15:04.557Z"} -->
+
+## 2026-12-31 — Use UNINDEXED source and ref in FTS5 recall_index with plain-table fallback
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** MEM-2
+
+**Because:** Prevents queries like 'memory' or 'note' from matching every row on metadata columns, matches fallback substring semantics, and lets _apply_schema_11 succeed on sqlite3 builds without FTS5
+
+**Rejected:**
+
+- Index source and ref in FTS5 — searching 'memory' would match every memory row regardless of text
+
+**Files:** src/whyline/ideas/recall.py, src/whyline/ideas/store.py
+
+<!-- whyline-event: 3cf26d51103346bfb30ccc68425a861e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T10:25:26.081Z"} -->
+
+## 2026-12-31 — MEM-2 passed testing: recall index and search behave in a real run
+
+**Actor:** claude
+**Role:** tester
+**Task:** MEM-2
+
+**Because:** targeted tests pass; a real run in tmp_path (real SQLite, FTS5 on) showed memory.add creates no db, reindex/search find memory and note rows case-insensitively, operator/punctuation queries never raise, forget and clear update the index; all nine suite parts exit 0
+
+**Files:** src/whyline/ideas/recall.py
+
+<!-- whyline-event: 0d2d801ff593495e9b70d77a35998a62 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T10:42:03.194Z"} -->
+
+## 2026-12-31 — MEM-2 approved: recall index, escaped search, FTS5 fallback, best-effort sync
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** MEM-2
+
+**Because:** diff matches the task: schema 11 falls back to a plain table, tokens are quoted as literals, sync only opens an existing db and swallows failures, memory renumbering handled by reindexing all memory rows; tests cover escaping, hits, add/forget, fallback, reindex, no-db-creation; all nine suite parts pass
+
+**Files:** src/whyline/ideas/recall.py
+
+<!-- whyline-event: 3e8bbddb3f05425385b8faa64b8b5b56 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T10:58:17.637Z"} -->

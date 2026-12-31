@@ -66,6 +66,9 @@ def add(
         os.close(fd)
     if os.name != "nt":
         os.chmod(target, 0o600)
+    from whyline.ideas import recall
+
+    recall.sync_note_day(day)
 
 
 def read(day: date) -> list[str]:
@@ -106,6 +109,9 @@ def remove_line(day: date, n: int) -> None:
     target = path(day)
     if not lines:
         target.unlink(missing_ok=True)
+        from whyline.ideas import recall
+
+        recall.sync_note_day(day)
         return
     content = "".join(f"{line}\n" for line in lines)
     fd = os.open(str(target), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
@@ -116,6 +122,9 @@ def remove_line(day: date, n: int) -> None:
         os.close(fd)
     if os.name != "nt":
         os.chmod(target, 0o600)
+    from whyline.ideas import recall
+
+    recall.sync_note_day(day)
 
 
 def keep_days(conn: sqlite3.Connection) -> int:

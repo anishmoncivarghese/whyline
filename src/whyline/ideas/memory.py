@@ -71,6 +71,9 @@ def add(fact: str) -> int:
         raise MemoryFullError(MEMORY_FULL)
     facts.append(cleaned)
     _write_facts(facts)
+    from whyline.ideas import recall
+
+    recall.sync_memory()
     return len(facts)
 
 
@@ -81,6 +84,9 @@ def forget(n: int) -> int:
         raise IndexError(f"no memory item {n}")
     facts.pop(n - 1)
     _write_facts(facts)
+    from whyline.ideas import recall
+
+    recall.sync_memory()
     return len(facts)
 
 
@@ -95,12 +101,18 @@ def edit(n: int, fact: str) -> int:
         raise IndexError(f"no memory item {n}")
     facts[n - 1] = cleaned
     _write_facts(facts)
+    from whyline.ideas import recall
+
+    recall.sync_memory()
     return len(facts)
 
 
 def clear() -> int:
     """Clear all memory and return 0."""
     _write_facts([])
+    from whyline.ideas import recall
+
+    recall.sync_memory()
     return 0
 
 

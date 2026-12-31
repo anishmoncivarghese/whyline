@@ -9,7 +9,7 @@ from pathlib import Path
 
 from whyline.ideas import paths
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 STATUSES = (
     "captured",
@@ -286,6 +286,20 @@ _SCHEMA_10 = (
     """,
 )
 
+# Schema 11: full-text search index over daily notes and user memory.
+# Falls back to a plain table when sqlite3 is built without FTS5.
+_SCHEMA_11_FTS5 = """
+CREATE VIRTUAL TABLE IF NOT EXISTS recall_index
+  USING fts5(source UNINDEXED, ref UNINDEXED, text)
+"""
+_SCHEMA_11_PLAIN = """
+CREATE TABLE IF NOT EXISTS recall_index (
+  source TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  text TEXT NOT NULL
+)
+"""
+
 
 class IllegalMove(Exception):
     pass
@@ -431,6 +445,13 @@ def _apply_schema_10(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+def _apply_schema_11(conn: sqlite3.Connection) -> None:
+    try:
+        conn.execute(_SCHEMA_11_FTS5)
+    except sqlite3.OperationalError:
+        conn.execute(_SCHEMA_11_PLAIN)
+
+
 def _add_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
     found = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
     if column not in found:
@@ -476,6 +497,8 @@ def _check_schema(conn: sqlite3.Connection) -> None:
             _apply_schema_9(conn)
         if version < 10:
             _apply_schema_10(conn)
+        if version < 11:
+            _apply_schema_11(conn)
         if version == 0:
             conn.execute(
                 "INSERT INTO kv (key, value) VALUES ('schema_version', ?)",
