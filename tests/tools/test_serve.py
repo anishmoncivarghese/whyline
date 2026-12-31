@@ -270,3 +270,174 @@ def test_removed_made_tool_is_refused(tmp_path, home, fake_call):
     result = _drive([_call("made__weather")], path, servers={})[0]["result"]
     assert result["content"][0]["text"] == "made.weather is not accepted"
     assert fake_call == []
+
+
+# --- called agents as tools (CAL-3) -------------------------------------------
+
+
+def _calls_json(folder, calls, *, tools=(), agent="lead", run_id="r1", depth=0, called_by=""):
+    payload = {
+        "run": run_id,
+        "run_id": run_id,
+        "agent": agent,
+        "depth": depth,
+        "tools": list(tools),
+        "calls": list(calls),
+    }
+    if called_by:
+        payload["called_by"] = called_by
+    path = folder / "tools.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def _call_item(name="helper", description="Helps out", permission="allowed"):
+    return {"name": name, "description": description, "permission": permission}
+
+
+def test_called_agents_listed_at_depth_zero_and_hidden_at_depth_one(tmp_path):
+    path0 = _calls_json(tmp_path, [_call_item("helper", "Summarises docs")], tools=[_tool("echo")], depth=0)
+    tools0 = _drive([LIST], path0, servers={})[0]["result"]["tools"]
+    assert [t["name"] for t in tools0] == ["fake__echo", "agent__helper"]
+    agent_tool = tools0[1]
+    assert agent_tool["description"] == "Ask the helper agent: Summarises docs"
+    assert agent_tool["inputSchema"]["properties"]["request"] == {"type": "string"}
+    assert agent_tool["inputSchema"]["required"] == ["request"]
+
+    path1 = _calls_json(tmp_path, [_call_item("helper", "Summarises docs")], tools=[_tool("echo")], depth=1)
+    tools1 = _drive([LIST], path1, servers={})[0]["result"]["tools"]
+    assert [t["name"] for t in tools1] == ["fake__echo"]
+
+
+def test_unlisted_agent_is_refused(tmp_path):
+    path = _calls_json(tmp_path, [_call_item("helper")])
+    reply = _drive([_call("agent__other", {"request": "hi"})], path, servers={})[0]
+    assert reply["error"]["message"] == "This agent may not call other."
+    assert not (tmp_path / "tool-calls.jsonl").exists()
+
+
+def test_depth_is_two(tmp_path):
+    from whyline.agents import service
+
+    seen = []
+
+    def fake_call_agent(caller, name, req, repo_root):
+        seen.append((caller, name, req))
+        return service.CallResult(ok=True, text="ok", run_id="child-1")
+
+    path = _calls_json(tmp_path, [_call_item("helper")], depth=1)
+    result = _drive([_call("agent__helper", {"request": "go"})], path,
+                    servers={}, call_agent=fake_call_agent)[0]["result"]
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == "An agent that was called can't call another agent."
+    assert seen == []
+
+
+def test_five_calls_per_run(tmp_path):
+    from whyline.agents import service
+
+    seen = []
+
+    def fake_call_agent(caller, name, req, repo_root):
+        seen.append((caller.depth, name, req))
+        return service.CallResult(ok=True, text=f"reply {len(seen)}", run_id=f"c{len(seen)}")
+
+    path = _calls_json(tmp_path, [_call_item("helper")], depth=0)
+    messages = [_call("agent__helper", {"request": f"q{i}"}, ident=i) for i in range(1, 7)]
+    replies = _drive(messages, path, servers={}, call_agent=fake_call_agent)
+    assert len(seen) == 5
+    assert all(d == 1 for d, _, _ in seen)
+    assert all(r["result"]["isError"] is False for r in replies[:5])
+    sixth = replies[5]["result"]
+    assert sixth["isError"] is True
+    assert sixth["content"][0]["text"] == "This run has used its 5 agent calls."
+
+
+def test_agent_call_ask_first_approved_and_denied(tmp_path):
+    from whyline.agents import service
+
+    seen = []
+
+    def fake_call_agent(caller, name, req, repo_root):
+        seen.append((caller, name, req))
+        return service.CallResult(ok=True, text="done", run_id="child-99")
+
+    path = _calls_json(tmp_path, [_call_item("helper", permission="ask")])
+    asked = []
+    res_denied = _drive(
+        [_call("agent__helper", {"request": "check it"})], path, servers={},
+        ask=lambda folder, tool, args: asked.append((tool, args)) or "denied",
+        call_agent=fake_call_agent,
+    )[0]["result"]
+    assert asked == [("call helper", {"request": "check it"})]
+    assert res_denied == {"content": [{"type": "text", "text": serve.DENIED_TEXT}], "isError": True}
+    assert seen == []
+
+    asked.clear()
+    res_ok = _drive(
+        [_call("agent__helper", {"request": "check it"})], path, servers={},
+        ask=lambda folder, tool, args: asked.append((tool, args)) or "approved",
+        call_agent=fake_call_agent,
+    )[0]["result"]
+    assert asked == [("call helper", {"request": "check it"})]
+    assert res_ok == {"content": [{"type": "text", "text": "done"}], "isError": False}
+    assert len(seen) == 1 and seen[0][0].depth == 1
+
+
+def test_agent_call_log_line_and_error_result(tmp_path):
+    from whyline.agents import service
+
+    def fake_call_agent(caller, name, req, repo_root):
+        if req == "fail":
+            return service.CallResult(ok=False, text="helper paused", run_id="child-fail")
+        return service.CallResult(ok=True, text="all good", run_id="child-ok")
+
+    path = _calls_json(tmp_path, [_call_item("helper")])
+    replies = _drive(
+        [_call("agent__helper", {"request": "ok"}, ident=1),
+         _call("agent__helper", {"request": "fail"}, ident=2)],
+        path, servers={}, call_agent=fake_call_agent,
+    )
+    assert replies[0]["result"] == {"content": [{"type": "text", "text": "all good"}], "isError": False}
+    assert replies[1]["result"] == {"content": [{"type": "text", "text": "helper paused"}], "isError": True}
+    lines = [json.loads(line) for line in (tmp_path / "tool-calls.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert lines[0]["tool"] == "agent__helper"
+    assert lines[0]["called_run_id"] == "child-ok"
+    assert lines[0]["decision"] == "allowed"
+    assert lines[0]["result_size"] == len("all good")
+    assert lines[1]["called_run_id"] == "child-fail"
+    assert lines[1]["error"] == "helper paused"
+
+
+def test_called_run_approval_wording_names_both_agents(tmp_path):
+    path = _calls_json(tmp_path, [], tools=[_tool("echo", permission="ask")],
+                       agent="helper", called_by="lead", depth=1)
+    asked = []
+    _drive([_call("fake__echo", {"text": "hi"})], path, servers=_servers(),
+           ask=lambda folder, tool, args: asked.append(tool) or "denied")
+    assert asked == ["helper (called by lead) wants fake__echo"]
+
+
+def test_called_agent_cannot_read_server_stdin_or_write_stdout(tmp_path):
+    from whyline.agents import service
+
+    stdin_saw = []
+
+    def noisy_call(caller, name, req, repo_root):
+        print("stray stdout noise")
+        stdin_saw.append(sys.stdin.read())
+        return service.CallResult(ok=True, text="clean", run_id="child-clean")
+
+    path = _calls_json(tmp_path, [_call_item("helper")])
+    stdin = io.StringIO(
+        json.dumps(_call("agent__helper", {"request": "go"}, ident=1)) + "\n"
+        + json.dumps(LIST) + "\n"
+    )
+    stdout = io.StringIO()
+    serve.serve(stdin, stdout, environ={serve.ENV_VAR: str(path)}, servers={}, call_agent=noisy_call)
+    raw_lines = stdout.getvalue().splitlines()
+    assert len(raw_lines) == 2
+    parsed = [json.loads(line) for line in raw_lines]
+    assert parsed[0]["result"]["content"][0]["text"] == "clean"
+    assert parsed[1]["id"] == 1
+    assert stdin_saw == [""]

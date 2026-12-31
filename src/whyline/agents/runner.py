@@ -61,9 +61,36 @@ class RunExtras:
     tools_file: Path | None = None  # <run>/tools.json, when the agent has tools
 
 
-def _write_tools(defn, run_folder: Path, *, test: bool = False) -> Path | None:
+def _discover_by_name(defn) -> dict[str, object]:
+    repo_root = defn.root if defn.kind == "repo" else None
+    found: dict[str, object] = {}
+    for item in definitions.discover(repo_root):
+        if isinstance(item, definitions.AgentDef):
+            found[f"{item.kind}:{item.name}"] = item
+            found.setdefault(item.name, item)
+    return found
+
+
+def _call_timeout_seconds(defn) -> int:
+    """Tool timeout (seconds) long enough for the longest called agent, or 0 when
+    the agent has no calls."""
+    calls = getattr(defn, "calls", None) or {}
+    if not calls:
+        return 0
+    by_name = _discover_by_name(defn)
+    timeouts = [
+        getattr(by_name[name], "timeout_minutes", defn.timeout_minutes)
+        for name in calls
+        if name in by_name
+    ]
+    longest = max(timeouts) if timeouts else defn.timeout_minutes
+    return longest * 60 + 60
+
+
+def _write_tools(defn, run_folder: Path, *, test: bool = False,
+                 called_by: Caller | None = None) -> Path | None:
     """tools.json (what `whyline tools serve` offers) and mcp.json (claude's
-    pointer at that server) for an agent that ticked tools."""
+    pointer at that server) for an agent that ticked tools or calls."""
     from whyline.tools import mcp_config, serve
 
     servers = mcp_config.load()
@@ -82,9 +109,28 @@ def _write_tools(defn, run_folder: Path, *, test: bool = False) -> Path | None:
         items.append({"server": server_name, "tool": tool_name, "permission": perm,
                       "description": tool.description, "input_schema": tool.input_schema,
                       "read_only": tool.read_only})
+    calls_items = []
+    calls = getattr(defn, "calls", None) or {}
+    if calls:
+        by_name = _discover_by_name(defn)
+        for name, permission in sorted(calls.items()):
+            target = by_name.get(name)
+            desc = getattr(target, "description", "") if target is not None else ""
+            calls_items.append({"name": name, "description": desc, "permission": permission})
+    payload = {
+        "run": run_folder.name,
+        "run_id": run_folder.name,
+        "agent": defn.name,
+        "depth": called_by.depth if called_by is not None else 0,
+        "tools": items,
+        "calls": calls_items,
+    }
+    if called_by is not None:
+        payload["called_by"] = called_by.agent
+    if defn.kind == "repo":
+        payload["repo_root"] = str(defn.root)
     tools_file = run_folder / "tools.json"
-    tools_file.write_text(json.dumps({"run": run_folder.name, "agent": defn.name, "tools": items}),
-                          encoding="utf-8")
+    tools_file.write_text(json.dumps(payload), encoding="utf-8")
     entry = {"command": capabilities.whyline_executable(), "args": ["tools", "serve"],
              "env": {serve.ENV_VAR: str(tools_file)}}
     (run_folder / "mcp.json").write_text(json.dumps({"mcpServers": {"whyline": entry}}),
@@ -92,7 +138,8 @@ def _write_tools(defn, run_folder: Path, *, test: bool = False) -> Path | None:
     return tools_file
 
 
-def prepare_run(defn, run_folder: Path, *, test: bool = False) -> RunExtras:
+def prepare_run(defn, run_folder: Path, *, test: bool = False,
+                called_by: Caller | None = None) -> RunExtras:
     from whyline.tools import knowledge, skills
 
     run_folder = Path(run_folder)
@@ -108,8 +155,8 @@ def prepare_run(defn, run_folder: Path, *, test: bool = False) -> RunExtras:
     urls = [i.value for i in items if i.is_url]
     if urls:
         extras.pages = knowledge.fetch_pages(urls, run_folder / "knowledge")
-    if defn.tools:
-        extras.tools_file = _write_tools(defn, run_folder, test=test)
+    if defn.tools or getattr(defn, "calls", None):
+        extras.tools_file = _write_tools(defn, run_folder, test=test, called_by=called_by)
     return extras
 
 
@@ -130,13 +177,13 @@ def _tools_blockers(defn) -> dict[str, str]:
 def usable_clis(defn) -> list[str]:
     """The main CLI then the backups, minus any that can't run this agent's tools."""
     order = list(dict.fromkeys([defn.runner, *defn.backup]))
-    if not defn.tools:
+    if not defn.tools and not getattr(defn, "calls", None):
         return order
     blocked = _tools_blockers(defn)
     return [cli for cli in order if cli not in blocked]
 
 
-def _tools_args(cli: str, run_folder: Path) -> list[str]:
+def _tools_args(cli: str, run_folder: Path, *, tool_timeout_seconds: int = 0) -> list[str]:
     from whyline.tools import serve
 
     exe = capabilities.whyline_executable()
@@ -145,9 +192,12 @@ def _tools_args(cli: str, run_folder: Path) -> list[str]:
                 "--allowedTools", "mcp__whyline__*"]
     if cli == "codex":
         env = {serve.ENV_VAR: str(run_folder / "tools.json")}
-        return ["-c", f"mcp_servers.whyline.command={json.dumps(exe)}",
+        args = ["-c", f"mcp_servers.whyline.command={json.dumps(exe)}",
                 "-c", 'mcp_servers.whyline.args=["tools","serve"]',
                 "-c", f"mcp_servers.whyline.env={json.dumps(env)}"]
+        if tool_timeout_seconds > 0:
+            args += ["-c", f"mcp_servers.whyline.tool_timeout_sec={tool_timeout_seconds}"]
+        return args
     return []
 
 
@@ -313,8 +363,8 @@ def _command(defn, cli: str, run_folder: Path | None = None, *,
         command = _without_model(command, _model_flag(defn, cli))
     if run_folder is not None and cli in ("claude", "codex"):
         command = [*command, "--add-dir", str(run_folder)]
-    if run_folder is not None and defn.tools:
-        extra = _tools_args(cli, run_folder)
+    if run_folder is not None and (defn.tools or getattr(defn, "calls", None)):
+        extra = _tools_args(cli, run_folder, tool_timeout_seconds=_call_timeout_seconds(defn))
         if cli == "claude":
             # --allowedTools and --mcp-config take many values; keep them before
             # the other flags so nothing after them is swallowed.
@@ -437,7 +487,7 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
                 return stopped
             events = [*events, _write_last(defn, folder)]
         try:
-            extras = prepare_run(defn, folder, test=test)
+            extras = prepare_run(defn, folder, test=test, called_by=called_by)
         except Exception as caught:
             record.outcome, record.reason = "failed", f"could not prepare skills or knowledge: {caught}"
             return _done("")
@@ -457,7 +507,7 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
             record.outcome, record.reason = "skipped", f"{defn.root.as_posix()} no longer exists"
             return _done("")
 
-        blocked = _tools_blockers(defn) if defn.tools else {}
+        blocked = _tools_blockers(defn) if (defn.tools or getattr(defn, "calls", None)) else {}
         if blocked and not usable_clis(defn):
             record.outcome = "all_unavailable"
             record.reason = ("No CLI can use this agent's tools: "
@@ -500,6 +550,9 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
                 cli_env = dict(env_note)
                 if extras.tools_file is not None and capabilities.tools_support(cli) != "none":
                     cli_env["WHYLINE_TOOLS_RUN"] = str(extras.tools_file)
+                call_timeout = _call_timeout_seconds(defn)
+                if cli == "claude" and call_timeout > 0:
+                    cli_env["MCP_TOOL_TIMEOUT"] = str(call_timeout * 1000)
                 old_env = {k: os.environ.get(k) for k in (*cli_env, "SSH_AUTH_SOCK", "WHYLINE_TOOLS_RUN")}
                 os.environ.pop("WHYLINE_TOOLS_RUN", None)
                 os.environ.update(cli_env)

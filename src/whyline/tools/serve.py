@@ -9,6 +9,8 @@ use, and logs every call. Reads ``WHYLINE_TOOLS_RUN``, the path of the run's
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -23,22 +25,31 @@ from whyline.tools import mcp, mcp_config, risk
 ENV_VAR = "WHYLINE_TOOLS_RUN"
 PROTOCOL_VERSION = mcp.PROTOCOL_VERSION
 ARGUMENTS_LIMIT = 2_000
+MAX_AGENT_CALLS = 5
 DENIED_TEXT = "The user denied this call."
 TIMED_OUT_TEXT = "Not approved in time."
+DEPTH_REFUSAL = "An agent that was called can't call another agent."
+LIMIT_REFUSAL = "This run has used its 5 agent calls."
 
 
 class Server:
     def __init__(self, tools_file: Path | None, *, servers=None, session_factory=None,
                  redaction_values=credentials.redaction_values, ask=None,
-                 clock=time.monotonic, now=None):
+                 call_agent=None, clock=time.monotonic, now=None):
         self.folder = tools_file.parent if tools_file else None
         self.run_id = ""
         self.agent = ""
+        self.depth = 0
+        self.called_by = ""
+        self.repo_root: Path | None = None
         self.ticked: dict[str, dict] = {}
+        self.calls: dict[str, dict] = {}
+        self._agent_calls = 0
         self._servers = servers
         self._session_factory = session_factory or (lambda server: mcp.Session(server))
         self._redaction_values = redaction_values
         self._ask = ask or self._ask_first
+        self._call_agent_fn = call_agent
         self._clock = clock
         self._now = now or (lambda: datetime.now(timezone.utc))
         self._sessions: dict[str, mcp.Session] = {}
@@ -52,11 +63,21 @@ class Server:
             return
         if not isinstance(data, dict):
             return
-        self.run_id = str(data.get("run", ""))
+        self.run_id = str(data.get("run_id") or data.get("run", ""))
         self.agent = str(data.get("agent", ""))
+        try:
+            self.depth = int(data.get("depth", 0) or 0)
+        except (TypeError, ValueError):
+            self.depth = 0
+        self.called_by = str(data.get("called_by", ""))
+        repo_root = str(data.get("repo_root", ""))
+        self.repo_root = Path(repo_root) if repo_root else None
         for item in data.get("tools", []):
             if isinstance(item, dict) and item.get("server") and item.get("tool"):
                 self.ticked[f"{item['server']}__{item['tool']}"] = item
+        for item in data.get("calls", []):
+            if isinstance(item, dict) and item.get("name"):
+                self.calls[str(item["name"])] = item
 
     # -- protocol ---------------------------------------------------------
 
@@ -75,11 +96,21 @@ class Server:
         if method == "ping":
             return self._result(ident, {})
         if method == "tools/list":
-            return self._result(ident, {"tools": [self._describe(n, t) for n, t in self.ticked.items()]})
+            tools = [self._describe(n, t) for n, t in self.ticked.items()]
+            if self.depth < 1:
+                tools += [self._describe_agent(n, c) for n, c in self.calls.items()]
+            return self._result(ident, {"tools": tools})
         if method == "tools/call":
             name = str(params.get("name", ""))
             arguments = params.get("arguments")
             arguments = arguments if isinstance(arguments, dict) else {}
+            if name.startswith("agent__"):
+                target = name[len("agent__"):]
+                if self.depth >= 1:
+                    return self._result(ident, self._text_result(DEPTH_REFUSAL))
+                if target not in self.calls:
+                    return self._error(ident, -32602, f"This agent may not call {target}.")
+                return self._result(ident, self._call_agent(name, target, arguments))
             if name not in self.ticked:
                 return self._error(ident, -32602, f"This agent may not use {name}.")
             return self._result(ident, self._call(name, arguments))
@@ -104,6 +135,24 @@ class Server:
         if item.get("read_only"):
             entry["annotations"] = {"readOnlyHint": True}
         return entry
+
+    @staticmethod
+    def _describe_agent(name: str, item: dict) -> dict:
+        desc = str(item.get("description") or "")
+        return {
+            "name": f"agent__{name}",
+            "description": f"Ask the {name} agent: {desc}",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"request": {"type": "string"}},
+                "required": ["request"],
+            },
+        }
+
+    def _approval_tool(self, tool: str) -> str:
+        if self.called_by:
+            return f"{self.agent} (called by {self.called_by}) wants {tool}"
+        return tool
 
     # -- calls ------------------------------------------------------------
 
@@ -241,8 +290,9 @@ class Server:
         if refusal:
             decision = "denied"
         elif item.get("permission") == "ask" or level == "pays":  # money is never allowed outright
-            asked = (self._ask(self.folder, name, arguments, fields=fields) if fields
-                     else self._ask(self.folder, name, arguments))
+            tool_label = self._approval_tool(name)
+            asked = (self._ask(self.folder, tool_label, arguments, fields=fields) if fields
+                     else self._ask(self.folder, tool_label, arguments))
             decision = {"approved": "approved", "timed out": "timed out"}.get(asked, "denied")
         if refusal:
             body, error = self._text_result(refusal), refusal
@@ -267,6 +317,43 @@ class Server:
                 error = str(problem)
                 body = self._text_result(error)
         self._log(name, item, arguments, decision, self._clock() - started, size, error, paid)
+        return body
+
+    def _call_agent(self, name: str, target: str, arguments: dict) -> dict:
+        if self._agent_calls >= MAX_AGENT_CALLS:
+            return self._text_result(LIMIT_REFUSAL)
+        item = self.calls[target]
+        started = self._clock()
+        decision, error, size, called_run_id = "allowed", "", 0, ""
+        req_text = str(arguments.get("request", ""))
+        if item.get("permission") == "ask":
+            tool_label = self._approval_tool(f"call {target}")
+            asked = self._ask(self.folder, tool_label, {"request": req_text})
+            decision = {"approved": "approved", "timed out": "timed out"}.get(asked, "denied")
+        if decision == "denied":
+            body, error = self._text_result(DENIED_TEXT), DENIED_TEXT
+        elif decision == "timed out":
+            body, error = self._text_result(TIMED_OUT_TEXT), TIMED_OUT_TEXT
+        else:
+            from whyline.agents import runner, service
+
+            self._agent_calls += 1
+            caller = runner.Caller(agent=self.agent, run_id=self.run_id, depth=self.depth + 1)
+            fn = self._call_agent_fn or service.call
+            saved_stdin = sys.stdin
+            sys.stdin = io.StringIO("")
+            try:
+                with contextlib.redirect_stdout(sys.stderr):
+                    result = fn(caller, target, req_text, self.repo_root)
+            finally:
+                sys.stdin = saved_stdin
+            called_run_id = result.run_id
+            body = {"content": [{"type": "text", "text": result.text}], "isError": not result.ok}
+            size = len(result.text)
+            if not result.ok:
+                error = result.text
+        self._log(name, item, arguments, decision, self._clock() - started, size, error,
+                  called_run_id=called_run_id)
         return body
 
     def _call_made(self, name: str, arguments: dict) -> tuple[dict, str, int]:
@@ -312,7 +399,8 @@ class Server:
             text = text.replace(value, "[redacted]")
         return text
 
-    def _log(self, name, item, arguments, decision, seconds, size, error, paid=None) -> None:
+    def _log(self, name, item, arguments, decision, seconds, size, error, paid=None,
+             called_run_id: str = "") -> None:
         if self.folder is None:
             return
         try:
@@ -330,6 +418,8 @@ class Server:
         }
         if paid:
             record["paid"] = paid
+        if called_run_id:
+            record["called_run_id"] = called_run_id
         try:
             with open(self.folder / "tool-calls.jsonl", "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")

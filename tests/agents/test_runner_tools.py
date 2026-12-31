@@ -175,3 +175,92 @@ def test_setup_refuses_when_the_cli_is_missing(monkeypatch, capsys):
         capabilities.saved_setup("grok")
     assert tools_cli._setup("antigravity", True) == tools_cli.EXIT_ERROR
     assert "agy is not installed" in capsys.readouterr().err
+
+
+# --- called agents as tools (CAL-3) -------------------------------------------
+
+
+def _with_calls(repo, calls, *, runner_cli="claude", backup=("codex",), tools=False):
+    agent = _agent(repo, backup=())
+    return dataclasses.replace(
+        agent, runner=runner_cli, backup=tuple(backup),
+        tools={"notion.search": "allowed"} if tools else {},
+        calls=dict(calls),
+    )
+
+
+def test_prepare_run_writes_calls_and_starts_server_without_other_tools(repo, tmp_path):
+    from whyline.agents import definitions
+
+    callee = dataclasses.replace(
+        _agent(repo, backup=()),
+        name="helper",
+        path=repo / ".whyline" / "agents" / "helper.toml",
+        description="Checks things",
+        timeout_minutes=20,
+    )
+    definitions.save(callee)
+    caller_agent = _with_calls(repo, {"helper": "ask"}, tools=False)
+    run = tmp_path / "run-1"
+    run.mkdir()
+    extras = runner.prepare_run(caller_agent, run)
+    assert extras.tools_file == run / "tools.json"
+    data = json.loads((run / "tools.json").read_text(encoding="utf-8"))
+    assert data["agent"] == "a"
+    assert data["run_id"] == "run-1"
+    assert data["depth"] == 0
+    assert data["tools"] == []
+    assert data["calls"] == [{"name": "helper", "description": "Checks things", "permission": "ask"}]
+    assert (run / "mcp.json").is_file()
+
+    # Called run records depth and called_by
+    run2 = tmp_path / "run-2"
+    run2.mkdir()
+    runner.prepare_run(caller_agent, run2, called_by=runner.Caller(agent="lead", run_id="r0", depth=1))
+    data2 = json.loads((run2 / "tools.json").read_text(encoding="utf-8"))
+    assert data2["depth"] == 1
+    assert data2["called_by"] == "lead"
+
+
+def test_usable_clis_drops_none_for_agent_with_calls(repo):
+    agent = _with_calls(repo, {"helper": "allowed"}, runner_cli="gemini", backup=("claude",), tools=False)
+    assert runner.usable_clis(agent) == ["claude"]
+
+
+def test_codex_tools_args_sets_tool_timeout_for_longest_called_agent(repo, tmp_path):
+    from whyline.agents import definitions
+
+    definitions.save(dataclasses.replace(
+        _agent(repo, backup=()), name="fast",
+        path=repo / ".whyline" / "agents" / "fast.toml", description="Fast", timeout_minutes=5))
+    definitions.save(dataclasses.replace(
+        _agent(repo, backup=()), name="slow",
+        path=repo / ".whyline" / "agents" / "slow.toml", description="Slow", timeout_minutes=25))
+    agent = _with_calls(repo, {"fast": "allowed", "slow": "allowed"}, runner_cli="codex", tools=False)
+    argv = runner._command(agent, "codex", tmp_path)
+    assert f"mcp_servers.whyline.tool_timeout_sec={25 * 60 + 60}" in argv
+
+
+def test_called_run_gets_only_its_own_whyline_tools_run(repo, monkeypatch):
+    seen = []
+
+    def run_fn(command, prompt, **kwargs):
+        seen.append(os.environ.get("WHYLINE_TOOLS_RUN"))
+        return Result(0, json.dumps({"result": "ok", "permission_denials": []}))
+
+    monkeypatch.setenv("WHYLINE_TOOLS_RUN", "/caller/run/tools.json")
+    # Callee with no tools: must not inherit caller's WHYLINE_TOOLS_RUN
+    no_tools = _with_tools(repo, tools=False)
+    runner.execute_once(no_tools, source="call", called_by=runner.Caller("lead", "r0", depth=1),
+                        now=NOW, run_fn=run_fn)
+    assert seen[-1] is None
+    assert os.environ.get("WHYLINE_TOOLS_RUN") == "/caller/run/tools.json"
+
+    # Callee with its own tools: must get its own tools.json, not caller's
+    with_tools = _with_tools(repo, tools=True)
+    runner.execute_once(with_tools, source="call", called_by=runner.Caller("lead", "r0", depth=1),
+                        now=NOW, run_fn=run_fn)
+    assert seen[-1] is not None
+    assert seen[-1] != "/caller/run/tools.json"
+    assert seen[-1].endswith("tools.json")
+    assert os.environ.get("WHYLINE_TOOLS_RUN") == "/caller/run/tools.json"

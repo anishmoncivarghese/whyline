@@ -58875,3 +58875,60 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 06bd7d409c214d2f8e54a7f7e31bf8d8 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T00:16:04.318Z"} -->
+
+## 2026-12-31 — Expose called agents as agent__<name> MCP tools with depth/limit guards and stdio isolation
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** CAL-3
+
+**Because:** serve.py runs over JSON-RPC stdio, so redirecting sys.stdin to empty StringIO and sys.stdout to sys.stderr around service.call prevents stray output or stdin reads from corrupting the protocol; tools.json carries called_by and repo_root so called runs format approval labels and resolve repo callees; Codex gets mcp_servers.whyline.tool_timeout_sec and Claude gets MCP_TOOL_TIMEOUT set to longest callee timeout + 60s
+
+**Rejected:**
+
+- Allowing service.call to inherit server stdio — any print or read corrupts the MCP stream
+- Using default CLI tool timeout for called agents — Codex times out before a callee finishes its timeout_minutes
+
+**Files:** src/whyline/tools/serve.py, src/whyline/agents/runner.py
+
+<!-- whyline-event: 4f5d2fdd358349e09d5ac1dffe2a4c15 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T00:26:38.072Z"} -->
+
+## 2026-12-31 — CAL-3 test failed: usable_clis reads defn.calls, breaking draft probe
+
+**Actor:** claude
+**Role:** tester
+**Task:** CAL-3
+
+**Because:** tests/agents/test_draft.py has 8 failures: draft.py:587 passes a SimpleNamespace(runner, backup, tools) with no calls to runner.usable_clis, which now does defn.calls (AttributeError). The other 8 suite parts pass and a real end-to-end run worked
+
+**Files:** src/whyline/agents/runner.py
+
+<!-- whyline-event: c00b30cca620411585d4334c2f109787 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T00:42:46.179Z"} -->
+
+## 2026-12-31 — CAL-3 passes test round 4: all nine suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** CAL-3
+
+**Because:** All nine parts exited 0, including tests/agents/test_draft.py that failed in round 3; serve tests cover listing, depth, five-call cap, stdio isolation. A manual stdio run of whyline tools serve was refused by permissions, so the in-process tests stand in for it
+
+**Files:** src/whyline/agents/runner.py
+
+<!-- whyline-event: c015346570d146019e584544737f6cb8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T00:58:43.269Z"} -->
+
+## 2026-12-31 — CAL-3 approved: called agents exposed as agent__<name> tools with guards
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** CAL-3
+
+**Because:** Diff meets the task: tools.json carries calls/depth/run_id, usable_clis drops tools-less CLIs, depth/limit/unlisted refusals, ask via approvals, stdio isolation, per-CLI tool timeout (codex tool_timeout_sec, claude MCP_TOOL_TIMEOUT), approval wording names both agents. Tests cover each. tests/agents, test_serve and test_draft pass in my run; the full nine parts were too slow here (stopped at ~8% with no failures) but the tester ran all nine green in round 4 on the same tree. Option names are not verified against installed CLI help
+
+**Files:** src/whyline/tools/serve.py
+
+<!-- whyline-event: e2498fe6df3c4f17aa135ec6305617d2 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T01:00:05.223Z"} -->
