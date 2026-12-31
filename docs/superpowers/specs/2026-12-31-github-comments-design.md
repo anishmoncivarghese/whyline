@@ -1,6 +1,6 @@
 # GitHub issues and comments: check daily, answer, fix, and follow up until solved
 
-Status: waiting for the user's approval. Written 2026-12-31. Size: a project (about 12 tasks, one plan).
+Status: approved by the user on 2026-12-31. Plan: `plans/github-comments.plan.md` (13 tasks).
 
 ## Why
 
