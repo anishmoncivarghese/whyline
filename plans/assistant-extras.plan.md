@@ -46,7 +46,7 @@ Rules every task keeps:
 - A prompt never gets more than 40 memory lines. MEM-4, `test_prompt_memory_is_capped`.
 - Notes older than the keep period are deleted, and today's are never deleted. MEM-1, `test_old_notes_are_trimmed`.
 
-- [ ] MEM-1: Daily notes
+- [x] MEM-1: Daily notes
   Create `src/whyline/ideas/notes.py` and `tests/ideas/test_notes.py`. Edit `src/whyline/ideas/turn.py`, `src/whyline/ideas/worker.py` and their tests.
   1. `notes.folder() -> Path` (`paths.home() / "notes"`), `notes.path(day: date) -> Path` (`YYYY-MM-DD.md`).
   2. `notes.add(day, at: datetime, asked: str, route: str, outcome: str) -> None` appends `- HH:MM · <route> · <asked> → <outcome>`. `asked` is the message's first line. Both texts are redacted and cut as the rules say.
