@@ -59001,3 +59001,88 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 90f6c0b3c59b4c2fb7ed3ef8a5bd1689 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:06:23.069Z"} -->
+
+## 2026-12-31 — Claude agents that use whyline's tools run with only Read, Glob, Grep and dontAsk, not plan mode
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** agent-builder
+
+**Because:** Claude 2.1.301 refuses every tool not marked read-only in plan mode, even allowed ones; real run confirmed
+
+**Rejected:**
+
+- mark whyline's tools read-only — untrue, and Claude still declined them
+
+**Files:** src/whyline/agents/capabilities.py
+
+<!-- whyline-event: 916c00c2e7104caeaafe33174a05bf4d -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:21:43.989Z"} -->
+
+## 2026-12-31 — Codex gets whyline's server with approval mode approve, a TOML env table and a timeout longer than an approval
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** agent-builder
+
+**Because:** Codex refused JSON tables, refused every MCP call when unattended, and gives tools 60 seconds; whyline does the asking itself
+
+**Rejected:**
+
+- change Codex's global approval policy — would loosen its own tools too
+
+**Files:** src/whyline/agents/runner.py
+
+<!-- whyline-event: 9461be6b12c1482584069f2bfb0f8381 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:21:44.169Z"} -->
+
+## 2026-12-31 — A caller's review state is hashed in the agent's own scope, never the current folder
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** agent-builder
+
+**Because:** the scheduler and console run from different folders and would mark the same agent changed
+
+**Rejected:**
+
+- context variable with the open repo — depends on who asks
+
+**Files:** src/whyline/agents/definitions.py
+
+<!-- whyline-event: a18f85a3d7a44824927d9c636e307c6c -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:21:44.345Z"} -->
+
+## 2026-12-31 — Calls made during a Test run as tests, ask first, and leave no record
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** agent-builder
+
+**Because:** Test promises no trace and no surprise actions
+
+**Rejected:**
+
+- refuse calls in Test — then a caller cannot be tried before saving
+
+**Files:** src/whyline/agents/service.py
+
+<!-- whyline-event: 9acdbb818a7a4d86b6a9b1bd9797597f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:21:44.522Z"} -->
+
+## 2026-12-31 — Drafted repeat times are at least 15 minutes and delivery commands are never sent to the drafter
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** agent-builder
+
+**Because:** drafts come from free text, and commands can hold tokens
+
+**Rejected:**
+
+- keep the 5 minute form minimum — a vague description could spend a lot of usage
+
+**Files:** src/whyline/agents/draft.py
+
+<!-- whyline-event: 65c1af97b4d746d59353914031612258 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:21:44.698Z"} -->

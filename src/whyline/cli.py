@@ -2352,14 +2352,14 @@ def _cmd_agents_test(args: argparse.Namespace, root: Path | None, *,
         print("The check-in isn't run in a test. Use its own Test for that.")
     folder = Path(tempfile.mkdtemp(prefix="whyline-test-"))
     done = threading.Event()
-    asked: set[int] = set()
+    asked: set[tuple[str, int]] = set()
 
     def watch_approvals() -> None:
         while not done.is_set():
             for item in approvals.pending(run_folder=folder):
-                if item.n in asked:
+                if (item.run_id, item.n) in asked:
                     continue
-                asked.add(item.n)
+                asked.add((item.run_id, item.n))
                 try:
                     reply = input_fn(f"Approve {item.tool} ({item.arguments})? [y/N]: ")
                 except EOFError:
@@ -2502,7 +2502,7 @@ def cmd_agents(args: argparse.Namespace) -> int:
             return EXIT_OK
         if args.agents_command == "draft":
             import json
-            from whyline.agents import draft
+            from whyline.agents import deliveries, draft
 
             kind = "repo" if args.repo else "personal"
             if kind == "repo" and root is None:
@@ -2514,6 +2514,8 @@ def cmd_agents(args: argparse.Namespace) -> int:
                 print(str(error), file=sys.stderr)
                 return EXIT_USAGE
             saved_path = d.save(result.defn) if args.save else None
+            if saved_path is not None and result.delivery:
+                deliveries.save(result.defn.agent_id, draft.delivery_of(result.delivery))
             if args.as_json:
                 payload = {
                     "toml": d.render(result.defn),
@@ -2528,6 +2530,8 @@ def cmd_agents(args: argparse.Namespace) -> int:
                 print(json.dumps(payload, indent=2))
                 return EXIT_OK
             print(d.render(result.defn), end="")
+            if result.delivery:
+                print(f"\nDelivers to: {result.delivery}")
             if result.missing:
                 print("\nWhat's missing:")
                 for item in result.missing:
@@ -2554,6 +2558,9 @@ def cmd_agents(args: argparse.Namespace) -> int:
             import dataclasses
 
             defn = service.find(args.name, root)
+            if not args.text.strip():
+                print("Add a description: one line on what this agent is for.", file=sys.stderr)
+                return EXIT_USAGE
             updated = dataclasses.replace(defn, description=args.text.strip())
             d.parse(
                 d.render(updated),

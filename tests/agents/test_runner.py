@@ -501,7 +501,10 @@ def test_add_dir_for_claude_and_codex_not_grok(repo, tmp_path):
     run = tmp_path / "run"
     for cli in ("claude", "codex"):
         argv = runner._command(agent, cli, run)
-        assert argv[-2:] == ["--add-dir", str(run)]
+        at = argv.index("--add-dir")
+        assert argv[at + 1] == str(run)
+        # The prompt is added last; claude's list options must not be able to take it.
+        assert cli != "claude" or argv[at + 2].startswith("-")
     grok = runner._command(agent, "grok", run)
     assert grok is None or "--add-dir" not in grok
 

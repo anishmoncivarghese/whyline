@@ -309,14 +309,16 @@ agent safely.
   update agent state, skips gates, does **not** deliver results (no email or
   Telegram) and writes **no** report. All tools that write, send or pay are
   forced to **Ask first** even if set to Allowed, and test approvals stay
-  isolated from the Agents list and Telegram.
+  isolated from the Agents list and Telegram. Agents it calls are asked about
+  first and run as tests too, and a job-search agent's postings are not marked
+  as seen. A tool you approve does really run.
 
 ## Drafting an agent from a description
 
 In **Agents → New agent**, choose **Describe it**, write what you want the
 agent to do, and press **Draft** (press **Cancel** to stop while it is
-drafting). Whyline uses your main CLI (falling back to your backup) in
-read-only mode to fill in the agent's name, description, instructions,
+drafting). Whyline asks the assistant's main agent (then its backup), in
+read-only mode, to fill in the agent's name, description, instructions,
 schedule, delivery, skills, tools, knowledge and starter prompts from your
 existing library.
 
@@ -333,7 +335,8 @@ After drafting, the form marks drafted fields and shows up to two panels:
   your library yet (such as a connector, skill or knowledge pack).
 - **Changed for safety:** adjustments whyline made automatically (for example,
   setting writing, sending or paying tools to **Ask first**, dropping unknown
-  tools or skills, or clamping limits).
+  tools or skills, or raising a repeat time under 15 minutes to 15). A tool
+  that can spend money is never drafted: add it yourself and set its limit.
 
 Use **Change it** in the form to ask for adjustments and press **Redraft**;
 fields you already edited by hand are kept.
@@ -349,8 +352,9 @@ fields you already edited by hand are kept.
   for safety** (`--repo` drafts a repository agent; `--save` writes it without
   accepting it).
 
-A drafted agent is never active on its own: it still needs **Save** and
-**Accept** (or `whyline agents accept <name>`) before it can run unattended.
+A drafted agent is never active on its own. In the console you check it in
+**Review** and press **Save**, which also accepts it. One written with
+`whyline agents draft --save` still needs `whyline agents accept <name>`.
 
 ## Calling other agents (`Can call`)
 
@@ -361,8 +365,8 @@ agent that would create a loop are greyed out with the reason.
 
 - **Permissions:** each called agent is set to **Ask first** (the default) or
   **Allowed**. Drafted calls are always forced to **Ask first** for safety.
-  When a call is **Ask first**, the approval prompt names both the calling
-  agent and the called agent.
+  When a called agent's own tool needs your answer, the question names both
+  agents: `<called> (called by <caller>) wants <tool>`.
 - **Own tools only:** a called agent runs with **only its own tools**,
   instructions, skills, knowledge, CLI/model and tool permissions. It never
   inherits the caller's tools or permissions.
@@ -375,9 +379,12 @@ agent that would create a loop are greyed out with the reason.
     blocked. Unlisted agents are also refused.
 - **Why a caller needs review after a called agent changes:** accepting a
   caller approves what it can delegate to. If a called agent is edited later
-  (its description, instructions, tools or other settings change), every caller
-  that can call it is marked **needs review** and will not run unattended until
-  you review the diff of what changed and accept the caller again.
+  (its instructions, tools or other settings; not its description or starter
+  prompts), every caller that can call it is marked **needs review** and will
+  not run unattended until you accept the caller again. **Accept** shows what
+  the called agent does now.
+- **Time:** a call waits for the called agent, inside the caller's own time
+  limit. Give an agent that calls others a longer time limit than they have.
 - **How calls show in Runs:** in **Agents → Runs**, a run lists any agent runs
   it called; selecting a called run opens its run detail with a **called by**
   header so you can inspect its answer and tool calls. From a terminal,

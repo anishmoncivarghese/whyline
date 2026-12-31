@@ -93,7 +93,8 @@ def test_test_run_leaves_no_trace(tmp_path, monkeypatch):
     monkeypatch.setattr(before_steps, "run_gate", lambda *a, **k: gate_called.append(1))
     before_called = []
 
-    def fake_before(_defn, folder, _now):
+    def fake_before(_defn, folder, _now, *, dry_run):
+        assert dry_run is True  # a test marks nothing as seen
         before_called.append(folder)
         (folder / "jobs.md").write_text("real input", encoding="utf-8")
         return 1
@@ -103,6 +104,7 @@ def test_test_run_leaves_no_trace(tmp_path, monkeypatch):
         "jobs-fetch",
         before_steps.Step(fake_before, skip_when_empty=True),
     )
+    monkeypatch.setattr("whyline.jobs.step.jobs_fetch", fake_before)
 
     deliver_called = []
     monkeypatch.setattr(deliver, "after_run", lambda *a, **k: deliver_called.append(1))

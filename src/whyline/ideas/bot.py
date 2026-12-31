@@ -837,6 +837,7 @@ def save_pending_draft(result, *, description: str = "") -> tuple[str, Path]:
     draft_id = f"{int(time.time() * 1000):x}-{uuid.uuid4().hex[:8]}"
     payload = agent_draft.to_dict(result)
     payload["runner"] = getattr(result.defn, "runner", "claude")
+    payload["backup"] = list(getattr(result.defn, "backup", ()) or ())
     payload["drafted"] = list(getattr(result, "drafted", ()) or ())
     payload["notes"] = list(getattr(result, "notes", ()) or ())
     payload["prompt_description"] = description
@@ -947,6 +948,7 @@ def pending_draft_to_draft(
         for k, v in raw_tools.items()
         if str(v) in ("allowed", "ask")
     }
+    raw_calls = payload.get("calls") if isinstance(payload.get("calls"), dict) else {}
     skills = tuple(str(x) for x in (payload.get("skills") or ()) if str(x).strip())
     knowledge = tuple(str(x) for x in (payload.get("knowledge") or ()) if str(x).strip())
     starters = tuple(str(x) for x in (payload.get("starters") or ()) if str(x).strip())
@@ -968,6 +970,8 @@ def pending_draft_to_draft(
         skills=skills,
         knowledge=knowledge,
         tools=tools,
+        calls={str(k): "ask" for k in raw_calls},
+        backup=tuple(str(x) for x in (payload.get("backup") or ()) if str(x) in d.CLIS),
         trigger=trigger,
     )
     return agent_draft.Draft(
@@ -1003,6 +1007,8 @@ def format_draft_summary(result) -> str:
         f"Tools: {tools_str}",
         f"Knowledge: {knowledge_str}",
     ]
+    if defn.calls:
+        lines.append("Can call: " + ", ".join(f"{name} (asks first)" for name in defn.calls))
     missing = tuple(getattr(result, "missing", ()) or ())
     if missing:
         lines.append("")

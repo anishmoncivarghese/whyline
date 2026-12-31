@@ -273,8 +273,8 @@ main CLI, backups and timeout:
   and anything **Changed for safety**, and lets you refine it with **Change
   it** (keeping hand-edited fields). Send `new agent <description>` from
   Telegram to get a summary and open the pending draft in the console, or run
-  `whyline agents draft "<description>"` from a terminal. A drafted agent still
-  needs **Save** and **Accept** before it can run unattended. See
+  `whyline agents draft "<description>"` from a terminal. Nothing is saved until
+  you check the draft and press **Save**. See
   [Tools for agents](docs/agent-tools.md#drafting-an-agent-from-a-description).
 
 - **Calling other agents (`Can call`):** let an agent call other described
@@ -282,7 +282,7 @@ main CLI, backups and timeout:
   **Allowed**. A called agent uses **only its own tools** and permissions, never
   the caller's. Calls are capped at **depth 2** (no grandchild calls), **5 calls
   per run**, and **no loops**. If a called agent changes later, any caller is
-  marked **needs review** until you review the diff and accept it again. In
+  marked **needs review** until you accept it again. In
   **Agents → Runs** (and `whyline agents runs <name>`), called runs appear
   under their caller so you can inspect each run's detail. Terminal:
   `whyline agents calls <name> [--add <agent> | --remove <agent>] [--allowed]`.

@@ -78,7 +78,8 @@ def _definition_hash(defn) -> str:
         text = defn.path.read_text(encoding="utf-8")
     except OSError:
         text = definitions.render(defn)
-    return definitions.definition_hash(text)
+    return definitions.definition_hash(
+        text, repo_root=defn.root if getattr(defn, "kind", "") == "repo" else None)
 
 
 def _claim_report(path: Path, text: str) -> bool:

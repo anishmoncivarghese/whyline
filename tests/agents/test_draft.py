@@ -426,9 +426,9 @@ def test_validate_trigger_interval_floors_and_unreadable_time(monkeypatch, tmp_p
         repo_root=tmp_path,
     )
     assert too_fast.defn.trigger.kind == "every"
-    assert too_fast.defn.trigger.every_minutes == d.EVERY_MINUTES_RANGE[0]
+    assert too_fast.defn.trigger.every_minutes == 15
     assert too_fast.defn.trigger.min_gap_minutes == 1
-    assert any("5 minutes" in n for n in too_fast.notes)
+    assert any("to 15 minutes" in n for n in too_fast.notes)
 
     bad_time = draft.validate(
         {

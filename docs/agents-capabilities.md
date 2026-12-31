@@ -19,6 +19,11 @@ folder>:/usr/bin:/bin`, stdin closed, no terminal).
 - **Claude needs `USER` in the environment** to read its login from the macOS
   Keychain. With only `HOME` and `PATH` it reports "Not logged in" even when
   logged in. The scheduler plist must set `USER` and `LOGNAME`.
+- **Claude with whyline's tools doesn't use plan mode.** Plan mode refuses every
+  tool not marked read-only (`Cannot call mcp__whyline__… while in plan mode`,
+  checked on 2.1.301). An agent with tools or Can call runs with
+  `--tools Read,Glob,Grep --permission-mode dontAsk` instead: claude then has no
+  tool that writes a file or runs a command.
 - **Claude's `permission_denials` stays empty in plan mode.** Plan mode
   refuses writes before any tool call, and Claude says so in its answer ("I
   can't create…"). So `succeeded_with_denials` can't be detected for Claude

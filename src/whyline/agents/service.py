@@ -102,33 +102,30 @@ def find(name: str, repo_root: Path | None) -> d.AgentDef:
 def rows(repo_root: Path | None) -> list[Row]:
     conn = state.connect()
     out = []
-    with d.hash_context(repo_root):
-        for item in d.discover(repo_root):
-            if isinstance(item, d.Broken):
-                out.append(Row(item, "needs_review", "", "", "", item.error))
-                continue
-            status = state.check_hash(conn, item)
-            act = state.get(conn, item.agent_id)
-            last = records.list_runs(item.agent_id, limit=1)
-            out.append(Row(item, status, last[0].outcome if last else "",
-                           last[0].started[:16].replace("T", " ") if last else "",
-                           (act.next_due_at[:16].replace("T", " ") if act and act.next_due_at else ""),
-                           when_text(item.trigger),
-                           act.paused_reason if act and status == "finished" else "",
-                           item.description))
+    for item in d.discover(repo_root):
+        if isinstance(item, d.Broken):
+            out.append(Row(item, "needs_review", "", "", "", item.error))
+            continue
+        status = state.check_hash(conn, item)
+        act = state.get(conn, item.agent_id)
+        last = records.list_runs(item.agent_id, limit=1)
+        out.append(Row(item, status, last[0].outcome if last else "",
+                       last[0].started[:16].replace("T", " ") if last else "",
+                       (act.next_due_at[:16].replace("T", " ") if act and act.next_due_at else ""),
+                       when_text(item.trigger),
+                       act.paused_reason if act and status == "finished" else "",
+                       item.description))
     return out
 
 
 def save_new(defn: d.AgentDef) -> Path:
     path = d.save(defn)
-    with d.hash_context(defn.root if defn.kind == "repo" else None):
-        state.accept(state.connect(), defn)
+    state.accept(state.connect(), defn)
     return path
 
 
 def accept(name: str, repo_root: Path | None) -> None:
-    with d.hash_context(repo_root):
-        state.accept(state.connect(), find(name, repo_root))
+    state.accept(state.connect(), find(name, repo_root))
 
 
 def checkin_defn(defn: d.AgentDef, *, gate: str, gate_args: dict | None = None,
@@ -168,18 +165,16 @@ def checkin_defn(defn: d.AgentDef, *, gate: str, gate_args: dict | None = None,
 
 def _write_changed(before: d.AgentDef, out: d.AgentDef) -> None:
     conn = state.connect()
-    repo_root = out.root if out.kind == "repo" else None
     try:
-        with d.hash_context(repo_root):
-            status = state.check_hash(conn, before)
-            d.save(out)
-            if status not in ("not accepted", "needs_review"):
-                # It was accepted as it stood: the edit you asked for stays accepted, and a
-                # paused agent stays paused.
-                act = state.get(conn, out.agent_id)
-                state.accept(conn, out)
-                if act is not None and act.status != "active":
-                    state.set_status(conn, out.agent_id, act.status, act.paused_reason)
+        status = state.check_hash(conn, before)
+        d.save(out)
+        if status not in ("not accepted", "needs_review"):
+            # It was accepted as it stood: the edit you asked for stays accepted, and a
+            # paused agent stays paused.
+            act = state.get(conn, out.agent_id)
+            state.accept(conn, out)
+            if act is not None and act.status != "active":
+                state.set_status(conn, out.agent_id, act.status, act.paused_reason)
     finally:
         conn.close()
 
@@ -400,9 +395,8 @@ def pause(name: str, repo_root: Path | None) -> None:
 def resume(name: str, repo_root: Path | None) -> None:
     defn = find(name, repo_root)
     conn = state.connect()
-    with d.hash_context(repo_root):
-        if state.check_hash(conn, defn) == "needs_review":
-            raise ValueError(f"{defn.label} changed since you accepted it: accept it first")
+    if state.check_hash(conn, defn) == "needs_review":
+        raise ValueError(f"{defn.label} changed since you accepted it: accept it first")
     state.update(conn, defn.agent_id, status="active", paused_reason="", consecutive_failures=0)
 
 
@@ -467,8 +461,12 @@ def run_now(name: str, repo_root: Path | None, *, request: str = "", progress=No
     return record
 
 
-def call(caller: Caller, name: str, request: str, repo_root: Path | None, *, run_fn=None) -> CallResult:
-    """Run another agent on behalf of ``caller``, without delivery or failure alerts."""
+def call(caller: Caller, name: str, request: str, repo_root: Path | None, *, run_fn=None,
+         cancel_event=None) -> CallResult:
+    """Run another agent on behalf of ``caller``, without delivery or failure alerts.
+
+    A test's call is a test too: it runs in a folder inside the caller's, where its
+    approvals are found, and leaves no record or state."""
     kind = None
     bare = name
     if ":" in name:
@@ -490,8 +488,7 @@ def call(caller: Caller, name: str, request: str, repo_root: Path | None, *, run
     defn = defs[0]
     conn = state.connect()
     try:
-        with d.hash_context(repo_root):
-            status = state.check_hash(conn, defn)
+        status = state.check_hash(conn, defn)
     finally:
         conn.close()
     if status != "active":
@@ -504,17 +501,25 @@ def call(caller: Caller, name: str, request: str, repo_root: Path | None, *, run
         }
         return CallResult(ok=False, text=reasons.get(status, f"{defn.label} is {status}"))
     started = time.monotonic()
+    test_run = None
+    if caller.test_folder is not None:
+        test_run = Path(tempfile.mkdtemp(prefix="called-", dir=caller.test_folder))
     record = runner.execute_once(
         defn,
         source="call",
         called_by=caller,
         request=request,
         run_fn=run_fn,
+        unattended=caller.unattended,
+        test=test_run is not None,
+        run_folder=test_run,
+        cancel_event=cancel_event,
     )
     elapsed = round(time.monotonic() - started, 2)
     if record.outcome.startswith("succeeded"):
         try:
-            text = records.read_final(record.run_id)
+            text = (records.read_final(record.run_id) if test_run is None
+                    else (test_run / "final.md").read_text(encoding="utf-8"))
         except OSError:
             text = ""
         if len(text) > MAX_CALL_ANSWER:
@@ -638,8 +643,7 @@ def trigger(name, repo_root, files=(), *, now=None, spawn=None) -> int:
     now = now or datetime.now().replace(microsecond=0)
     defn = find(name, repo_root)
     conn = state.connect()
-    with d.hash_context(repo_root):
-        status = state.check_hash(conn, defn)
+    status = state.check_hash(conn, defn)
     if status != "active":
         raise ValueError(f"{defn.label} is {status.replace('_', ' ')}; it can't be triggered")
     if not any(capabilities.can_run_unattended(c) for c in (defn.runner, *defn.backup)):

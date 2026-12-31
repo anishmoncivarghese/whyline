@@ -72,7 +72,7 @@ def test_codex_command_names_the_server(repo, tmp_path):
     argv = runner._command(_with_tools(repo), "codex", tmp_path)
     assert f'mcp_servers.whyline.command="{EXE}"' in argv
     assert 'mcp_servers.whyline.args=["tools","serve"]' in argv
-    assert argv.count("-c") == 3
+    assert argv.count("-c") == 5
 
 
 def test_grok_command_has_no_tool_flags(repo, tmp_path):
@@ -238,7 +238,7 @@ def test_codex_tools_args_sets_tool_timeout_for_longest_called_agent(repo, tmp_p
         path=repo / ".whyline" / "agents" / "slow.toml", description="Slow", timeout_minutes=25))
     agent = _with_calls(repo, {"fast": "allowed", "slow": "allowed"}, runner_cli="codex", tools=False)
     argv = runner._command(agent, "codex", tmp_path)
-    assert f"mcp_servers.whyline.tool_timeout_sec={25 * 60 + 60}" in argv
+    assert f"mcp_servers.whyline.tool_timeout_sec={25 * 60 + 600 + 60}" in argv
 
 
 def test_called_run_gets_only_its_own_whyline_tools_run(repo, monkeypatch):

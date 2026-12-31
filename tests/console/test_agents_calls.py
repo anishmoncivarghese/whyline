@@ -182,9 +182,8 @@ def test_needs_review_when_called_agent_changed(isolated_home: Path) -> None:
         isolated_home, "caller", description="Main agent", calls={"helper": "ask"}
     )
     conn = state.connect()
-    with d.hash_context(None):
-        state.accept(conn, helper)
-        state.accept(conn, caller)
+    state.accept(conn, helper)
+    state.accept(conn, caller)
 
     # Modify helper's instructions
     updated_helper = _write_agent(

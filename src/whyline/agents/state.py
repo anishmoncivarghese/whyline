@@ -169,7 +169,7 @@ def all_activations(conn: sqlite3.Connection) -> list[Activation]:
 
 
 def _hash(defn) -> str:
-    return definitions.definition_hash(defn.path.read_text(encoding="utf-8"))
+    return definitions.hash_of(defn)
 
 
 def accept(conn: sqlite3.Connection, defn) -> Activation:

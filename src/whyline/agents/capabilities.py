@@ -84,6 +84,40 @@ def _claude(command: list[str]) -> list[str] | None:
     return out
 
 
+# What claude keeps of its own tools when an agent has whyline's. Checked on Claude Code
+# 2.1.301: with only these, it has no way to write a file or run a command.
+CLAUDE_READ_TOOLS = "Read,Glob,Grep"
+
+
+def claude_with_tools(command: list[str]) -> list[str]:
+    """The read-only claude command for an agent that uses whyline's tools.
+
+    Plan mode refuses every tool that isn't marked read-only, even one the user ticked, so
+    this leaves plan mode and takes claude's own writing tools away instead."""
+    out: list[str] = []
+    index = 0
+    while index < len(command):
+        token = command[index]
+        if token == "--tools":  # a later list would win over ours
+            index += 1
+            while index < len(command) and not command[index].startswith("-"):
+                index += 1
+            continue
+        if token.startswith("--tools="):
+            index += 1
+            continue
+        if token == "--permission-mode":
+            index += 2
+            continue
+        if token.startswith("--permission-mode="):
+            index += 1
+            continue
+        out.append(token)
+        index += 1
+    out[1:1] = ["--tools", CLAUDE_READ_TOOLS, "--permission-mode", "dontAsk"]
+    return out
+
+
 # Grok flags that grant a tool call. A blocklist of write rules can't be
 # complete: Bash(python3:*) writes, and --allow=Edit is one argv token.
 # --tools is the flag --allowedTools aliases. --yolo and

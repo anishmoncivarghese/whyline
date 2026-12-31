@@ -123,7 +123,10 @@ def _run_folders(run_id: str | None) -> list[Path]:
 
 def pending(run_id: str | None = None, *, run_folder: Path | None = None) -> list[Pending]:
     found = []
-    folders = [Path(run_folder)] if run_folder is not None else _run_folders(run_id)
+    if run_folder is not None:  # a test's folder; the agents it calls run in folders inside it
+        folders = [Path(run_folder), *sorted(Path(run_folder).glob("called-*"))]
+    else:
+        folders = _run_folders(run_id)
     for folder in folders:
         try:
             files = list((folder / "approvals").glob("*.json"))
@@ -144,7 +147,10 @@ def pending(run_id: str | None = None, *, run_folder: Path | None = None) -> lis
 def answer(run_id: str, n: int, approve: bool, by: str = "you", *,
            run_folder: Path | None = None) -> None:
     if run_folder is not None:
-        path = Path(run_folder) / "approvals" / f"{n}.json"
+        folder = Path(run_folder)
+        if run_id != folder.name and (folder / Path(run_id).name).is_dir():
+            folder = folder / Path(run_id).name
+        path = folder / "approvals" / f"{n}.json"
     else:
         from whyline.agents import paths
 

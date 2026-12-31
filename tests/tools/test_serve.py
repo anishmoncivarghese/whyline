@@ -321,7 +321,7 @@ def test_depth_is_two(tmp_path):
 
     seen = []
 
-    def fake_call_agent(caller, name, req, repo_root):
+    def fake_call_agent(caller, name, req, repo_root, **_kwargs):
         seen.append((caller, name, req))
         return service.CallResult(ok=True, text="ok", run_id="child-1")
 
@@ -338,7 +338,7 @@ def test_five_calls_per_run(tmp_path):
 
     seen = []
 
-    def fake_call_agent(caller, name, req, repo_root):
+    def fake_call_agent(caller, name, req, repo_root, **_kwargs):
         seen.append((caller.depth, name, req))
         return service.CallResult(ok=True, text=f"reply {len(seen)}", run_id=f"c{len(seen)}")
 
@@ -358,7 +358,7 @@ def test_agent_call_ask_first_approved_and_denied(tmp_path):
 
     seen = []
 
-    def fake_call_agent(caller, name, req, repo_root):
+    def fake_call_agent(caller, name, req, repo_root, **_kwargs):
         seen.append((caller, name, req))
         return service.CallResult(ok=True, text="done", run_id="child-99")
 
@@ -387,7 +387,7 @@ def test_agent_call_ask_first_approved_and_denied(tmp_path):
 def test_agent_call_log_line_and_error_result(tmp_path):
     from whyline.agents import service
 
-    def fake_call_agent(caller, name, req, repo_root):
+    def fake_call_agent(caller, name, req, repo_root, **_kwargs):
         if req == "fail":
             return service.CallResult(ok=False, text="helper paused", run_id="child-fail")
         return service.CallResult(ok=True, text="all good", run_id="child-ok")
@@ -423,7 +423,7 @@ def test_called_agent_cannot_read_server_stdin_or_write_stdout(tmp_path):
 
     stdin_saw = []
 
-    def noisy_call(caller, name, req, repo_root):
+    def noisy_call(caller, name, req, repo_root, **_kwargs):
         print("stray stdout noise")
         stdin_saw.append(sys.stdin.read())
         return service.CallResult(ok=True, text="clean", run_id="child-clean")

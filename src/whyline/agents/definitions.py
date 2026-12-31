@@ -7,8 +7,6 @@ import hashlib
 import json
 import re
 import tomllib
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -27,16 +25,6 @@ STARTERS_LIMIT = 4
 STARTER_LIMIT = 120
 TOOL_PERMISSIONS = ("allowed", "ask")
 MAX_CALLS = 8
-_hash_repo_root: ContextVar[Path | None] = ContextVar("_hash_repo_root", default=None)
-
-
-@contextmanager
-def hash_context(repo_root: Path | None):
-    token = _hash_repo_root.set(repo_root)
-    try:
-        yield
-    finally:
-        _hash_repo_root.reset(token)
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DAY = "(?:mon|tue|wed|thu|fri|sat|sun)"
@@ -684,6 +672,8 @@ def _called_agent_hash(target: str, repo_root: Path | None, seen: frozenset[str]
 
 def definition_hash(text: str, *, repo_root: Path | None = None,
                     _seen: frozenset[str] = frozenset()) -> str:
+    """The hash a user accepts. ``repo_root`` is the agent's own repository, None for a
+    personal agent: it decides which agents its calls name, never where whyline runs."""
     raw = tomllib.loads(text)
     raw.pop("description", None)
     raw.pop("starters", None)
@@ -722,13 +712,10 @@ def definition_hash(text: str, *, repo_root: Path | None = None,
             raw = {**raw, "_skills_hash": held}
     calls = raw.get("calls")
     if isinstance(calls, dict) and calls:
-        effective_root = repo_root if repo_root is not None else _hash_repo_root.get()
-        if effective_root is None:
-            effective_root = Path.cwd()
         self_name = raw.get("name") if isinstance(raw.get("name"), str) else ""
         seen = _seen | ({self_name} if self_name else set())
         held_calls = {
-            target: _called_agent_hash(target, effective_root, seen)
+            target: _called_agent_hash(target, repo_root, seen)
             for target in sorted(calls)
             if isinstance(target, str)
         }
@@ -791,3 +778,9 @@ def _scan(folder: Path, kind: str, repo_root: Path | None) -> list[AgentDef | Br
 def discover(repo_root: Path | None) -> list[AgentDef | Broken]:
     found = _scan(paths.repo_dir(repo_root), "repo", repo_root) if repo_root else []
     return found + _scan(Path.home() / ".whyline" / "agents", "personal", None)
+
+
+def hash_of(defn: AgentDef) -> str:
+    """``definition_hash`` of the agent's saved file, with its calls read in its own scope."""
+    return definition_hash(defn.path.read_text(encoding="utf-8"),
+                           repo_root=defn.root if defn.kind == "repo" else None)

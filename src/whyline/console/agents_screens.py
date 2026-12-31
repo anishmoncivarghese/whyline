@@ -79,29 +79,28 @@ def changed_called_agents(defn: d.AgentDef, repo_root: Path | None = None) -> li
             accepted_ts = None
 
     changed: list[str] = []
-    with d.hash_context(root):
-        for target in sorted(defn.calls):
+    for target in sorted(defn.calls):
+        try:
+            callee = service.find(target, root)
+        except (service.AgentNotFound, service.Ambiguous):
+            changed.append(target)
+            continue
+        if state.check_hash(conn, callee) == "needs_review":
+            changed.append(target)
+            continue
+        callee_act = state.get(conn, callee.agent_id)
+        if callee_act is not None and callee_act.accepted_at and accepted_at:
+            if callee_act.accepted_at > accepted_at:
+                changed.append(target)
+                continue
+        if accepted_ts is not None:
             try:
-                callee = service.find(target, root)
-            except (service.AgentNotFound, service.Ambiguous):
-                changed.append(target)
-                continue
-            if state.check_hash(conn, callee) == "needs_review":
-                changed.append(target)
-                continue
-            callee_act = state.get(conn, callee.agent_id)
-            if callee_act is not None and callee_act.accepted_at and accepted_at:
-                if callee_act.accepted_at > accepted_at:
+                if callee.path.stat().st_mtime > accepted_ts:
                     changed.append(target)
                     continue
-            if accepted_ts is not None:
-                try:
-                    if callee.path.stat().st_mtime > accepted_ts:
-                        changed.append(target)
-                        continue
-                except OSError:
-                    changed.append(target)
-                    continue
+            except OSError:
+                changed.append(target)
+                continue
     return changed
 
 
@@ -1493,6 +1492,7 @@ _DRAFTED_FIELDS = (
     "instructions",
     "skills",
     "tools",
+    "calls",
     "knowledge",
     "trigger",
     "delivery",
@@ -1501,26 +1501,9 @@ _DRAFTED_FIELDS = (
 
 def _delivery_from_draft(text: str) -> dl.Delivery:
     """Turn a Draft.delivery label back into a Delivery object."""
-    clean = (text or "").strip()
-    if not clean:
-        return dl.Delivery()
-    lower = clean.lower()
-    if lower.startswith("email:"):
-        addr = clean.split(":", 1)[1].strip()
-        return dl.Delivery(email=dl.parse_emails(addr)) if addr else dl.Delivery()
-    if lower.startswith("telegram:"):
-        target = clean.split(":", 1)[1].strip()
-        from whyline.agents import telegram
+    from whyline.agents import draft as agent_draft
 
-        chats = telegram.known_chats()
-        for chat_id, label in chats.items():
-            if target == label or target == str(chat_id):
-                return dl.Delivery(telegram_chat=chat_id, telegram_label=label)
-        return dl.Delivery()
-    if lower.startswith("command:"):
-        cmd = clean.split(":", 1)[1].strip()
-        return dl.Delivery(command=cmd) if cmd else dl.Delivery()
-    return dl.Delivery()
+    return agent_draft.delivery_of(text)
 
 
 def _delivery_label(delivery: dl.Delivery) -> str:
@@ -1535,7 +1518,7 @@ def _delivery_label(delivery: dl.Delivery) -> str:
 
 
 def _missing_tab(sentence: str) -> tuple[str, str]:
-    """Return (tab_id, tab_label) for the Tools tab named in a missing sentence."""
+    """(tab_id, tab_label) for the Tools tab a missing sentence names, or ("", "")."""
     lower = sentence.lower()
     if "credential" in lower:
         return "tl-credentials", "Credentials"
@@ -1543,7 +1526,9 @@ def _missing_tab(sentence: str) -> tuple[str, str]:
         return "tl-knowledge", "Knowledge"
     if "skill" in lower:
         return "tl-skills", "Skills"
-    return "tl-connectors", "Connectors"
+    if "connector" in lower:
+        return "tl-connectors", "Connectors"
+    return "", ""
 
 
 class AgentTemplateScreen(ModalScreen):
@@ -2105,7 +2090,9 @@ class CallPickScreen(ModalScreen):
         return False
 
     def compose(self) -> ComposeResult:
-        discovered = [a for a in d.discover(self._root) if isinstance(a, d.AgentDef)]
+        # A personal agent can't find a repository's agents, so they aren't offered to it.
+        scope = self._root if self._self_kind == "repo" else None
+        discovered = [a for a in d.discover(scope) if isinstance(a, d.AgentDef)]
         by_name: dict[str, list[d.AgentDef]] = {}
         by_ref: dict[str, d.AgentDef] = {}
         for item in discovered:
@@ -2504,10 +2491,12 @@ class NewAgentScreen(ModalScreen):
                  draft=None,
                  pending_draft_id: str | None = None) -> None:
         super().__init__()
+        global _pending_telegram_draft
         self._draft = draft
         self._pending_draft_id: str | None = (
             pending_draft_id if pending_draft_id is not None else _pending_telegram_draft
         )
+        _pending_telegram_draft = None  # held by this form from here on
         if draft is not None:
             if existing is None:
                 existing = draft.defn
@@ -2550,6 +2539,7 @@ class NewAgentScreen(ModalScreen):
         )
         self._edited_fields: set[str] = set()
         self._suppress_edit_track: bool = True
+        self._filled: dict[str, object] = {}
         self._missing_tabs: list[str] = []
         self._redraft_gen: int = 0
         self._redrafting: bool = False
@@ -2764,12 +2754,9 @@ class NewAgentScreen(ModalScreen):
         for idx, sentence in enumerate(items):
             tab_id, tab_label = _missing_tab(sentence)
             self._missing_tabs.append(tab_id)
-            widgets.append(
-                HorizontalGroup(
-                    Static(sentence, markup=False, classes="na-missing-text"),
-                    Button(f"Open {tab_label}", id=f"na-missing-open-{idx}"),
-                )
-            )
+            text = Static(sentence, markup=False, classes="na-missing-text")
+            opener = [Button(f"Open {tab_label}", id=f"na-missing-open-{idx}")] if tab_id else []
+            widgets.append(HorizontalGroup(text, *opener))
         return widgets
 
     def _notes_widgets(self) -> list:
@@ -2809,8 +2796,26 @@ class NewAgentScreen(ModalScreen):
     def _enable_edit_tracking(self) -> None:
         self._suppress_edit_track = False
 
-    def _mark_edited(self, field: str) -> None:
+    @staticmethod
+    def _value_of(widget):
+        return widget.text if isinstance(widget, TextArea) else widget.value
+
+    def _note_filled(self) -> None:
+        """Remember what the form was filled with. A change event can arrive late on a busy
+        computer; one that only repeats these values isn't the user's edit."""
+        self._filled = {
+            widget.id: self._value_of(widget)
+            for kind in (Input, Select, TextArea, Checkbox)
+            for widget in self.query(kind) if widget.id
+        }
+
+    def _only_filled(self, widget) -> bool:
+        return widget.id in self._filled and self._filled[widget.id] == self._value_of(widget)
+
+    def _mark_edited(self, field: str, widget=None) -> None:
         if self._suppress_edit_track or self._draft is None:
+            return
+        if widget is not None and self._only_filled(widget):
             return
         self._edited_fields.add(field)
         if field in self._drafted_fields:
@@ -3385,6 +3390,7 @@ class NewAgentScreen(ModalScreen):
         self.query_one("#na-error", Static).display = False
         if self._existing is None:
             self.query_one("#na-name", Input).focus()
+        self._note_filled()
         self.call_after_refresh(self._enable_edit_tracking)
 
     def on_unmount(self) -> None:
@@ -3405,12 +3411,12 @@ class NewAgentScreen(ModalScreen):
             self._model_changed(event)
         elif select_id == "na-when":
             self._sync_when()
-            self._mark_edited("trigger")
+            self._mark_edited("trigger", event.select)
         elif select_id == "na-every-unit":
             self._sync_when()
-            self._mark_edited("trigger")
+            self._mark_edited("trigger", event.select)
         elif select_id in ("na-telegram", "na-attach", "na-on-failure"):
-            self._mark_edited("delivery")
+            self._mark_edited("delivery", event.select)
         if select_id in _WATCH_IDS:
             self._sync_watch()
         if select_id in _SCHEDULE_IDS:
@@ -3419,22 +3425,22 @@ class NewAgentScreen(ModalScreen):
     def on_input_changed(self, event: "Input.Changed") -> None:
         input_id = event.input.id or ""
         if input_id == "na-name":
-            self._mark_edited("name")
+            self._mark_edited("name", event.input)
         elif input_id == "na-description":
             self._sync_description_warning()
-            self._mark_edited("description")
+            self._mark_edited("description", event.input)
         elif input_id.startswith("na-starter-"):
-            self._mark_edited("starters")
+            self._mark_edited("starters", event.input)
         elif input_id in ("na-email", "na-subject", "na-command"):
-            self._mark_edited("delivery")
+            self._mark_edited("delivery", event.input)
         elif input_id in ("na-on", "na-at", "na-every", "na-folder", "na-from", "na-until", "na-max-runs"):
-            self._mark_edited("trigger")
+            self._mark_edited("trigger", event.input)
         if input_id in _SCHEDULE_IDS:
             self._refresh_schedule_line()
 
     def on_text_area_changed(self, event: "TextArea.Changed") -> None:
         if event.text_area.id == "na-instructions":
-            self._mark_edited("instructions")
+            self._mark_edited("instructions", event.text_area)
 
     def _sync_description_warning(self) -> None:
         try:
@@ -3496,7 +3502,7 @@ class NewAgentScreen(ModalScreen):
             self._sync_model_rows()
         if (event.checkbox.id or "").startswith("na-day-"):
             self._refresh_schedule_line()
-            self._mark_edited("trigger")
+            self._mark_edited("trigger", event.checkbox)
 
     def on_button_pressed(self, event: "Button.Pressed") -> None:
         event.stop()
@@ -4123,9 +4129,8 @@ class NewAgentScreen(ModalScreen):
                     step()
 
             _pending_schedule = (defn, run_steps)
-        if self._pending_draft_id:
-            global _pending_telegram_draft
-            _pending_telegram_draft = self._pending_draft_id
+        global _pending_telegram_draft
+        _pending_telegram_draft = self._pending_draft_id
         self.dismiss(AgentForm(defn, delivery))
 
     def _delivery(self) -> dl.Delivery:
@@ -4325,6 +4330,7 @@ class NewAgentScreen(ModalScreen):
         if gen != self._redraft_gen or not self.is_attached:
             return
         self._redrafting = False
+        keep_set = keep_set | self._edited_fields  # and what was edited while it was drafting
         self._suppress_edit_track = True
         try:
             self._draft = result
@@ -4354,6 +4360,10 @@ class NewAgentScreen(ModalScreen):
                 self._tools = dict(defn.tools)
                 self._limits = dict(defn.limits)
                 self._tools_changed()
+            if "calls" not in keep_set:
+                self._calls = dict(defn.calls)
+                self._refresh_list("#na-calls-list", self._calls_text())
+                self._tools_changed()
             if "trigger" not in keep_set:
                 trig = defn.trigger
                 self.query_one("#na-when", Select).value = trig.kind
@@ -4380,6 +4390,7 @@ class NewAgentScreen(ModalScreen):
                 chat_val = delivery.telegram_chat if delivery.telegram_chat in chats else 0
                 self.query_one("#na-telegram", Select).value = chat_val
                 self.query_one("#na-command", Input).value = delivery.command
+            self._note_filled()
             self._drafted_fields = set(result.drafted) - self._edited_fields
             self._sync_drafted_badges()
             self._rebuild_draft_boxes()
@@ -4430,6 +4441,7 @@ class AgentTestScreen(ModalScreen):
         self._run_folder: Path | None = None
         self._cancel = threading.Event()
         self._test_running = False
+        self._closed = False
         self._pending_item = None
         self._poll_timer = None
 
@@ -4472,6 +4484,7 @@ class AgentTestScreen(ModalScreen):
             self._run_folder = None
 
     def on_unmount(self) -> None:
+        self._closed = True
         self._cancel.set()
         if self._poll_timer is not None:
             self._poll_timer.stop()
@@ -4535,20 +4548,25 @@ class AgentTestScreen(ModalScreen):
                 pass
 
         def work() -> None:
-            result = service.test(
-                self._defn,
-                request=request,
-                progress=progress,
-                run_fn=self._run_fn,
-                cancel_event=cancel,
-                run_folder=folder,
-            )
+            try:
+                result = service.test(
+                    self._defn,
+                    request=request,
+                    progress=progress,
+                    run_fn=self._run_fn,
+                    cancel_event=cancel,
+                    run_folder=folder,
+                )
+            except Exception as problem:  # shown in the pane; must not end the console
+                result = service.TestResult(error=f"The test could not run: {problem}")
             try:
                 self.app.call_from_thread(self._finish_run, result)
             except Exception:
-                pass
+                pass  # the window was closed
+            if self._closed:
+                shutil.rmtree(folder, ignore_errors=True)
 
-        self.app.run_worker(work, thread=True)
+        self.app.run_worker(work, thread=True, exit_on_error=False)
 
     def _finish_run(self, result: service.TestResult) -> None:
         self._test_running = False

@@ -13,7 +13,9 @@ import contextlib
 import io
 import json
 import os
+import signal
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -45,6 +47,9 @@ class Server:
         self.ticked: dict[str, dict] = {}
         self.calls: dict[str, dict] = {}
         self._agent_calls = 0
+        self.unattended = False
+        self.test = False
+        self.cancel = threading.Event()  # set when the CLI that started this server is gone
         self._servers = servers
         self._session_factory = session_factory or (lambda server: mcp.Session(server))
         self._redaction_values = redaction_values
@@ -77,7 +82,26 @@ class Server:
                 self.ticked[f"{item['server']}__{item['tool']}"] = item
         for item in data.get("calls", []):
             if isinstance(item, dict) and item.get("name"):
-                self.calls[str(item["name"])] = item
+                # A tool's name can't hold the ":" of repo:<name> or personal:<name>.
+                self.calls[str(item["name"]).replace(":", "__")] = item
+        self.unattended, self.test = bool(data.get("unattended")), bool(data.get("test"))
+        self._agent_calls = self._calls_made()
+
+    def _calls_made(self) -> int:
+        """Agent calls this run already made: a CLI may start this server more than once."""
+        try:
+            text = (self.folder / "tool-calls.jsonl").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return 0
+        made = 0
+        for line in text.splitlines():
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict) and str(item.get("tool", "")).startswith("agent__"):
+                made += item.get("decision") in ("allowed", "approved")
+        return made
 
     # -- protocol ---------------------------------------------------------
 
@@ -323,11 +347,12 @@ class Server:
         if self._agent_calls >= MAX_AGENT_CALLS:
             return self._text_result(LIMIT_REFUSAL)
         item = self.calls[target]
+        agent_name = str(item["name"])
         started = self._clock()
         decision, error, size, called_run_id = "allowed", "", 0, ""
         req_text = str(arguments.get("request", ""))
         if item.get("permission") == "ask":
-            tool_label = self._approval_tool(f"call {target}")
+            tool_label = self._approval_tool(f"call {agent_name}")
             asked = self._ask(self.folder, tool_label, {"request": req_text})
             decision = {"approved": "approved", "timed out": "timed out"}.get(asked, "denied")
         if decision == "denied":
@@ -338,13 +363,18 @@ class Server:
             from whyline.agents import runner, service
 
             self._agent_calls += 1
-            caller = runner.Caller(agent=self.agent, run_id=self.run_id, depth=self.depth + 1)
+            caller = runner.Caller(agent=self.agent, run_id=self.run_id, depth=self.depth + 1,
+                                   unattended=self.unattended,
+                                   test_folder=self.folder if self.test else None)
             fn = self._call_agent_fn or service.call
             saved_stdin = sys.stdin
             sys.stdin = io.StringIO("")
             try:
                 with contextlib.redirect_stdout(sys.stderr):
-                    result = fn(caller, target, req_text, self.repo_root)
+                    result = fn(caller, agent_name, req_text, self.repo_root,
+                                cancel_event=self.cancel)
+            except Exception as problem:  # the caller must get an answer, not a dead server
+                result = service.CallResult(ok=False, text=f"{agent_name} could not run: {problem}")
             finally:
                 sys.stdin = saved_stdin
             called_run_id = result.run_id
@@ -431,11 +461,46 @@ class Server:
             self._drop(name)
 
 
+def _own_streams():
+    """Keep the protocol's two streams to ourselves: a called agent's steps and CLI are
+    child processes, and would otherwise share them."""
+    stdin = os.fdopen(os.dup(0), "r", encoding="utf-8")
+    stdout = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    os.dup2(2, 1)
+    return stdin, stdout
+
+
+def _watch_parent(cancel: threading.Event) -> None:
+    """Stop a called agent when the CLI that asked for it ends or is stopped."""
+    def stop(_signum, _frame) -> None:
+        cancel.set()
+        raise SystemExit(0)
+
+    try:
+        signal.signal(signal.SIGTERM, stop)
+    except ValueError:  # not the main thread
+        pass
+    parent = os.getppid()
+
+    def watch() -> None:
+        while not cancel.wait(1.0):
+            if os.getppid() != parent:
+                cancel.set()
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def serve(stdin=None, stdout=None, *, environ=None, **options) -> int:
-    stdin = stdin if stdin is not None else sys.stdin
-    stdout = stdout if stdout is not None else sys.stdout
     path = (environ if environ is not None else os.environ).get(ENV_VAR)
     server = Server(Path(path) if path else None, **options)
+    if stdin is None and stdout is None:
+        stdin, stdout = _own_streams()
+        _watch_parent(server.cancel)
+    stdin = stdin if stdin is not None else sys.stdin
+    stdout = stdout if stdout is not None else sys.stdout
     try:
         for line in stdin:
             if not line.strip():
