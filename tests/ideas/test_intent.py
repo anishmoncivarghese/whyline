@@ -477,3 +477,16 @@ def test_do_command_routes_task_and_trailing_args():
     assert _route("do\nmultiline script") == command("do", ("multiline", "script"))
     assert _route("/do") == command("do", ())
     assert _route("do") == command("do", ())
+
+
+def test_tidy_callback_routes_and_rejects_bad_parts():
+    from whyline.ideas import intent
+
+    assert route("", "tidy:keep:2026-12-31:0:abcd2345", open_question=None) == intent.tidy(
+        "keep", "2026-12-31", 0, "abcd2345"
+    )
+    assert route("", "tidy:drop:2026-12-31:2:ABCD2345", open_question=None) == intent.tidy(
+        "drop", "2026-12-31", 2, "abcd2345"
+    )
+    assert route("", "tidy:bogus:2026-12-31:0:abcd2345", open_question=None).kind == "free"
+    assert route("", "tidy:keep:bad-day:0:abcd2345", open_question=None).kind == "free"

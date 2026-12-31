@@ -2623,3 +2623,17 @@ def test_a_message_with_an_open_question_is_still_an_answer(
     bot.handle(conn, _message("more detail", update_id=2, message_id=6))
     assert calls == ["score"]
     assert conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0
+
+
+def test_stale_tidy_tap_answers_out_of_date(conn, token):
+    bot.handle(
+        conn,
+        {
+            "id": 99,
+            "chat_id": CHAT,
+            "message_id": 12,
+            "callback_data": "tidy:keep:2026-12-31:0:deadbeef",
+            "handled": 0,
+        },
+    )
+    assert _outbox(conn, "message")[-1]["text"] == bot.REQUEST_OUT_OF_DATE

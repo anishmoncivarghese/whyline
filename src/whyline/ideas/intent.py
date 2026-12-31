@@ -76,8 +76,10 @@ _TIMEOUTS = frozenset({"15", "30", "45", "60", "none"})
 _IDEA_PREFIXES = ("idea:", "💡")
 
 _ID = re.compile(r"^[0-9]+$")
+_DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _REQ_CODE = re.compile(r"^[A-Za-z0-9]+$")
 _REQ_ACTIONS = frozenset({"ok", "no"})
+_TIDY_ACTIONS = frozenset({"keep", "skip", "drop", "leave"})
 _SETTING_LINE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)\s*:\s*(.*)$")
 _SPLIT = re.compile(r"[\s,]+")
 _ALNUM = re.compile(r"[A-Za-z0-9]")
@@ -130,6 +132,8 @@ class Intent:
     request_id: int | None = None
     code: str = ""
     hint: str = ""
+    day: str = ""
+    index: int | None = None
 
 
 def capture(text: str) -> Intent:
@@ -158,6 +162,10 @@ def free(text: str) -> Intent:
 
 def request(name: str, request_id: int, code: str) -> Intent:
     return Intent(kind="request", name=name, request_id=request_id, code=code)
+
+
+def tidy(name: str, day: str, index: int, code: str) -> Intent:
+    return Intent(kind="tidy", name=name, day=day, index=index, code=code)
 
 
 def normalise_agent(word: str) -> str | None:
@@ -222,6 +230,17 @@ def _token(word: str) -> str:
 
 def _callback(data: str) -> Intent | None:
     parts = data.split(":")
+    if len(parts) == 5 and parts[0] == "tidy":
+        _, name, day_s, idx_s, code = parts
+        if name not in _TIDY_ACTIONS:
+            return None
+        if _DAY.fullmatch(day_s) is None:
+            return None
+        if _ID.fullmatch(idx_s) is None:
+            return None
+        if _REQ_CODE.fullmatch(code) is None:
+            return None
+        return tidy(name, day_s, int(idx_s), code.lower())
     if len(parts) == 4 and parts[0] == "req":
         _, name, request_s, code = parts
         if name not in _REQ_ACTIONS:

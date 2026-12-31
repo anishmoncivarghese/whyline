@@ -25,7 +25,7 @@ import sys
 from datetime import datetime, timedelta
 
 from whyline import filelock
-from whyline.ideas import notes, paths, reminders, requests as assistant_requests, store
+from whyline.ideas import notes, paths, reminders, requests as assistant_requests, store, tidy
 from whyline.processes import windows_pid_alive
 
 ENABLED_KEY = "enabled"
@@ -206,6 +206,7 @@ def run_once(
     waiting_sync=None,
     request_spawn=None,
     turn_spawn=None,
+    tidy_spawn=None,
     forever: bool = False,
 ) -> None:
     """One scheduler pass. Returns immediately when the inbox is off.
@@ -238,6 +239,7 @@ def run_once(
     turn_spawn = turn_spawn or (
         spawn if supplied_spawn is not None else _spawn_turn
     )
+    tidy_spawn = tidy_spawn or _spawn_tidy
     pid_alive = pid_alive or _pid_alive
     stop = stop or _stop
     conn = store.connect()
@@ -254,6 +256,7 @@ def run_once(
             spawn=spawn,
             request_spawn=request_spawn,
             turn_spawn=turn_spawn,
+            tidy_spawn=tidy_spawn,
             poll=poll,
             handle=handle,
             flush=flush,
@@ -280,6 +283,7 @@ def _poll_while_in_use(
     pid_alive,
     stop,
     turn_spawn=None,
+    tidy_spawn=None,
     watch=None,
     waiting_sync=None,
     forever: bool = False,
@@ -335,6 +339,7 @@ def _poll_while_in_use(
             moment = clock()
             reminders.queue_due(conn, moment)
             _trim_notes(conn, moment)
+            _start_tidy(conn, moment, tidy_spawn or _spawn_tidy)
             _recover(conn, moment, pid_alive, stop)
             _recover_requests(conn, moment, pid_alive, stop)
             _start_one(conn, moment, spawn)
@@ -426,6 +431,25 @@ def _trim_notes(conn: sqlite3.Connection, moment: datetime) -> None:
         log.exception("notes trim failed")
         return
     _kv_set(conn, NOTES_TRIM_KEY, today_str)
+
+
+def _start_tidy(conn: sqlite3.Connection, moment: datetime, tidy_spawn) -> None:
+    target = tidy.tidy_at(conn)
+    if target is None:
+        return
+    today = moment.date()
+    today_str = today.isoformat()
+    if _kv(conn, tidy.TIDY_LAST_DAY_KEY) == today_str:
+        return
+    if (moment.hour, moment.minute) < target:
+        return
+    if not notes.read(today):
+        return
+    _kv_set(conn, tidy.TIDY_LAST_DAY_KEY, today_str)
+    try:
+        tidy_spawn(today_str)
+    except Exception:
+        log.exception("tidy spawn failed")
 
 
 def _research(conn, moment: datetime, pid_alive) -> None:
@@ -1650,11 +1674,15 @@ def _spawn_turn(turn_id: int) -> int:
     return _spawn_detached("turn", turn_id)
 
 
+def _spawn_tidy(day_str: str) -> int:
+    return _spawn_detached("tidy-run", day_str)
+
+
 def _spawn_request(request_id: int) -> int:
     return _spawn_detached("request", request_id)
 
 
-def _spawn_detached(name: str, ident: int) -> int:
+def _spawn_detached(name: str, ident: int | str) -> int:
     command = [sys.executable, "-m", "whyline", "idea", name, str(ident)]
     options: dict = {
         "stdin": subprocess.DEVNULL,

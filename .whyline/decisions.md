@@ -59172,3 +59172,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 3e8bbddb3f05425385b8faa64b8b5b56 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T10:58:17.637Z"} -->
+
+## 2026-12-31 — Share one 24h confirm code per tidy item and match drops by line text
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** MEM-3
+
+**Because:** Consuming one code on Keep/Drop automatically invalidates its paired Skip/Leave button without extra state, 24h TTL survives overnight until morning, and matching drops by exact line text prevents earlier drops from shifting later line numbers
+
+**Rejected:**
+
+- Separate codes per button — tapping Keep would leave Skip valid until checked against item status; drop by line number — earlier drops shift later indices
+
+**Files:** src/whyline/ideas/tidy.py
+
+<!-- whyline-event: 71d09b15d0e1432cbf93f8c1a707f74e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T11:10:20.808Z"} -->
+
+## 2026-12-31 — MEM-3 passes testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** MEM-3
+
+**Because:** All nine suite parts exit 0; real tmp_path run (real SQLite, CLI tidy-run subprocess, button taps, worker gate) behaved as specified: limits, dedupe, redaction, one-line facts, callback_data <=64 bytes, drops matched by text after an earlier drop, stale tap refused, run once per day after tidy_at
+
+**Files:** src/whyline/ideas/tidy.py
+
+<!-- whyline-event: 21db3aff975d4e2d9cb2ebfdd6d672cd -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T11:26:39.581Z"} -->
+
+## 2026-12-31 — Approve MEM-3 nightly tidy-up
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** MEM-3
+
+**Because:** Diff matches the task: propose limits/dedupe/redaction, 24h confirm codes shared per item, drops matched by text, detached tidy-run spawned after marking the day, runs at first pass after tidy_at, stale tap refused, callback_data under 64 bytes; all nine suite parts exit 0. Minor nits accepted: duplicate 'from datetime import date' lines in tests, a drop whose line is already gone still shows Dropped
+
+**Files:** src/whyline/ideas/tidy.py
+
+<!-- whyline-event: cca51c4eee9645f19fd65f5869bf44ca -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T11:41:55.300Z"} -->

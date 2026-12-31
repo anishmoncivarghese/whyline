@@ -1584,6 +1584,7 @@ def test_time_advances_after_polling_when_now_is_passed(conn, monkeypatch):
 
 
 def test_summarise_request_note_never_includes_forwarded_text(conn, monkeypatch, tmp_path):
+    from datetime import date
     from whyline.ideas import notes, summarise
 
     req = requests.create(
@@ -1619,6 +1620,7 @@ def test_summarise_request_note_never_includes_forwarded_text(conn, monkeypatch,
 
 
 def test_worker_trims_old_notes_once_per_day(conn, monkeypatch):
+    from datetime import date
     from datetime import date
     from whyline.ideas import notes
 
@@ -1659,3 +1661,31 @@ def test_worker_trims_old_notes_once_per_day(conn, monkeypatch):
     assert calls == [(date(2026, 12, 31), 180), (date(2027, 1, 1), 180)]
 
 
+
+
+def test_worker_skips_tidy_before_tidy_at(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("WHYLINE_IDEAS_HOME", str(tmp_path / "ideas"))
+    conn = store.connect()
+    try:
+        with store._txn(conn):
+            conn.execute(
+                "INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)",
+                (worker.ENABLED_KEY, "on"),
+            )
+    finally:
+        conn.close()
+    from datetime import date
+    from whyline.ideas import notes
+
+    notes.add(date(2026, 12, 31), datetime(2026, 12, 31, 10, 0), "q", "chat", "ok")
+    spawned = []
+    worker.run_once(
+        clock=lambda: datetime(2026, 12, 31, 20, 0, 0),
+        poll=lambda _db, timeout=0: 0,
+        handle=lambda _db, _row: None,
+        flush=lambda _db: 0,
+        tidy_spawn=lambda day_s: spawned.append(day_s) or 1,
+    )
+    assert spawned == []

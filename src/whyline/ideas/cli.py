@@ -135,6 +135,9 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     turn = sub.add_parser("turn")  # no help=: argparse then hides it from --help
     turn.add_argument("turn_id", type=int)
 
+    tidy_run = sub.add_parser("tidy-run")  # hidden from --help
+    tidy_run.add_argument("day")
+
     remind = sub.add_parser("remind", help="List or cancel reminders")
     remind_sub = remind.add_subparsers(dest="idea_remind_command", required=True)
     remind_sub.add_parser("list", help="List pending reminders")
@@ -1232,6 +1235,17 @@ def cmd_turn(args: argparse.Namespace) -> int:
     return turn.run(int(args.turn_id))
 
 
+def cmd_tidy_run(args: argparse.Namespace) -> int:
+    from whyline.ideas import tidy
+
+    conn = store.connect()
+    try:
+        tidy.run_day(conn, args.day)
+    finally:
+        conn.close()
+    return 0
+
+
 def _id_count(raw: str | None) -> int:
     if not raw:
         return 0
@@ -2111,6 +2125,7 @@ _COMMANDS = {
     "work": cmd_work,
     "request": cmd_request,
     "turn": cmd_turn,
+    "tidy-run": cmd_tidy_run,
     "remind": cmd_remind,
     "repos": cmd_repos,
     "worktrees": cmd_worktrees,

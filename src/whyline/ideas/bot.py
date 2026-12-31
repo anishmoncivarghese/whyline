@@ -544,6 +544,8 @@ def _dispatch(
         _action(conn, row, routed, run_fn, http=http)
     elif kind == "request":
         _request_tap(conn, row, routed)
+    elif kind == "tidy":
+        _tidy_tap(conn, row, routed, http=http, now=now)
     elif kind == "command":
         _command(conn, row, routed, http=http, now=now)
     elif kind == "settings":
@@ -557,6 +559,67 @@ def _dispatch(
         _free(conn, row, routed, run_fn)
     else:
         _say(conn, row, "Send an idea, or /help.")
+
+
+def _tidy_tap(
+    conn,
+    row,
+    routed: intent.Intent,
+    *,
+    http=None,
+    now: datetime | None = None,
+) -> None:
+    from whyline.ideas import tidy
+
+    chat_id = int(_field(row, "chat_id"))
+    if routed.index is None or not routed.day or not routed.code:
+        _say(conn, row, REQUEST_OUT_OF_DATE)
+        return
+    ok, updated, chat_codes = tidy.apply_tap(
+        conn,
+        action=routed.name,
+        day=routed.day,
+        index=routed.index,
+        code=routed.code,
+        chat_id=chat_id,
+        now=now,
+    )
+    if not ok or updated is None:
+        _say(conn, row, REQUEST_OUT_OF_DATE)
+        return
+    new_text = tidy.render_card_text(updated)
+    new_keyboard = tidy.build_keyboard(updated, chat_codes)
+    message_id = _message_id(row)
+    if message_id is not None:
+        token = telegram.token_get()
+        if token:
+            _ignore_edit(
+                lambda: telegram.edit_message_text(
+                    token,
+                    chat_id,
+                    message_id,
+                    new_text,
+                    http=http,
+                    sleep=_no_sleep,
+                )
+            )
+            _ignore_edit(
+                lambda: telegram.edit_reply_markup(
+                    token,
+                    chat_id,
+                    message_id,
+                    {"inline_keyboard": new_keyboard},
+                    http=http,
+                    sleep=_no_sleep,
+                )
+            )
+        payload = json.dumps(new_keyboard, ensure_ascii=False) if new_keyboard else None
+        with store._txn(conn):
+            conn.execute(
+                "UPDATE outbox SET text = ?, buttons_json = ? "
+                "WHERE chat_id = ? AND tg_message_id = ?",
+                (new_text, payload, chat_id, message_id),
+            )
 
 
 def _capture(conn, row, routed: intent.Intent) -> store.Idea:
