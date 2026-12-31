@@ -191,7 +191,7 @@ Rules every task keeps:
 - Trigger text can't change the action or its allowlisted arguments. TRG-2, `test_trigger_text_is_only_data`.
 - A trigger fired twice within 60 seconds runs once. TRG-2, `test_trigger_rate_limit`.
 
-- [ ] TRG-1: Trigger definitions
+- [x] TRG-1: Trigger definitions
   Create `src/whyline/ideas/triggers.py` and `tests/ideas/test_triggers.py`. Edit `src/whyline/ideas/store.py` (schema) and its tests.
   1. A `triggers` table as the next schema version: `name` (primary key, `^[a-z][a-z0-9-]{0,39}$`), `source` (`script` or `gate`), `gate`, `gate_args` (JSON), `every_minutes`, `action`, `args` (JSON), `chat_id`, `enabled`, `gate_state` (JSON), `last_fired`, `fired_today`, `dropped`, `created`.
   2. `triggers.save(conn, *, name, source, action, args, chat_id, gate="", gate_args=None, every_minutes=15) -> Trigger`. It validates:
