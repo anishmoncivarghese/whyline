@@ -598,3 +598,31 @@ def test_the_reason_for_a_usage_limit_names_the_reset_time(conn, tmp_path, monke
     assert text.startswith("Couldn't read this now (")
     assert "out of usage until" in text
     assert router  # decide ran for real
+
+
+def test_turn_writes_one_daily_note_line(conn, monkeypatch):
+    from whyline.ideas import notes
+
+    _route_to(monkeypatch, "idea")
+    made = _queue(conn, 1)
+    assert turn.run(made["id"], conn=conn, flush=lambda _c: 0) == 0
+    days = notes.days()
+    assert len(days) == 1
+    lines = notes.read(days[0])
+    assert len(lines) == 1
+    assert "idea · use grok to implement → saved as idea" in lines[0]
+
+
+def test_turn_note_failure_never_fails_the_turn(conn, monkeypatch):
+    from whyline.ideas import notes
+
+    _route_to(monkeypatch, "idea")
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(notes, "add", broken)
+    made = _queue(conn, 1)
+    assert turn.run(made["id"], conn=conn, flush=lambda _c: 0) == 0
+    assert _states(conn) == {1: "done"}
+

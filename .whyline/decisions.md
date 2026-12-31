@@ -59086,3 +59086,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 65c1af97b4d746d59353914031612258 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T03:21:44.698Z"} -->
+
+## 2026-12-31 — Append daily notes with a single O_APPEND os.write and redact via ledgerops.redact
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** MEM-1
+
+**Because:** turn and request processes can append concurrently, and ledgerops.redact already masks tokens, passwords, and emails
+
+**Rejected:**
+
+- security.secrets.scan_text — only returns a masked preview rather than redacting full text
+
+**Files:** src/whyline/ideas/notes.py
+
+<!-- whyline-event: 6fa11452ec924fdfb76163d0d2e3c949 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T09:39:49.561Z"} -->
+
+## 2026-12-31 — MEM-1 passed testing: notes add/read/days/trim/remove_line, turn and request notes, daily trim all behave
+
+**Actor:** claude
+**Role:** tester
+**Task:** MEM-1
+
+**Because:** targeted tests pass (74), a real run in tmp_path redacted tokens/passwords/emails, cut long text, kept modes 0600/0700, trimmed old files and wrote notes_last_trim in a real SQLite db; all nine suite parts exit 0
+
+**Files:** src/whyline/ideas/notes.py
+
+<!-- whyline-event: 6458d69500ff451e9afea747be88a663 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T09:58:44.513Z"} -->
+
+## 2026-12-31 — MEM-1 approved: daily notes, turn outcomes from _route, one request-note helper in worker.request, daily trim
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** MEM-1
+
+**Because:** diff matches the task: ledgerops.redact, O_APPEND single write, modes 0600/0700, outcomes returned from _route, note failures logged not raised, summarise wording never includes text; targeted tests and all nine suite parts pass
+
+**Files:** src/whyline/ideas/notes.py
+
+<!-- whyline-event: d561948f2cde4bfe95460f446ce8d8fe -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T10:15:04.557Z"} -->

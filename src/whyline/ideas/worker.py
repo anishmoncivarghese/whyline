@@ -25,7 +25,7 @@ import sys
 from datetime import datetime, timedelta
 
 from whyline import filelock
-from whyline.ideas import paths, reminders, requests as assistant_requests, store
+from whyline.ideas import notes, paths, reminders, requests as assistant_requests, store
 from whyline.processes import windows_pid_alive
 
 ENABLED_KEY = "enabled"
@@ -36,6 +36,7 @@ CATCH_UP = (
 )
 LAST_TICK_KEY = "last_tick_at"
 LAST_POLL_KEY = "last_poll"
+NOTES_TRIM_KEY = "notes_last_trim"
 _CAFFEINATE = "/usr/bin/caffeinate"
 # A gap this long is the Mac having been asleep or off, not a slow poll.
 _AWAY = timedelta(minutes=10)
@@ -333,6 +334,7 @@ def _poll_while_in_use(
             # poll, repeated while a job looks live, runs far past that instant.
             moment = clock()
             reminders.queue_due(conn, moment)
+            _trim_notes(conn, moment)
             _recover(conn, moment, pid_alive, stop)
             _recover_requests(conn, moment, pid_alive, stop)
             _start_one(conn, moment, spawn)
@@ -411,6 +413,19 @@ def _research_live(conn) -> bool:
         isinstance(item, dict) and item.get("state") == "watching"
         for item in data.values()
     )
+
+
+def _trim_notes(conn: sqlite3.Connection, moment: datetime) -> None:
+    today = moment.date()
+    today_str = today.isoformat()
+    if _kv(conn, NOTES_TRIM_KEY) == today_str:
+        return
+    try:
+        notes.trim(today, notes.keep_days(conn))
+    except Exception:
+        log.exception("notes trim failed")
+        return
+    _kv_set(conn, NOTES_TRIM_KEY, today_str)
 
 
 def _research(conn, moment: datetime, pid_alive) -> None:
@@ -572,61 +587,112 @@ def request(request_id: int) -> int:
             )
             if claimed.rowcount != 1:
                 return 0
-        if row["action"] == "ask_repo":
-            return _run_ask_request(conn, row)
-        if row["action"] == "summarise":
-            return _run_summarise_request(conn, row)
-        if row["action"] == "research":
-            return _run_research_request(conn, row)
-        if row["action"] == "do_task":
-            return _run_do_task_request(conn, row)
-        if row["action"] == "draft_agent":
-            return _run_draft_agent_request(conn, row)
-        if row["action"] != "run_agent":
-            error = f"unknown request action {row['action']}"
-            assistant_requests.finish(conn, request_id, error=error)
-            _notify_request(conn, row, error)
-            _flush(conn)
-            return 1
-        name = _request_agent(row)
-        if name == "agent":
-            error = "run request has no saved agent name"
-            assistant_requests.finish(conn, request_id, error=error)
-            _notify_request(conn, row, error)
-            _flush(conn)
-            return 1
-        try:
-            record = _run_remote_agent(name, request=_request_text(row))
-        except Exception as exc:
-            error = " ".join(str(exc).split()) or "the run did not finish"
-            assistant_requests.finish(conn, request_id, error=error)
-            _notify_request(conn, row, f"{name}: failed — {error}")
-            _flush(conn)
-            return 1
-        run_id = getattr(record, "run_id", "")
-        # The run ledger owns the actual private path. Keeping its stable id
-        # here avoids reopening (and chmodding) that directory just to refer
-        # to a result the agent service has already recorded.
-        result_path = str(run_id) if run_id else None
-        reason = " ".join(str(record.reason or "").split())
-        outcome = str(record.outcome or "failed")
-        text = f"{name}: {outcome}"
-        if reason:
-            text += f" — {reason}"
-        if outcome.startswith("succeeded"):
-            assistant_requests.finish(conn, request_id, result_path=result_path)
-            code = 0
-        else:
-            error = _request_error(reason or outcome)
-            assistant_requests.finish(
-                conn, request_id, result_path=result_path, error=error
-            )
-            code = 1
-        _notify_request(conn, row, text)
-        _flush(conn)
+        code = _run_request(conn, row)
+        _record_request_note(conn, request_id)
         return code
     finally:
         conn.close()
+
+
+def _run_request(conn: sqlite3.Connection, row) -> int:
+    request_id = int(row["id"])
+    if row["action"] == "ask_repo":
+        return _run_ask_request(conn, row)
+    if row["action"] == "summarise":
+        return _run_summarise_request(conn, row)
+    if row["action"] == "research":
+        return _run_research_request(conn, row)
+    if row["action"] == "do_task":
+        return _run_do_task_request(conn, row)
+    if row["action"] == "draft_agent":
+        return _run_draft_agent_request(conn, row)
+    if row["action"] != "run_agent":
+        error = f"unknown request action {row['action']}"
+        assistant_requests.finish(conn, request_id, error=error)
+        _notify_request(conn, row, error)
+        _flush(conn)
+        return 1
+    name = _request_agent(row)
+    if name == "agent":
+        error = "run request has no saved agent name"
+        assistant_requests.finish(conn, request_id, error=error)
+        _notify_request(conn, row, error)
+        _flush(conn)
+        return 1
+    try:
+        record = _run_remote_agent(name, request=_request_text(row))
+    except Exception as exc:
+        error = " ".join(str(exc).split()) or "the run did not finish"
+        assistant_requests.finish(conn, request_id, error=error)
+        _notify_request(conn, row, f"{name}: failed — {error}")
+        _flush(conn)
+        return 1
+    run_id = getattr(record, "run_id", "")
+    # The run ledger owns the actual private path. Keeping its stable id
+    # here avoids reopening (and chmodding) that directory just to refer
+    # to a result the agent service has already recorded.
+    result_path = str(run_id) if run_id else None
+    reason = " ".join(str(record.reason or "").split())
+    outcome = str(record.outcome or "failed")
+    text = f"{name}: {outcome}"
+    if reason:
+        text += f" — {reason}"
+    if outcome.startswith("succeeded"):
+        assistant_requests.finish(conn, request_id, result_path=result_path)
+        code = 0
+    else:
+        error = _request_error(reason or outcome)
+        assistant_requests.finish(
+            conn, request_id, result_path=result_path, error=error
+        )
+        code = 1
+    _notify_request(conn, row, text)
+    _flush(conn)
+    return code
+
+
+def _request_note_asked(row) -> str:
+    action = str(row["action"] or "request")
+    if action == "summarise":
+        return "summarised a forwarded message"
+    try:
+        args = json.loads(row["args_json"] or "{}")
+    except (json.JSONDecodeError, TypeError):
+        args = {}
+    if not isinstance(args, dict):
+        args = {}
+    if action == "ask_repo":
+        return str(args.get("question") or args.get("repo") or action)
+    if action == "research":
+        return str(args.get("question") or action)
+    if action == "do_task":
+        repo = str(args.get("repo") or "").strip()
+        task_id = str(args.get("task") or args.get("task_id") or "").strip()
+        return f"{repo} {task_id}".strip() or action
+    if action == "draft_agent":
+        return str(args.get("description") or action)
+    if action == "run_agent":
+        return _request_text(row) or _request_agent(row) or action
+    return action
+
+
+def _record_request_note(conn: sqlite3.Connection, request_id: int) -> None:
+    try:
+        row = conn.execute(
+            "SELECT * FROM requests WHERE id = ?", (request_id,)
+        ).fetchone()
+        if row is None or row["state"] not in ("done", "failed"):
+            return
+        action = str(row["action"] or "request")
+        asked = _request_note_asked(row)
+        if row["state"] == "done":
+            outcome = "done"
+        else:
+            outcome = f"failed: {row['error'] or 'unknown error'}"
+        now = datetime.now()
+        notes.add(now.date(), now, asked, action, outcome)
+    except Exception:
+        log.exception("could not write daily note for request %s", request_id)
 
 
 def _request_error(detail: str) -> str:

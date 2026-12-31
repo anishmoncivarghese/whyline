@@ -1582,3 +1582,80 @@ def test_time_advances_after_polling_when_now_is_passed(conn, monkeypatch):
     ).fetchone()
     assert saved["state"] == "sent"
 
+
+def test_summarise_request_note_never_includes_forwarded_text(conn, monkeypatch, tmp_path):
+    from whyline.ideas import notes, summarise
+
+    req = requests.create(
+        conn,
+        channel="telegram",
+        actor=str(CHAT),
+        chat_id=CHAT,
+        action="summarise",
+        args={"subject": "Private Subject", "text": "Confidential forwarded body"},
+        proposed_by="user",
+    )
+    conn.execute("UPDATE requests SET state = 'running' WHERE id = ?", (req.id,))
+
+    out_path = tmp_path / "summary.md"
+    out_path.write_text("ok", encoding="utf-8")
+    monkeypatch.setattr(
+        summarise,
+        "run",
+        lambda _conn, _id, _text, subject="": SimpleNamespace(
+            path=out_path, reply_text="Short summary", telegram_messages=["Short summary"]
+        ),
+    )
+    monkeypatch.setattr(worker, "_flush", lambda _c: 0)
+
+    assert worker.request(req.id) == 0
+    days = notes.days()
+    assert len(days) == 1
+    lines = notes.read(days[0])
+    assert len(lines) == 1
+    assert "summarise · summarised a forwarded message → done" in lines[0]
+    assert "Confidential forwarded body" not in lines[0]
+    assert "Private Subject" not in lines[0]
+
+
+def test_worker_trims_old_notes_once_per_day(conn, monkeypatch):
+    from datetime import date
+    from whyline.ideas import notes
+
+    _enable(conn)
+    calls = []
+    monkeypatch.setattr(notes, "trim", lambda today, keep: calls.append((today, keep)) or 0)
+
+    current = [datetime(2026, 12, 31, 9, 0, 0)]
+    worker.run_once(
+        clock=lambda: current[0],
+        poll=lambda _db, timeout=0: 0,
+        handle=lambda _db, _row: None,
+        flush=lambda _db: 0,
+        spawn=lambda _job_id: 4242,
+        pid_alive=lambda _pid: False,
+        stop=lambda _pid: None,
+    )
+    worker.run_once(
+        clock=lambda: datetime(2026, 12, 31, 15, 0, 0),
+        poll=lambda _db, timeout=0: 0,
+        handle=lambda _db, _row: None,
+        flush=lambda _db: 0,
+        spawn=lambda _job_id: 4242,
+        pid_alive=lambda _pid: False,
+        stop=lambda _pid: None,
+    )
+    assert calls == [(date(2026, 12, 31), 180)]
+
+    worker.run_once(
+        clock=lambda: datetime(2027, 1, 1, 9, 0, 0),
+        poll=lambda _db, timeout=0: 0,
+        handle=lambda _db, _row: None,
+        flush=lambda _db: 0,
+        spawn=lambda _job_id: 4242,
+        pid_alive=lambda _pid: False,
+        stop=lambda _pid: None,
+    )
+    assert calls == [(date(2026, 12, 31), 180), (date(2027, 1, 1), 180)]
+
+

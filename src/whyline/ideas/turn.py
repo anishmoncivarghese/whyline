@@ -9,13 +9,17 @@ While it runs the child shows typing, and after a short delay a
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import threading
 import time
+from datetime import datetime
 
 from whyline.agents import telegram
-from whyline.ideas import confirm, feedback, intent, store
+from whyline.ideas import confirm, feedback, intent, notes, store
+
+log = logging.getLogger(__name__)
 
 TYPING_SECONDS = 4.0
 RETRY_PREFIX = "turn:retry:"
@@ -149,7 +153,7 @@ def handle_facts_tap(conn, data: str, chat_id: int) -> str | None:
     return _start_research(conn, chat_id, question, depth, idea_id=idea.id, brainstorm_after=True)
 
 
-def _ask_card(conn, row, routed: intent.Intent, run_fn) -> None:
+def _ask_card(conn, row, routed: intent.Intent, run_fn) -> bool:
     """Unclear message: ask what to do. Nothing is captured or requested yet."""
     from whyline.ideas import bot
 
@@ -157,7 +161,7 @@ def _ask_card(conn, row, routed: intent.Intent, run_fn) -> None:
     turn_id = _turn_id(conn, row)
     if turn_id is None:
         bot.free_turn(conn, row, routed, run_fn)
-        return
+        return False
     code = confirm.issue(
         conn, scope=ASK_SCOPE, subject=f"ask:{turn_id}", actor=str(chat_id)
     )
@@ -170,6 +174,7 @@ def _ask_card(conn, row, routed: intent.Intent, run_fn) -> None:
     lines = routed.text.strip().splitlines()
     first = lines[0].strip()[:100] if lines else ""
     bot._say(conn, row, f"What should I do with this?\n\n{first}", [cells])
+    return True
 
 
 def handle_ask_tap(conn, data: str, chat_id: int) -> str | None:
@@ -458,7 +463,7 @@ def _drop_unread(conn, row, route: str) -> None:
     bot._kv_put(conn, f"{UNREAD_KEY}{-int(update_id)}", "")
 
 
-def _do_task(conn, row, decided, allowed) -> None:
+def _do_task(conn, row, decided, allowed) -> str:
     from whyline.ideas import actions, assistant, bot
 
     chat_id = int(bot._field(row, "chat_id"))
@@ -479,29 +484,35 @@ def _do_task(conn, row, decided, allowed) -> None:
         actor=str(chat_id),
     )
     bot.deliver_proposal(conn, row, idea, proposal)
+    if proposal.request is not None and proposal.request.state == "waiting_tap":
+        return "waiting for a tap"
+    if proposal.error:
+        return f"failed: {one_line(proposal.error)}"
+    return "done"
 
 
-def _forced(conn, row, routed, decided, forced: str, allowed) -> None:
+def _forced(conn, row, routed, decided, forced: str, allowed) -> tuple[str, str]:
     """The user settled an unclear message: run it as they said."""
     from whyline.ideas import bot, router
 
     if forced == "task":
         if decided.route != "task" or decided.error:
             bot._say(conn, row, CANT_DO)
-            return
-        _do_task(conn, row, decided, allowed)
+            return ("task", "done")
+        outcome = _do_task(conn, row, decided, allowed)
         router.add_example(conn, routed.text, "task")
-        return
+        return ("task", outcome)
     if decided.error:
         bot._say(conn, row, decided.error)
-        return
+        return ("question", f"failed: {one_line(decided.error)}")
     text = decided.reply.strip() or "I don't have an answer for that."
     note = router.footer(decided)
     bot._say(conn, row, f"{text}\n\n{note}" if note else text)
     router.add_example(conn, routed.text, "question")
+    return ("question", "done")
 
 
-def _brainstorm(conn, row, routed: intent.Intent, decided) -> None:
+def _brainstorm(conn, row, routed: intent.Intent, decided) -> str:
     from whyline.ideas import bot, router
 
     mode = router.facts(conn) if decided.needs_facts else "brainstorm"
@@ -510,7 +521,7 @@ def _brainstorm(conn, row, routed: intent.Intent, decided) -> None:
             conn, row, routed, decided, FACTS_ASK,
             (("Research", "r"), ("Brainstorm", "b"), ("Both", "o")), routed.text, "quick",
         ):
-            return
+            return "asked what to do"
         mode = "brainstorm"
     idea = bot._capture(conn, row, routed)
     if mode == "both":
@@ -519,12 +530,13 @@ def _brainstorm(conn, row, routed: intent.Intent, decided) -> None:
             idea_id=idea.id, brainstorm_after=True,
         )
         if problem is None:
-            return
+            return "done"
         bot._say(conn, row, problem)
     bot._open_brainstorm(conn, row, store.get(conn, idea.id) or idea)
+    return "done"
 
 
-def _research(conn, row, routed: intent.Intent, decided) -> None:
+def _research(conn, row, routed: intent.Intent, decided) -> str:
     from whyline.ideas import bot, router
 
     question = str(decided.fields.get("question") or "").strip() or routed.text
@@ -533,21 +545,23 @@ def _research(conn, row, routed: intent.Intent, decided) -> None:
         problem = _start_research(conn, int(bot._field(row, "chat_id")), question, depth)
         if problem:
             bot._say(conn, row, problem)
-        return
+        return "done"
     text = decided.reply.strip() or "This looks like something to look up."
     note = router.footer(decided)
     text = f"{text}\n\n{note}" if note else text
     if not _facts_card(conn, row, routed, decided, text, ((RESEARCH_THIS, "s"),), question, depth):
         bot._say(conn, row, text)
+        return "done"
+    return "asked what to do"
 
 
-def _route(conn, row, routed: intent.Intent, run_fn) -> None:
+def _route(conn, row, routed: intent.Intent, run_fn) -> tuple[str, str]:
     """Place one message: an idea shortcut stays local, the rest asks the router."""
     from whyline.ideas import assistant, bot, router
 
     if routed.kind == "capture":
         bot._capture(conn, row, routed)
-        return
+        return ("idea", "saved as idea")
     chat_id = int(bot._field(row, "chat_id"))
     allowed = assistant.allowlist(conn)
     update_id = bot._field(row, "update_id")
@@ -581,35 +595,43 @@ def _route(conn, row, routed: intent.Intent, run_fn) -> None:
         seconds=time.monotonic() - started,
     )
     if forced:
-        _forced(conn, row, routed, decided, forced, allowed)
-        return
+        return _forced(conn, row, routed, decided, forced, allowed)
     route = decided.route
     if route == "unclear" and decided.error and decided.skipped and not decided.agent:
         _keep_unread(conn, row, routed, decided.error)
-        return
+        return ("unclear", "saved as idea")
     if route not in ("idea", "unclear") and not decided.error:
         _drop_unread(conn, row, route)
     if route == "unclear" and not decided.error:
-        _ask_card(conn, row, routed, run_fn)
-        return
+        asked = _ask_card(conn, row, routed, run_fn)
+        return ("unclear", "asked what to do" if asked else "done")
     if route == "unclear":
         bot.free_turn(conn, row, routed, run_fn)
-        return
+        return ("unclear", "done")
     if decided.error:
         bot._say(conn, row, decided.error)
-        return
+        return (route, f"failed: {one_line(decided.error)}")
     if route == "idea":
         bot._capture(conn, row, routed)
-    elif route == "brainstorm":
-        _brainstorm(conn, row, routed, decided)
-    elif route == "research":
-        _research(conn, row, routed, decided)
-    elif route == "task":
-        _do_task(conn, row, decided, allowed)
-    else:
-        text = decided.reply.strip() or "I don't have an answer for that."
-        note = router.footer(decided)
-        bot._say(conn, row, f"{text}\n\n{note}" if note else text)
+        return ("idea", "saved as idea")
+    if route == "brainstorm":
+        return ("brainstorm", _brainstorm(conn, row, routed, decided))
+    if route == "research":
+        return ("research", _research(conn, row, routed, decided))
+    if route == "task":
+        return ("task", _do_task(conn, row, decided, allowed))
+    text = decided.reply.strip() or "I don't have an answer for that."
+    note = router.footer(decided)
+    bot._say(conn, row, f"{text}\n\n{note}" if note else text)
+    return (route or "question", "done")
+
+
+def _record_note(asked: str, route: str, outcome: str) -> None:
+    try:
+        now = datetime.now()
+        notes.add(now.date(), now, asked, route, outcome)
+    except Exception:  # noqa: BLE001 - a note failure must never fail a turn
+        log.exception("could not write daily note for turn")
 
 
 def run(
@@ -658,17 +680,20 @@ def run(
                 delay=feedback.working_delay(conn),
             )
             fb.start()
+        asked_text = (row["text"] or "") if row is not None else ""
         try:
             if row is None:
                 raise RuntimeError("inbound message is gone")
-            routed = intent.route(row["text"] or "", None, open_question=None)
-            _route(conn, row, routed, run_fn)
+            routed = intent.route(asked_text, None, open_question=None)
+            route_name, outcome = _route(conn, row, routed, run_fn)
         except Exception as exc:  # noqa: BLE001 - recorded on the row
             if fb is not None:
                 fb.stop()
                 if fb.working_id is not None:
                     fb.edit("Couldn't finish ↓")
-            fail(conn, turn_id, str(exc) or type(exc).__name__, http=http)
+            reason = str(exc) or type(exc).__name__
+            fail(conn, turn_id, reason, http=http)
+            _record_note(asked_text, "turn", f"failed: {one_line(reason)}")
             if own:
                 (flush or bot.flush_outbox)(conn)
             return 1
@@ -687,6 +712,7 @@ def run(
         )
         if finished.rowcount == 1:
             _react(conn, turn, telegram.DONE, http)
+            _record_note(asked_text, route_name, outcome)
         if own:
             (flush or bot.flush_outbox)(conn)
         return 0
