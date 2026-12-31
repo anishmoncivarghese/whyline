@@ -37,6 +37,7 @@ class RunRecord:
     model: str = ""  # the model the run used; empty is the CLI's default
     model_note: str = ""
     request: str = ""
+    called_by: dict | None = None
 
 
 MAX_RECORD_REQUEST = 500
@@ -51,7 +52,8 @@ def _write_private(path: Path, text: str) -> None:
     path.chmod(0o600)
 
 
-def new_run(defn, *, source: str, now: datetime, due_at: str = "", request: str = "") -> tuple[RunRecord, Path]:
+def new_run(defn, *, source: str, now: datetime, due_at: str = "", request: str = "",
+            called_by: dict | None = None) -> tuple[RunRecord, Path]:
     run_id = f"{now:%Y%m%d-%H%M%S}-{defn.name}-{secrets.token_hex(2)}"
     folder = paths.runs_dir() / run_id
     folder.mkdir(mode=0o700)
@@ -62,7 +64,7 @@ def new_run(defn, *, source: str, now: datetime, due_at: str = "", request: str 
     record = RunRecord(
         run_id, defn.agent_id, defn.name, source, now.isoformat(),
         due_at=due_at, definition_hash=_definition_hash(defn),
-        request=req,
+        request=req, called_by=called_by,
     )
     return record, folder
 
@@ -158,6 +160,17 @@ def list_runs(agent_id: str, *, limit: int = 20) -> list[RunRecord]:
             found.append(record)
             if len(found) == limit:
                 break
+    return found
+
+
+def calls_of(run_id: str) -> list[RunRecord]:
+    """Runs called by ``run_id``, in chronological order."""
+    found = []
+    for folder in sorted(paths.runs_dir().iterdir()):
+        record = _load(folder)
+        if (record is not None and isinstance(record.called_by, dict)
+                and record.called_by.get("run_id") == run_id):
+            found.append(record)
     return found
 
 

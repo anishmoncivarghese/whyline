@@ -170,3 +170,72 @@ def test_rows_does_not_crash_on_loop_or_missing_or_broken_callee(repo, home):
     assert all(isinstance(r.defn, d.Broken) for r in rows)
 
 
+def test_call_refuses_not_accepted_paused_broken_and_needs_review(repo, home):
+    folder = repo / ".whyline/agents"
+    caller = service.Caller(agent="boss", run_id="20261005-070000-boss-1111", depth=1)
+
+    # Not accepted
+    _write(folder, "unaccepted")
+    res = service.call(caller, "unaccepted", "hi", repo)
+    assert not res.ok and "not accepted" in res.text.lower() and res.run_id == ""
+
+    # Paused
+    _write(folder, "paused-one")
+    service.accept("paused-one", repo)
+    service.pause("paused-one", repo)
+    res = service.call(caller, "paused-one", "hi", repo)
+    assert not res.ok and "paused" in res.text.lower() and res.run_id == ""
+
+    # Broken
+    (folder / "broken-one.toml").write_text("not = [valid", encoding="utf-8")
+    res = service.call(caller, "broken-one", "hi", repo)
+    assert not res.ok and "broken" in res.text.lower() and res.run_id == ""
+
+    # Needs review (changed after accept)
+    _write(folder, "changed-one")
+    service.accept("changed-one", repo)
+    (folder / "changed-one.toml").write_text(
+        'name="changed-one"\ninstructions="changed"\nrunner="claude"\n',
+        encoding="utf-8",
+    )
+    res = service.call(caller, "changed-one", "hi", repo)
+    assert not res.ok and "needs review" in res.text.lower() and res.run_id == ""
+
+
+def test_call_cuts_long_answer_and_links_records(repo, home, monkeypatch):
+    from whyline.agents import records
+
+    folder = repo / ".whyline/agents"
+    _write(folder, "helper")
+    service.accept("helper", repo)
+
+    sent = []
+    monkeypatch.setattr("whyline_relay.notify.send", lambda title, message: sent.append(message))
+    monkeypatch.setattr("whyline.agents.deliver.after_run", lambda *a, **k: sent.append("deliver"))
+
+    long_answer = "x" * 25_000
+
+    class LongResult:
+        exit_code = 0
+        output = json.dumps({"result": long_answer, "permission_denials": []})
+
+    caller = service.Caller(agent="boss", run_id="20261005-070000-boss-2222", depth=1)
+    res = service.call(caller, "helper", "give me details", repo, run_fn=lambda *a, **k: LongResult())
+
+    assert res.ok
+    assert res.run_id
+    assert res.seconds >= 0
+    suffix = f"… (cut; the full answer is in run {res.run_id})"
+    assert res.text.endswith(suffix)
+    assert res.text[:20_000] == "x" * 20_000
+    assert len(res.text) == 20_000 + len(suffix)
+    assert sent == []
+
+    linked = records.calls_of("20261005-070000-boss-2222")
+    assert len(linked) == 1
+    assert linked[0].run_id == res.run_id
+    assert linked[0].source == "call"
+    assert linked[0].called_by == {"agent": "boss", "run_id": "20261005-070000-boss-2222"}
+    assert linked[0].request == "give me details"
+
+

@@ -58831,3 +58831,47 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: d145bf1b6fb0417f8666cf22ec2b9f67 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:38:10.019Z"} -->
+
+## 2026-12-30 — Isolate called runs by clearing WHYLINE_TOOLS_RUN and skipping gate/watch/delivery
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** CAL-2
+
+**Because:** A called agent with no tools must not inherit the caller's WHYLINE_TOOLS_RUN env var, and called runs skip check-in gates, page watches, deliver.after_run, and failure alerts so they always reach the agent quietly
+
+**Rejected:**
+
+- Leaving WHYLINE_TOOLS_RUN untouched when callee has no tools — leaks caller's tools.json into callee
+- Calling after.finish on called runs — risks sending failure alerts or mutating the callee's scheduled failure streak
+
+**Files:** src/whyline/agents/runner.py, src/whyline/agents/service.py
+
+<!-- whyline-event: 238d6d29201349519d8f28ab2e447feb -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:40:49.749Z"} -->
+
+## 2026-12-30 — CAL-2 passes testing: called runs isolated, refusals, cut and linked records verified
+
+**Actor:** claude
+**Role:** tester
+**Task:** CAL-2
+
+**Because:** Task tests (65) pass, a real call in a temp repo returned the answer and linked records via calls_of, old records load without called_by, all nine suite parts exit 0
+
+**Files:** src/whyline/agents/service.py
+
+<!-- whyline-event: e8639f605c9a44e9bda77945f3e577af -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-30T23:59:40.450Z"} -->
+
+## 2026-12-31 — CAL-2 approved: called runs isolated, refusals, cut and calls_of reviewed
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** CAL-2
+
+**Because:** Diff matches the task (source call, no delivery/gate/watch, called_by stored, old records load, 20k cut); task tests and all nine suite parts pass
+
+**Files:** src/whyline/agents/service.py
+
+<!-- whyline-event: 06bd7d409c214d2f8e54a7f7e31bf8d8 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T00:16:04.318Z"} -->

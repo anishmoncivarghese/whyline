@@ -45,6 +45,13 @@ def _cli_permitted(cli: str) -> bool:
     return cli in account.enabled_agents()
 
 
+@dataclass(frozen=True)
+class Caller:
+    agent: str
+    run_id: str
+    depth: int = 0
+
+
 @dataclass
 class RunExtras:
     """What prepare_run put in the run folder: skills, fetched pages, pack paths."""
@@ -353,13 +360,15 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
                  now: datetime | None = None, run_fn=None, progress=None,
                  cancel_event: threading.Event | None = None,
                  request: str = "", test: bool = False,
-                 run_folder: Path | None = None) -> records.RunRecord:
+                 run_folder: Path | None = None,
+                 called_by: Caller | None = None) -> records.RunRecord:
     from whyline_relay import agents
 
     now = now or datetime.now()
     run_fn = run_fn or agents.run
     progress = progress or (lambda line: None)
-    effective_source = source or ("test" if test else "manual")
+    effective_source = "call" if called_by is not None else (source or ("test" if test else "manual"))
+    called_by_meta = {"agent": called_by.agent, "run_id": called_by.run_id} if called_by is not None else None
     owns_folder = False
     if test:
         if run_folder is not None:
@@ -376,9 +385,12 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
             source=effective_source,
             started=now.isoformat(),
             request=req,
+            called_by=called_by_meta,
         )
     else:
-        record, folder = records.new_run(defn, source=effective_source, now=now, request=request)
+        record, folder = records.new_run(
+            defn, source=effective_source, now=now, request=request, called_by=called_by_meta,
+        )
 
     def _done(final_text: str) -> records.RunRecord:
         record.ended = datetime.now().isoformat()
@@ -389,7 +401,8 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
     try:
         sources = [p for p in definitions.resolve_sources(defn)]
         events = sorted(payload_dir.iterdir()) if payload_dir and payload_dir.is_dir() else []
-        steps = [(before_steps.GATE, "gate failed")] if (defn.gate and not test) else []
+        skip_gate = test or called_by is not None
+        steps = [(before_steps.GATE, "gate failed")] if (defn.gate and not skip_gate) else []
         if defn.before:
             steps.append((defn.before, "before step failed"))
         found = None
@@ -416,7 +429,7 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
             if written == 0 and step.skip_when_empty:
                 record.outcome, record.reason = "nothing_new", ""
                 return _done("")
-        if not test and defn.watch is not None and found is not None:
+        if not skip_gate and defn.watch is not None and found is not None:
             if not defn.instructions:
                 return _send_without_agent(defn, record, folder, found, now)
             stopped = _watch_cap(defn, record, folder, now)
@@ -487,7 +500,8 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
                 cli_env = dict(env_note)
                 if extras.tools_file is not None and capabilities.tools_support(cli) != "none":
                     cli_env["WHYLINE_TOOLS_RUN"] = str(extras.tools_file)
-                old_env = {k: os.environ.get(k) for k in (*cli_env, "SSH_AUTH_SOCK")}
+                old_env = {k: os.environ.get(k) for k in (*cli_env, "SSH_AUTH_SOCK", "WHYLINE_TOOLS_RUN")}
+                os.environ.pop("WHYLINE_TOOLS_RUN", None)
                 os.environ.update(cli_env)
                 os.environ.pop("SSH_AUTH_SOCK", None)
                 error, code, raw = None, None, ""
@@ -540,7 +554,7 @@ def execute_once(defn, *, source: str = "", payload_dir: Path | None = None, una
             else:
                 record.outcome = "all_unavailable"
             record.reason = "; ".join(unavailable or [f"{a['cli']}: {a['reason']}" for a in tried])
-        if not test and defn.watch is not None and record.outcome.startswith("succeeded"):
+        if not skip_gate and defn.watch is not None and record.outcome.startswith("succeeded"):
             _after_watch(defn, record, final, now)
         return _done(final)
     finally:

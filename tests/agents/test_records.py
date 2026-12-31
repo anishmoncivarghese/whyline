@@ -105,3 +105,48 @@ def test_list_runs_newest_first(repo):
         records.finish(rec, folder, final_text=str(minute), defn=agent)
     runs = records.list_runs(agent.agent_id, limit=2)
     assert [records.read_final(r.run_id) for r in runs] == ["3\n", "2\n"]
+
+
+def test_old_record_without_called_by_still_loads(repo):
+    agent = _agent(repo)
+    rec, folder = records.new_run(agent, source="manual", now=NOW)
+    rec.outcome = "succeeded"
+    records.finish(rec, folder, final_text="ok", defn=agent)
+    meta_path = folder / "metadata.json"
+    data = json.loads(meta_path.read_text(encoding="utf-8"))
+    data.pop("called_by", None)
+    meta_path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = records.load(rec.run_id)
+    assert loaded is not None
+    assert loaded.run_id == rec.run_id
+    assert loaded.called_by is None
+
+
+def test_calls_of_returns_linked_records(repo):
+    parent = _agent(repo)
+    parent_rec, parent_folder = records.new_run(parent, source="manual", now=NOW)
+    parent_rec.outcome = "succeeded"
+    records.finish(parent_rec, parent_folder, final_text="parent", defn=parent)
+
+    other_rec, other_folder = records.new_run(parent, source="manual", now=NOW.replace(minute=1))
+    other_rec.outcome = "succeeded"
+    records.finish(other_rec, other_folder, final_text="other", defn=parent)
+
+    child1, folder1 = records.new_run(
+        parent, source="call", now=NOW.replace(minute=2), request="first",
+        called_by={"agent": parent.name, "run_id": parent_rec.run_id},
+    )
+    child1.outcome = "succeeded"
+    records.finish(child1, folder1, final_text="c1", defn=parent)
+
+    child2, folder2 = records.new_run(
+        parent, source="call", now=NOW.replace(minute=3), request="second",
+        called_by={"agent": parent.name, "run_id": parent_rec.run_id},
+    )
+    child2.outcome = "succeeded"
+    records.finish(child2, folder2, final_text="c2", defn=parent)
+
+    linked = records.calls_of(parent_rec.run_id)
+    assert [r.run_id for r in linked] == [child1.run_id, child2.run_id]
+    assert [r.request for r in linked] == ["first", "second"]
+    assert records.calls_of(other_rec.run_id) == []

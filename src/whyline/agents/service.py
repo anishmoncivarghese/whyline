@@ -11,6 +11,17 @@ import time
 
 from whyline.agents import after, definitions as d, records, runner, state
 
+Caller = runner.Caller
+MAX_CALL_ANSWER = 20_000
+
+
+@dataclass(frozen=True)
+class CallResult:
+    ok: bool
+    text: str
+    run_id: str = ""
+    seconds: float = 0.0
+
 
 class AgentNotFound(LookupError):
     pass
@@ -454,6 +465,67 @@ def run_now(name: str, repo_root: Path | None, *, request: str = "", progress=No
     # notify: the person who pressed Run now is already watching the result.
     after.finish(state.connect(), defn, record, notify=False)
     return record
+
+
+def call(caller: Caller, name: str, request: str, repo_root: Path | None, *, run_fn=None) -> CallResult:
+    """Run another agent on behalf of ``caller``, without delivery or failure alerts."""
+    kind = None
+    bare = name
+    if ":" in name:
+        kind, bare = name.split(":", 1)
+    items = d.discover(repo_root)
+    defs = [a for a in items if isinstance(a, d.AgentDef)
+            and a.name == bare and (kind is None or a.kind == kind)]
+    broken = [b for b in items if isinstance(b, d.Broken)
+              and b.path.stem == bare and (kind is None or b.kind == kind)]
+    if broken and not defs:
+        return CallResult(ok=False, text=f"{bare} is broken: {broken[0].error}")
+    if not defs:
+        return CallResult(ok=False, text=f"No agent named {bare}")
+    if len(defs) > 1:
+        return CallResult(
+            ok=False,
+            text=f"Both a repo and a personal agent are named {bare}: use repo:{bare} or personal:{bare}",
+        )
+    defn = defs[0]
+    conn = state.connect()
+    try:
+        with d.hash_context(repo_root):
+            status = state.check_hash(conn, defn)
+    finally:
+        conn.close()
+    if status != "active":
+        reasons = {
+            "not accepted": f"{defn.label} is not accepted",
+            "paused": f"{defn.label} is paused",
+            "needs_review": f"{defn.label} needs review",
+            "needs_attention": f"{defn.label} is paused (needs attention)",
+            "finished": f"{defn.label} is finished",
+        }
+        return CallResult(ok=False, text=reasons.get(status, f"{defn.label} is {status}"))
+    started = time.monotonic()
+    record = runner.execute_once(
+        defn,
+        source="call",
+        called_by=caller,
+        request=request,
+        run_fn=run_fn,
+    )
+    elapsed = round(time.monotonic() - started, 2)
+    if record.outcome.startswith("succeeded"):
+        try:
+            text = records.read_final(record.run_id)
+        except OSError:
+            text = ""
+        if len(text) > MAX_CALL_ANSWER:
+            text = text[:MAX_CALL_ANSWER] + f"… (cut; the full answer is in run {record.run_id})"
+        return CallResult(ok=True, text=text, run_id=record.run_id, seconds=elapsed)
+    return CallResult(
+        ok=False,
+        text=record.reason or record.outcome,
+        run_id=record.run_id,
+        seconds=elapsed,
+    )
 
 
 @dataclass(frozen=True)

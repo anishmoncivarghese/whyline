@@ -546,3 +546,86 @@ def test_a_scheduled_denial_reaches_the_record_reason(repo, monkeypatch):
         "before step failed: macOS blocked Mail for whyline's scheduled runs (python3, /x/python3)"
     )
     assert rec.reason.endswith("Automation → Mail.")
+
+
+def test_called_run_is_isolated(repo, home, tmp_path, monkeypatch):
+    import os
+    from whyline.tools import mcp_config
+
+    # Configure two MCP tools: one for the caller, one for the called agent.
+    servers = {
+        "srv": mcp_config.Server(
+            name="srv",
+            command="echo",
+            tools=(
+                mcp_config.Tool(name="caller_tool", description="caller only", read_only=True),
+                mcp_config.Tool(name="callee_tool", description="callee only", read_only=True),
+            ),
+        )
+    }
+    monkeypatch.setattr(mcp_config, "load", lambda: servers)
+
+    # Personal callee in its own folder, with its own tool, timeout, and a page watch/gate.
+    callee_dir = tmp_path / "callee_work"
+    callee_dir.mkdir()
+    callee_path = home / ".whyline/agents/helper.toml"
+    callee_path.parent.mkdir(parents=True, exist_ok=True)
+    callee_path.write_text(
+        f'name = "helper"\n'
+        f'instructions = "Help out."\n'
+        f'runner = "claude"\n'
+        f'workdir = "{callee_dir.as_posix()}"\n'
+        f'timeout_minutes = 7\n'
+        f'[tools]\n'
+        f'"srv.callee_tool" = "allowed"\n'
+        f'[checkin]\n'
+        f'gate = "page"\n'
+        f'[checkin.gate_args]\n'
+        f'url = "https://example.com"\n'
+        f'rule = "changed"\n'
+        f'[watch]\n'
+        f'stop = "never"\n',
+        encoding="utf-8",
+    )
+    callee = d.load(callee_path, kind="personal")
+
+    # Fail loudly if gate or delivery is touched.
+    gate_called = []
+    monkeypatch.setattr("whyline.agents.before.run_gate", lambda *a, **k: gate_called.append(1))
+    deliveries = []
+    monkeypatch.setattr("whyline.agents.deliver.after_run", lambda *a, **k: deliveries.append("after"))
+    monkeypatch.setattr("whyline.agents.deliver.notice", lambda *a, **k: deliveries.append("notice"))
+
+    # Simulate caller's WHYLINE_TOOLS_RUN in environment.
+    caller_tools_file = tmp_path / "caller-tools.json"
+    caller_tools_file.write_text('{"tools": [{"tool": "caller_tool"}]}', encoding="utf-8")
+    monkeypatch.setenv("WHYLINE_TOOLS_RUN", str(caller_tools_file))
+
+    seen = {}
+
+    def run_fn(command, prompt, **kwargs):
+        seen["command"] = list(command)
+        seen["prompt"] = prompt
+        seen["cwd"] = kwargs.get("cwd")
+        seen["timeout_seconds"] = kwargs.get("timeout_seconds")
+        seen["env_tools_run"] = os.environ.get("WHYLINE_TOOLS_RUN")
+        return Result(0, json.dumps({"result": "callee answer", "permission_denials": []}))
+
+    caller = runner.Caller(agent="boss", run_id="20261005-070000-boss-aaaa", depth=1)
+    rec = runner.execute_once(callee, called_by=caller, request="check status", now=NOW, run_fn=run_fn)
+
+    assert rec.outcome == "succeeded"
+    assert rec.source == "call"
+    assert rec.called_by == {"agent": "boss", "run_id": "20261005-070000-boss-aaaa"}
+    assert rec.request == "check status"
+    assert gate_called == []
+    assert deliveries == []
+    assert seen["cwd"] == callee_dir
+    assert seen["timeout_seconds"] == 7 * 60
+    assert seen["env_tools_run"] != str(caller_tools_file)
+    assert seen["env_tools_run"] == str(records.run_folder(rec.run_id) / "tools.json")
+    tools_data = json.loads((records.run_folder(rec.run_id) / "tools.json").read_text(encoding="utf-8"))
+    assert [t["tool"] for t in tools_data["tools"]] == ["callee_tool"]
+    assert str(repo) not in seen["prompt"]
+    # Caller's env var is restored afterwards.
+    assert os.environ.get("WHYLINE_TOOLS_RUN") == str(caller_tools_file)
