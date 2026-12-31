@@ -1,0 +1,153 @@
+{
+  "version": "0.3.95",
+  "commit": "191d7489615c23b9cf6a24b55680b9b37c461594",
+  "branch": "relay/agent-builder.plan",
+  "started": "2026-12-31T03:36:06+00:00",
+  "finished": "2026-12-31T06:49:11+00:00",
+  "mode": "auto",
+  "steps": [
+    {
+      "id": "bring-in-main",
+      "title": "Bring in main",
+      "state": "done",
+      "started": "2026-12-31T03:36:06+00:00",
+      "finished": "2026-12-31T03:36:07+00:00",
+      "confirmed_by": "auto"
+    },
+    {
+      "id": "ready",
+      "title": "Check ready",
+      "state": "done",
+      "started": "2026-12-31T03:36:07+00:00",
+      "finished": "2026-12-31T03:36:24+00:00"
+    },
+    {
+      "id": "version",
+      "title": "Set version 0.3.95",
+      "state": "done",
+      "started": "2026-12-31T03:36:24+00:00",
+      "finished": "2026-12-31T03:36:24+00:00"
+    },
+    {
+      "id": "notes",
+      "title": "Write release notes",
+      "state": "done",
+      "started": "2026-12-31T03:36:24+00:00",
+      "finished": "2026-12-31T03:36:30+00:00"
+    },
+    {
+      "id": "commit",
+      "title": "Commit the release",
+      "state": "done",
+      "started": "2026-12-31T03:36:30+00:00",
+      "finished": "2026-12-31T03:36:30+00:00"
+    },
+    {
+      "id": "checks",
+      "title": "Run checks",
+      "state": "done",
+      "started": "2026-12-31T03:36:30+00:00",
+      "finished": "2026-12-31T04:06:23+00:00"
+    },
+    {
+      "id": "push",
+      "title": "Push to main",
+      "state": "done",
+      "started": "2026-12-31T04:06:23+00:00",
+      "finished": "2026-12-31T04:06:30+00:00",
+      "confirmed_by": "auto"
+    },
+    {
+      "id": "ci",
+      "title": "Wait for CI",
+      "state": "done",
+      "started": "2026-12-31T06:05:18+00:00",
+      "finished": "2026-12-31T06:48:00+00:00"
+    },
+    {
+      "id": "tag",
+      "title": "Tag v0.3.95",
+      "state": "done",
+      "started": "2026-12-31T06:48:00+00:00",
+      "finished": "2026-12-31T06:48:03+00:00",
+      "confirmed_by": "auto"
+    },
+    {
+      "id": "github_release",
+      "title": "Create GitHub release v0.3.95",
+      "state": "done",
+      "started": "2026-12-31T06:48:03+00:00",
+      "finished": "2026-12-31T06:48:05+00:00",
+      "confirmed_by": "auto"
+    },
+    {
+      "id": "pypi",
+      "title": "Publish to PyPI",
+      "state": "done",
+      "started": "2026-12-31T06:48:05+00:00",
+      "finished": "2026-12-31T06:48:55+00:00"
+    },
+    {
+      "id": "verify",
+      "title": "Verify the release",
+      "state": "done",
+      "started": "2026-12-31T06:48:55+00:00",
+      "finished": "2026-12-31T06:49:11+00:00"
+    }
+  ],
+  "checks": [
+    {
+      "command": "uv run pytest -q",
+      "exit_code": 0,
+      "seconds": 1792.647
+    }
+  ],
+  "security": {
+    "counts": {
+      "secret": {
+        "high": 1
+      },
+      "dependency": {
+        "low": 1
+      },
+      "code": {
+        "medium": 3
+      }
+    },
+    "allowed": 1
+  },
+  "notes": "The agent's notes couldn't be used; this is the commit list.",
+  "artifacts": [
+    {
+      "name": "whyline-0.3.95-py3-none-any.whl",
+      "size": 1615723,
+      "sha256": "ccd1abc9f9d0e131bda8737dc29f00563f0d3786a70cd2fae6aed755216082d3"
+    },
+    {
+      "name": "whyline-0.3.95.tar.gz",
+      "size": 2452375,
+      "sha256": "81a066db87986ddda0bdecc6dead302851c067ec258c5b2117a3a7357fb86bac"
+    }
+  ],
+  "targets": [
+    {
+      "name": "GitHub",
+      "state": "published",
+      "url": "https://github.com/anishmoncivarghese/whyline/releases/tag/v0.3.95"
+    },
+    {
+      "name": "PyPI",
+      "state": "published",
+      "url": "https://pypi.org/project/whyline/0.3.95/"
+    }
+  ],
+  "ci": [
+    {
+      "workflow": "ci",
+      "run_id": 52909843838,
+      "url": "https://github.com/anishmoncivarghese/whyline/actions/runs/52909843838",
+      "attempts": 1
+    }
+  ],
+  "recovery": []
+}
