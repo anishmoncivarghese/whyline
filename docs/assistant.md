@@ -5,7 +5,7 @@ senders. Set up the inbox first: see [Capture ideas from Telegram](idea-inbox.md
 Console steps come first below. The command line is for scripts and comes second.
 
 Run `whyline console`, choose the Assistant mode, then press Assistant…. The screen has Actions,
-Reminders, Memory, Morning brief, History, and a Check button.
+Reminders, Memory, Notes, Morning brief, History, and a Check button.
 
 ## Verbs
 
@@ -23,6 +23,7 @@ captured.
 | `remind` | `remind in 2h call Sam` | Sets a reminder. Also `remind 17:30 ...` and `remind tomorrow 9:00 ...`. |
 | `remember` | `remember my gym days are Tue and Thu` | Saves a fact to memory. |
 | `forget` | `forget 2` | Forgets memory line 2. |
+| `recall` | `recall morning calls` | Searches your daily notes and memory and replies right away. |
 | `do` | `do agentdock ASST-17` | Starts that unchecked task of the repo's relay plan, after a tap. Free text after `do` is saved as an idea. |
 | `stop` | `stop 12` | Stops a running job. |
 | `research` | `research deep pack:docs how do queues retry` | Researches a question with checked sources. See [Research](research.md#from-telegram). |
@@ -82,10 +83,68 @@ Check reports `mail rule script` as missing until step 1 is done.
 
 ## Memory
 
-Memory is a short list of facts the assistant sees in each turn. Send
-`remember ...` or `forget 2`. Console: Assistant, Memory, where you can Add,
-Edit, Forget and Clear all. Command line: `whyline idea memory show`, `add`,
-`forget <n>` and `clear`.
+Memory is a numbered list of facts in `~/.whyline/ideas/memory.md` (mode `0600`),
+up to **300 lines** (300 characters each). When it is full, adding a fact asks
+you to forget something first.
+
+Each prompt receives at most **40 lines** of memory, wrapped as user data (not
+instructions): lines that match your message come first, followed by the most
+recently added lines. Plain-message routing also includes up to 3 matching past
+note lines as data.
+
+Send `remember ...` or `forget 2`. Console: Assistant, **Memory**, where you can
+Add, Edit, Forget and Clear all. Command line: `whyline idea memory show`,
+`add`, `forget <n>` and `clear`.
+
+## Daily notes, recall and nightly tidy-up
+
+### What a note holds and where the files are
+
+Each day has a private Markdown file at `~/.whyline/ideas/notes/YYYY-MM-DD.md`
+(mode `0600` inside a `0700` folder). Every finished turn or request appends one
+redacted line: the time, route, first line of what you asked (up to 120
+characters), and a short outcome (up to 160 characters).
+
+A note **never** holds full replies, attachments, raw email or calendar bodies,
+or secrets (text is redacted before writing).
+
+### Keep period
+
+Daily note files are kept for **180 days** by default; older files are trimmed
+automatically. Set the keep period to `0` to keep all notes.
+
+- Console: Assistant, **Notes** — pick a day to read its lines, press **Delete
+  line** to remove one, or change the keep period and save.
+- Command line: `whyline idea notes` (today), `whyline idea notes YYYY-MM-DD`,
+  `whyline idea notes days`, and `whyline idea notes keep <days>`.
+
+### Recall
+
+`recall` searches both your daily notes and `~/.whyline/ideas/memory.md` through
+a local SQLite FTS5 index (with a case-insensitive substring fallback).
+
+- Telegram: send `recall <words>` (for example `recall morning calls`) to get up
+  to 10 matching lines right away, labelled `memory` or `YYYY-MM-DD`, without
+  running an agent turn.
+- Console: Assistant, **Notes** — type in **Search notes and memory** and press
+  **Search**.
+- Command line: `whyline idea recall <words>`.
+
+### Nightly tidy-up card
+
+Once a day (at **21:30** by default), a single read-only agent turn reviews
+today's notes and your current memory (both framed as data, not instructions)
+and sends a Telegram card proposing up to **5** facts to keep and up to **3**
+memory lines to drop.
+
+Nothing in `memory.md` changes until you tap a button: **Keep** or **Skip** for
+each proposed addition, and **Drop** or **Leave** for each proposed removal.
+
+- Console: Assistant, **Notes** — set the tidy time (`HH:MM` or `off`), press
+  **Tidy now** to run a review immediately, and use **Keep** / **Skip** /
+  **Drop** / **Leave** on the proposal directly without Telegram.
+- Command line: `whyline idea tidy` (run now) and `whyline idea tidy at
+  <HH:MM|off>`.
 
 ## Reminders
 

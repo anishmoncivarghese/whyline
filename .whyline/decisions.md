@@ -59455,3 +59455,33 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 38a4e55680154bdaaf901aae4aea099f -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T16:19:56.165Z"} -->
+
+## 2026-12-31 — Pass MEM-6 docs testing
+
+**Actor:** antigravity-check
+**Role:** tester
+**Task:** MEM-6
+
+**Because:** Only README.md and docs/assistant.md changed; verified all documented paths (~/.whyline/ideas/memory.md mode 0600, ~/.whyline/ideas/notes/YYYY-MM-DD.md mode 0600 in 0700 folder), redaction and exclusions, 300-line/300-char memory cap with 40 prompt lines (matches first) and 3 router note hits, 180-day/0 keep period, SQLite FTS5 recall across Telegram/console/CLI, and nightly 21:30 tidy-up card (up to 5 keep, 3 drop, Keep/Skip/Drop/Leave) against src/whyline/ideas and assistant_screen.py; ran real tmp_path verification with isolated HOME/USERPROFILE/WHYLINE_IDEAS_HOME; all nine pytest suite parts exited 0.
+
+**Files:** docs/assistant.md, README.md
+
+<!-- whyline-event: 9dfc68c2ca7f4fafa494fc32ce2d94ad -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T17:29:23.592Z"} -->
+
+## 2026-12-31 — Approve MEM-6 docs
+
+**Actor:** antigravity-check
+**Role:** reviewer
+**Task:** MEM-6
+
+**Because:** Diff is limited to docs/assistant.md and README.md; accurately covers daily note contents and redaction/exclusions, private paths and modes (~/.whyline/ideas/memory.md 0600, ~/.whyline/ideas/notes/YYYY-MM-DD.md 0600 in 0700), 300-line/300-char memory with 40 prompt lines (matches first) and 3 router note hits, 180-day/0 keep period, FTS5 recall with substring fallback across Telegram/console/CLI, and nightly 21:30 tidy-up card (up to 5 keep, 3 drop, Keep/Skip/Drop/Leave); tests/ideas and tests/console/test_assistant_screen.py passed, and docs-only full-suite exemption applies (tester already ran all nine parts).
+
+**Rejected:**
+
+- Requesting changes — every MEM-6 topic, CLI command, and console control matches src/whyline/ideas and assistant_screen.py
+
+**Files:** docs/assistant.md, README.md
+
+<!-- whyline-event: 22c2b8ead79045169426a9a72efc9d0e -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T17:34:54.382Z"} -->

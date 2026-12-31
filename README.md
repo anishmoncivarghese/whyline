@@ -341,6 +341,15 @@ doctor`, and set reactions and the delay in the console (Assistant,
 **Feedback**) or with `whyline idea feedback`. See
 [Instant feedback](docs/assistant.md#instant-feedback).
 
+The assistant keeps up to 300 facts in `~/.whyline/ideas/memory.md` (sending at
+most 40 matching and recent lines in any prompt) and a redacted one-line daily
+log in `~/.whyline/ideas/notes/YYYY-MM-DD.md` (kept for 180 days by default, or
+`0` to keep all). Search both at once with `recall <words>` (Telegram, console
+Assistant → **Notes**, or `whyline idea recall`). Each night at 21:30, a
+read-only tidy-up card proposes facts to **Keep**/**Skip** or **Drop**/**Leave**
+so memory only changes when you tap. See
+[Memory and daily notes](docs/assistant.md#memory).
+
 ### 📝 Remember why the code is the way it is
 
 Agents don't share their private conversations. Whyline keeps a small,
