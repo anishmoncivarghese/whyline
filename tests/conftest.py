@@ -209,6 +209,24 @@ def _no_worktree_of_this_repo(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_mail(monkeypatch):
+    """A test must never open the Mail app or send from the developer's account.
+
+    Tests of the sender itself pass their own ``run`` or ``system``.
+    """
+    from whyline.agents import mail_send
+
+    real_send = mail_send.send
+
+    def _guarded(*args, **kwargs):
+        if "run" not in kwargs and "system" not in kwargs:
+            raise mail_send.MailError("tests may not send mail")
+        return real_send(*args, **kwargs)
+
+    monkeypatch.setattr(mail_send, "send", _guarded)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_telegram(monkeypatch):
     """Fail fast instead of calling the Telegram API from a test.
 

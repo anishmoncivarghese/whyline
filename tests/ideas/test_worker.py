@@ -1619,6 +1619,23 @@ def test_summarise_request_note_never_includes_forwarded_text(conn, monkeypatch,
     assert "Private Subject" not in lines[0]
 
 
+@pytest.mark.parametrize(
+    "channel, actor, emailed",
+    [("telegram", str(CHAT), []), ("email", "me@example.com", ["me@example.com"])],
+)
+def test_a_summary_is_emailed_only_when_asked_for_by_email(
+    conn, monkeypatch, channel, actor, emailed
+):
+    from whyline.agents import mail_send
+
+    sent = []
+    monkeypatch.setattr(mail_send, "send", lambda to, *_args: sent.extend(to))
+    worker._notify_summarise(
+        conn, {"id": 1, "channel": channel, "actor": actor}, "Short summary", "Subject"
+    )
+    assert sent == emailed
+
+
 def test_worker_trims_old_notes_once_per_day(conn, monkeypatch):
     from datetime import date
     from datetime import date

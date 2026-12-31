@@ -1776,3 +1776,109 @@ def test_doctor_router_without_an_agent_says_where_to_choose(ideas_home, monkeyp
     assert _doctor_check("router", conn).detail == "Router: no agent set — choose one in Assistant"
     conn.close()
     assert _doctor_check("router", None).detail == "Router: no agent set — choose one in Assistant"
+
+
+def test_cli_notes_show_days_and_keep(ideas_home, capsys):
+    from datetime import date as _date
+    from whyline.ideas import notes
+
+    today = _date.today()
+    older = _date(2026, 12, 1)
+    notes.add(today, datetime(today.year, today.month, today.day, 9, 0), "check flights", "question", "found 2")
+    notes.add(older, datetime(2026, 12, 1, 10, 30), "draft spec", "task", "saved")
+
+    code, out, err = invoke(["idea", "notes"], capsys)
+    assert code == 0, err
+    assert "check flights" in out
+
+    code, out, err = invoke(["idea", "notes", "2026-12-01"], capsys)
+    assert code == 0, err
+    assert "draft spec" in out
+
+    code, out, err = invoke(["idea", "notes", "days"], capsys)
+    assert code == 0, err
+    assert today.isoformat() in out
+    assert "2026-12-01" in out
+
+    code, out, err = invoke(["idea", "notes", "keep", "90"], capsys)
+    assert code == 0, err
+    conn = store.connect()
+    try:
+        assert notes.keep_days(conn) == 90
+    finally:
+        conn.close()
+
+    code, out, err = invoke(["idea", "notes", "keep", "-5"], capsys)
+    assert code != 0
+    assert err.strip()
+
+
+def test_cli_recall_prints_hits(ideas_home, capsys):
+    from datetime import date as _date
+    from whyline.ideas import notes
+
+    conn = store.connect()
+    conn.close()
+    today = _date.today()
+    notes.add(today, datetime(today.year, today.month, today.day, 11, 0), "book dentist", "task", "booked")
+
+    code, out, err = invoke(["idea", "recall", "dentist"], capsys)
+    assert code == 0, err
+    assert "book dentist" in out
+
+    code, out, err = invoke(["idea", "recall", "nonexistentword"], capsys)
+    assert code == 0, err
+    assert "No matches." in out
+
+
+def test_cli_tidy_and_tidy_at(ideas_home, monkeypatch, capsys):
+    from datetime import date as _date
+    from whyline.ideas import notes, tidy
+
+    # No notes today -> Nothing to tidy today.
+    code, out, err = invoke(["idea", "tidy"], capsys)
+    assert code == 0, err
+    assert "Nothing to tidy today." in out
+
+    # Set valid time and off, refuse bad time
+    code, out, err = invoke(["idea", "tidy", "at", "22:15"], capsys)
+    assert code == 0, err
+    conn = store.connect()
+    try:
+        assert tidy.tidy_at(conn) == (22, 15)
+    finally:
+        conn.close()
+
+    code, out, err = invoke(["idea", "tidy", "at", "off"], capsys)
+    assert code == 0, err
+    conn = store.connect()
+    try:
+        assert tidy.tidy_at(conn) is None
+    finally:
+        conn.close()
+
+    code, out, err = invoke(["idea", "tidy", "at", "25:99"], capsys)
+    assert code != 0
+    assert err.strip()
+
+    # With notes today, tidy calls tidy.run_day and prints proposal
+    today = _date.today()
+    notes.add(today, datetime(today.year, today.month, today.day, 12, 0), "prefer tea", "chat", "noted")
+    proposal = tidy.Tidy(
+        day=today.isoformat(),
+        keep=("User prefers tea.",),
+        drop=(),
+        items=(tidy.TidyItem(kind="keep", text="User prefers tea."),),
+        agent="claude",
+    )
+    called = []
+
+    def fake_run_day(conn, day, **kwargs):
+        called.append(day)
+        return proposal
+
+    monkeypatch.setattr(tidy, "run_day", fake_run_day)
+    code, out, err = invoke(["idea", "tidy"], capsys)
+    assert code == 0, err
+    assert called == [today]
+    assert "User prefers tea." in out

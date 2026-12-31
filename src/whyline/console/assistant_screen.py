@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -19,7 +19,22 @@ from textual.widgets import (
     Static,
 )
 
-from whyline.ideas import actions, brief, feedback, memory, reminders, requests, router, store, telegram_in, waiting
+from whyline.ideas import (
+    actions,
+    brief,
+    confirm,
+    feedback,
+    memory,
+    notes,
+    recall,
+    reminders,
+    requests,
+    router,
+    store,
+    telegram_in,
+    tidy,
+    waiting,
+)
 
 NO_ALLOWED_CHAT = "No allowed Telegram chat to deliver reminders."
 
@@ -82,6 +97,30 @@ class AssistantScreen(ModalScreen):
     AssistantScreen #as-memory-clear { min-width: 10; width: auto; margin-right: 1; }
     AssistantScreen #as-memory-error { height: auto; max-height: 3; color: $error; }
     AssistantScreen #as-memory-error.-empty { display: none; }
+    AssistantScreen #as-notes-day { width: 20; margin-top: 1; }
+    AssistantScreen .as-note-row { height: 3; }
+    AssistantScreen .as-note-num { width: 4; padding: 1 0; }
+    AssistantScreen .as-note-text { width: 1fr; padding: 1 1; }
+    AssistantScreen .as-note-delete { min-width: 12; width: auto; margin-right: 1; }
+    AssistantScreen #as-notes-empty { padding: 1 1; color: $text-muted; }
+    AssistantScreen #as-notes-search-row { height: auto; margin-top: 1; }
+    AssistantScreen #as-notes-search { width: 1fr; margin-right: 1; }
+    AssistantScreen #as-notes-search-btn { min-width: 8; width: auto; margin-right: 1; }
+    AssistantScreen #as-notes-search-results { height: auto; max-height: 10; }
+    AssistantScreen #as-notes-search-results.-empty { display: none; }
+    AssistantScreen #as-notes-settings-row { height: auto; margin-top: 1; }
+    AssistantScreen #as-notes-settings-row > * { margin-right: 1; }
+    AssistantScreen #as-notes-tidy-at { width: 14; }
+    AssistantScreen #as-notes-keep { width: 10; }
+    AssistantScreen #as-notes-tidy-now { min-width: 10; width: auto; }
+    AssistantScreen #as-notes-tidy-status { height: auto; max-height: 4; }
+    AssistantScreen #as-notes-tidy-status.-empty { display: none; }
+    AssistantScreen #as-notes-error { height: auto; max-height: 3; color: $error; }
+    AssistantScreen #as-notes-error.-empty { display: none; }
+    AssistantScreen .as-tidy-row { height: 3; }
+    AssistantScreen .as-tidy-text { width: 1fr; padding: 1 1; }
+    AssistantScreen .as-tidy-btn { min-width: 8; width: auto; margin-right: 1; }
+    AssistantScreen .as-tidy-done { padding: 0 1; color: $text-muted; }
     AssistantScreen .as-worktree-row { height: 3; }
     AssistantScreen .as-worktree-text { width: 1fr; padding: 1 1; }
     AssistantScreen .as-worktree-open { min-width: 8; width: auto; margin-right: 1; }
@@ -152,8 +191,19 @@ class AssistantScreen(ModalScreen):
             self._brief_mailboxes = brief.mailboxes_selected(conn)
             self._brief_chats = telegram_in.allowed_chats(conn)
             self._editing_memory_line: int | None = None
+            at = tidy.tidy_at(conn)
+            self._tidy_at = f"{at[0]:02d}:{at[1]:02d}" if at is not None else "off"
+            self._notes_keep = notes.keep_days(conn)
+            self._tidy_proposal = self._load_tidy_proposal(conn)
         finally:
             conn.close()
+        self._note_days = notes.days()
+        self._selected_note_day: date | None = (
+            self._note_days[0] if self._note_days else None
+        )
+        self._note_lines = (
+            notes.read(self._selected_note_day) if self._selected_note_day else []
+        )
         self._worktrees = self._load_worktrees()
         self._brief_providers = brief.eligible_providers()
         self._brief_agent = brief.current()
@@ -390,6 +440,40 @@ class AssistantScreen(ModalScreen):
                     id="as-memory-controls",
                 ),
                 Static("", id="as-memory-error", markup=False, classes="-empty"),
+                Label("Notes", classes="as-section", id="as-notes-title"),
+                Select(
+                    [(d.isoformat(), d.isoformat()) for d in self._note_days],
+                    prompt="Day",
+                    value=(
+                        self._selected_note_day.isoformat()
+                        if self._selected_note_day
+                        else Select.BLANK
+                    ),
+                    allow_blank=True,
+                    id="as-notes-day",
+                ),
+                Vertical(*self._note_line_rows(), id="as-notes-lines"),
+                Horizontal(
+                    Input(placeholder="Search notes and memory", id="as-notes-search"),
+                    Button("Search", id="as-notes-search-btn"),
+                    id="as-notes-search-row",
+                ),
+                Static("", id="as-notes-search-results", markup=False, classes="-empty"),
+                Horizontal(
+                    Label("Tidy at"),
+                    Input(
+                        value=self._tidy_at,
+                        placeholder="HH:MM or off",
+                        id="as-notes-tidy-at",
+                    ),
+                    Label("Keep days"),
+                    Input(value=str(self._notes_keep), id="as-notes-keep"),
+                    Button("Tidy now", id="as-notes-tidy-now"),
+                    id="as-notes-settings-row",
+                ),
+                Static("", id="as-notes-tidy-status", markup=False, classes="-empty"),
+                Static("", id="as-notes-error", markup=False, classes="-empty"),
+                Vertical(*self._tidy_proposal_rows(), id="as-notes-proposal"),
                 Label("Worktrees", classes="as-section", id="as-worktrees-title"),
                 Vertical(*self._worktree_rows(), id="as-worktrees"),
                 Static("", id="as-worktree-error", markup=False, classes="-empty"),
@@ -617,6 +701,45 @@ class AssistantScreen(ModalScreen):
                 self._forget_memory(n)
             except ValueError:
                 pass
+        elif button_id == "as-notes-search-btn":
+            event.stop()
+            self._search_notes()
+        elif button_id == "as-notes-tidy-now":
+            event.stop()
+            self._tidy_now()
+        elif button_id.startswith("as-note-delete-"):
+            event.stop()
+            try:
+                n = int(button_id.rsplit("-", 1)[1])
+                self._delete_note_line(n)
+            except ValueError:
+                pass
+        elif button_id.startswith(("as-tidy-keep-", "as-tidy-skip-", "as-tidy-drop-", "as-tidy-leave-")):
+            event.stop()
+            parts = button_id.split("-")
+            action = parts[2]
+            try:
+                idx = int(parts[3])
+                self._apply_tidy_action(action, idx)
+            except ValueError:
+                pass
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id != "as-notes-day":
+            return
+        event.stop()
+        if event.value is Select.BLANK or not event.value:
+            self._selected_note_day = None
+            self._note_lines = []
+        else:
+            try:
+                self._selected_note_day = date.fromisoformat(str(event.value))
+            except ValueError:
+                self._selected_note_day = None
+                self._note_lines = []
+            else:
+                self._note_lines = notes.read(self._selected_note_day)
+        self._refresh_note_lines()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "as-reminder-when":
@@ -632,6 +755,9 @@ class AssistantScreen(ModalScreen):
         elif event.input.id == "as-memory-add-text":
             event.stop()
             self._add_memory()
+        elif event.input.id == "as-notes-search":
+            event.stop()
+            self._search_notes()
         elif event.input.id and event.input.id.startswith("as-memory-edit-input-"):
             event.stop()
             n = int(event.input.id.removeprefix("as-memory-edit-input-"))
@@ -1011,6 +1137,255 @@ class AssistantScreen(ModalScreen):
             for i, fact in enumerate(self._memory, 1):
                 container.mount(self._make_memory_row(i, fact))
 
+    @staticmethod
+    def _load_tidy_proposal(conn) -> tidy.Tidy | None:
+        proposal = tidy.load(conn, date.today())
+        if proposal is not None:
+            return proposal
+        row = conn.execute(
+            "SELECT key FROM kv WHERE key LIKE ? ORDER BY key DESC LIMIT 1",
+            (f"{tidy.TIDY_PREFIX}%",),
+        ).fetchone()
+        if row is None:
+            return None
+        return tidy.load(conn, str(row["key"]).removeprefix(tidy.TIDY_PREFIX))
+
+    def _note_line_rows(self) -> list:
+        if not self._note_lines:
+            return [Static("No notes.", id="as-notes-empty", markup=False)]
+        return [
+            Horizontal(
+                Static(f"{i}.", classes="as-note-num", markup=False),
+                Static(line, id=f"as-note-text-{i}", classes="as-note-text", markup=False),
+                Button("Delete line", id=f"as-note-delete-{i}", classes="as-note-delete"),
+                id=f"as-note-{i}",
+                classes="as-note-row",
+            )
+            for i, line in enumerate(self._note_lines, 1)
+        ]
+
+    def _tidy_proposal_rows(self) -> list:
+        proposal = self._tidy_proposal
+        if proposal is None or not proposal.items:
+            return []
+        rows: list = [
+            Static(
+                f"Tidy proposal for {proposal.day}",
+                id="as-tidy-proposal-header",
+                markup=False,
+            )
+        ]
+        for idx, item in enumerate(proposal.items):
+            if item.status == "pending":
+                if item.kind == "keep":
+                    rows.append(
+                        Horizontal(
+                            Static(f"+ {item.text}", classes="as-tidy-text", markup=False),
+                            Button("Keep", id=f"as-tidy-keep-{idx}", classes="as-tidy-btn"),
+                            Button("Skip", id=f"as-tidy-skip-{idx}", classes="as-tidy-btn"),
+                            id=f"as-tidy-item-{idx}",
+                            classes="as-tidy-row",
+                        )
+                    )
+                else:
+                    rows.append(
+                        Horizontal(
+                            Static(f"- {item.text}", classes="as-tidy-text", markup=False),
+                            Button("Drop", id=f"as-tidy-drop-{idx}", classes="as-tidy-btn"),
+                            Button("Leave", id=f"as-tidy-leave-{idx}", classes="as-tidy-btn"),
+                            id=f"as-tidy-item-{idx}",
+                            classes="as-tidy-row",
+                        )
+                    )
+            else:
+                suffix = f" ({item.error})" if item.error else ""
+                rows.append(
+                    Static(
+                        f"{item.status.capitalize()}: {item.text}{suffix}",
+                        id=f"as-tidy-item-{idx}",
+                        classes="as-tidy-done",
+                        markup=False,
+                    )
+                )
+        return rows
+
+    def _set_notes_error(self, message: str) -> None:
+        try:
+            error = self.query_one("#as-notes-error", Static)
+            error.update(message)
+            error.set_class(not message, "-empty")
+        except Exception:
+            pass
+
+    def _set_tidy_status(self, message: str) -> None:
+        try:
+            status = self.query_one("#as-notes-tidy-status", Static)
+            status.update(message)
+            status.set_class(not message, "-empty")
+        except Exception:
+            pass
+
+    def _refresh_note_lines(self) -> None:
+        container = self.query_one("#as-notes-lines", Vertical)
+        container.remove_children()
+        for child in list(container.children):
+            container._nodes._remove(child)
+        for row in self._note_line_rows():
+            container.mount(row)
+
+    def _refresh_tidy_proposal(self) -> None:
+        container = self.query_one("#as-notes-proposal", Vertical)
+        container.remove_children()
+        for child in list(container.children):
+            container._nodes._remove(child)
+        for row in self._tidy_proposal_rows():
+            container.mount(row)
+
+    def _delete_note_line(self, n: int) -> None:
+        day = self._selected_note_day
+        if day is None:
+            return
+        self._set_notes_error("")
+
+        def done(error: str, updated_days: list[date], lines: list[str]) -> None:
+            try:
+                if error:
+                    self._set_notes_error(error)
+                    return
+                self._note_days = updated_days
+                if day in updated_days:
+                    self._selected_note_day = day
+                    self._note_lines = lines
+                else:
+                    self._selected_note_day = updated_days[0] if updated_days else None
+                    self._note_lines = (
+                        notes.read(self._selected_note_day)
+                        if self._selected_note_day
+                        else []
+                    )
+                picker = self.query_one("#as-notes-day", Select)
+                picker.set_options([(d.isoformat(), d.isoformat()) for d in self._note_days])
+                picker.value = (
+                    self._selected_note_day.isoformat()
+                    if self._selected_note_day
+                    else Select.BLANK
+                )
+                self._refresh_note_lines()
+            except Exception:
+                pass
+
+        def thread() -> None:
+            try:
+                notes.remove_line(day, n)
+                updated_days = notes.days()
+                lines = notes.read(day) if day in updated_days else []
+                err = ""
+            except Exception as exc:
+                updated_days = []
+                lines = []
+                err = str(exc) or exc.__class__.__name__
+            try:
+                self.app.call_from_thread(done, err, updated_days, lines)
+            except Exception:
+                pass
+
+        self.run_worker(thread, thread=True, exclusive=False, exit_on_error=False)
+
+    def _search_notes(self) -> None:
+        query = self.query_one("#as-notes-search", Input).value.strip()
+        result = self.query_one("#as-notes-search-results", Static)
+        if not query:
+            result.update("")
+            result.set_class(True, "-empty")
+            return
+        conn = store.connect()
+        try:
+            hits = recall.search(conn, query)
+        finally:
+            conn.close()
+        if not hits:
+            result.update("No matches.")
+        else:
+            result.update("\n".join(f"[{h.source} {h.ref}] {h.text}" for h in hits))
+        result.set_class(False, "-empty")
+
+    def _tidy_now(self) -> None:
+        self._set_notes_error("")
+        self._set_tidy_status("Tidying...")
+
+        def done(error: str, status: str, proposal: tidy.Tidy | None) -> None:
+            try:
+                if error:
+                    self._set_tidy_status("")
+                    self._set_notes_error(error)
+                    return
+                self._set_notes_error("")
+                self._set_tidy_status(status)
+                if proposal is not None:
+                    self._tidy_proposal = proposal
+                    self._refresh_tidy_proposal()
+            except Exception:
+                pass
+
+        def thread() -> None:
+            conn = None
+            try:
+                conn = store.connect()
+                today = date.today()
+                if not notes.read(today):
+                    err, status, proposal = "", "Nothing to tidy today.", None
+                else:
+                    proposal = tidy.run_day(conn, today)
+                    if proposal is None:
+                        err, status = "", "Nothing to tidy today."
+                    else:
+                        err, status = "", f"Tidy proposal ready for {proposal.day}."
+            except Exception as exc:
+                err = str(exc) or exc.__class__.__name__
+                status = ""
+                proposal = None
+            finally:
+                if conn is not None:
+                    conn.close()
+            try:
+                self.app.call_from_thread(done, err, status, proposal)
+            except Exception:
+                pass
+
+        self.run_worker(thread, thread=True, exclusive=False, exit_on_error=False)
+
+    def _apply_tidy_action(self, action: str, idx: int) -> None:
+        proposal = self._tidy_proposal
+        if proposal is None:
+            return
+        conn = store.connect()
+        try:
+            code = confirm.issue(
+                conn,
+                scope=tidy.CONFIRM_SCOPE,
+                subject=f"{proposal.day}:{idx}",
+                actor="0",
+                ttl_minutes=tidy.CONFIRM_TTL_MINUTES,
+            )
+            ok, updated, _codes = tidy.apply_tap(
+                conn,
+                action=action,
+                day=proposal.day,
+                index=idx,
+                code=code,
+                chat_id=0,
+            )
+        except Exception as exc:
+            self._set_notes_error(str(exc) or exc.__class__.__name__)
+            return
+        finally:
+            conn.close()
+        if ok and updated is not None:
+            self._set_notes_error("")
+            self._tidy_proposal = updated
+            self._refresh_tidy_proposal()
+            self._refresh_memory()
+
     def _save(self) -> None:
         changed = []
         for name in actions.REGISTRY:
@@ -1030,8 +1405,24 @@ class AssistantScreen(ModalScreen):
             self._set_error("Working on it delay must be a whole number from 0 to 60")
             return
 
+        tidy_at_text = self.query_one("#as-notes-tidy-at", Input).value.strip()
+        keep_text = self.query_one("#as-notes-keep", Input).value.strip()
+        try:
+            keep_val = int(keep_text)
+        except ValueError:
+            msg = "keep period must be a whole number (0 or greater)"
+            self._set_notes_error(msg)
+            self._set_error(msg)
+            return
+
         conn = store.connect()
         try:
+            if tidy_at_text != self._tidy_at:
+                saved_at = tidy.set_tidy_at(conn, tidy_at_text)
+                self._tidy_at = saved_at or "off"
+            if keep_val != self._notes_keep:
+                notes.set_keep_days(conn, keep_val)
+                self._notes_keep = keep_val
             if reactions != self._reactions:
                 feedback.set_enabled(conn, reactions)
                 self._reactions = reactions
@@ -1060,7 +1451,9 @@ class AssistantScreen(ModalScreen):
                 )
                 self._initial[name] = current
         except Exception as error:
-            self._set_error(str(error) or error.__class__.__name__)
+            msg = str(error) or error.__class__.__name__
+            self._set_notes_error(msg)
+            self._set_error(msg)
             return
         finally:
             conn.close()

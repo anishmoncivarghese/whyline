@@ -1520,7 +1520,8 @@ def _notify_summarise(
                 (first_chat_id, msg),
             )
     sender = str(row["actor"] or "").strip()
-    if sender:
+    # On Telegram the actor is a chat id, not an address.
+    if sender and row["channel"] == "email":
         reply_subject = f"Re: {subject}" if subject else "Summary"
         try:
             mail_send.send([sender], reply_subject, text, [])

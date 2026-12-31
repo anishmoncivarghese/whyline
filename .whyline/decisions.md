@@ -59334,3 +59334,124 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: e136ff325c574b1ba2c111ff12abebfa -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T14:00:40.630Z"} -->
+
+## 2026-12-31 — Use shared setters notes.set_keep_days and tidy.set_tidy_at, and issue a console confirm token for actor 0 to call tidy.apply_tap without Telegram
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** MEM-5
+
+**Because:** CLI and console must save through the same functions, and console tidy proposal actions must reuse tidy.apply_tap even when no Telegram chats are configured
+
+**Rejected:**
+
+- Bypass tidy.apply_tap in console — would duplicate keep/drop/memory-full logic and diverge from Telegram tap handling
+
+**Files:** src/whyline/ideas/notes.py, src/whyline/ideas/tidy.py, src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: d38f36bd2b5b40d3a692088423818d36 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T14:05:37.642Z"} -->
+
+## 2026-12-31 — Expose the existing Auto, relay and release engines through an opt-in Codex MCP lifecycle connector
+
+**Actor:** codex
+**Role:** implementer
+**Task:** CODEX-CONNECTOR
+
+**Because:** Codex needs durable project-scoped orchestration through publishing, while existing Claude question tools must retain their read-only contract. Register a distinct whyline_connector server through the supported Codex CLI; queued jobs persist progress and resume the correct planning, relay or release phase. The console and CLI call the same functions, and delegated agent processes cannot start nested connector workflows.
+
+**Rejected:**
+
+- Give chat a generic shell-command tool — typed operations reuse existing preflight, review and release checks without accepting arbitrary commands
+- Duplicate the relay or release engines — separate implementations would drift from console behavior
+
+**Files:** src/whyline/connector/workflows.py, src/whyline/connector/codex_app.py, src/whyline/connector/serve.py, src/whyline/console/workflow_screen.py
+
+<!-- whyline-event: 97a0d8e26a914c8d91b1f707aafd133a -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T14:38:38.467Z"} -->
+
+## 2026-12-31 — MEM-5 fails Round 2 testing because Tidy now hides SQLite-open errors
+
+**Actor:** codex
+**Role:** tester
+**Task:** MEM-5
+
+**Because:** All nine required suite parts completed sequentially: parts 1,3,4,5,6,7,9 passed; part 2 repeated three previously recorded awake process-detection failures and part 8 repeated three previously recorded AppKit/PDF failures. New MEM-5 tests passed, with the console settings test requiring its configured retries. Independent acceptance under pytest tmp_path with real SQLite, UTF-8 files and imports, isolated HOME/USERPROFILE/WHYLINE_IDEAS_HOME, no network, real provider or Telegram, passed the CLI/console roundtrip but failed SQLite-open error handling. After opening AssistantScreen, replacing its temporary ideas.sqlite3 with a directory and running Tidy now produces WorkerFailed(OperationalError: unable to open database file), a blank Notes error, and permanent Tidying... because store.connect at assistant_screen.py:1331 is outside the worker try. Reproducer: /private/tmp/test_mem5_round2.py; final output: /private/tmp/mem5-real-round2-final.log (1 passed, 1 failed). Suite logs: /private/tmp/mem5-round2-part2.log through part9.log. git diff --check passed.
+
+**Rejected:**
+
+- Approve because the added tests pass — the independent real-file run violates the explicit requirement to show tidy errors in the Notes section
+
+**Files:** src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: b486eab3a92849f687299365a7e7d139 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T14:39:25.713Z"} -->
+
+## 2026-12-31 — Prepare a separate relay plan to review and harden the existing Codex lifecycle connector before release
+
+**Actor:** codex
+**Role:** planner
+**Task:** CODEX-CONNECTOR-PLAN
+
+**Because:** The user requested a plan before switching work. The current assistant-extras relay reached its existing safe pause at MEM-5; its handoff and plan stay intact. Ten unchecked tasks and nine validated scenarios audit the prototype, preserve the Claude question contract, reuse existing engines, and verify publication separately from post-release bookkeeping.
+
+**Rejected:**
+
+- Treat the earlier local prototype and passing focused tests as a completed release — independent task review, full-suite and lifecycle evidence remain required
+- Restart or replace the active relay while writing the plan — its unrelated changes and paused state must be preserved
+
+**Files:** plans/codex-connector-lifecycle.plan.md, plans/codex-connector-lifecycle.tests.md, docs/superpowers/specs/2026-12-31-codex-connector-lifecycle-design.md
+
+<!-- whyline-event: 8d88381625da4f378a3f2b69f6651122 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T14:42:26.365Z"} -->
+
+## 2026-12-31 — Summaries are emailed only when the request came by email, and tests can never send real mail
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** assistant-extras
+
+**Because:** _notify_summarise emailed the actor whatever the channel; on Telegram that is a chat id, so a MEM-1 test opened the user's Mail app with To: 11
+
+**Rejected:**
+
+- Only stub mail in that one test — the next test would open Mail again
+
+**Files:** src/whyline/ideas/worker.py, tests/conftest.py
+
+<!-- whyline-event: efffba4219374fcc988ce794fed4ce11 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T15:21:02.983Z"} -->
+
+## 2026-12-31 — MEM-5 passes Round 4 testing across real-file acceptance and all nine suite parts
+
+**Actor:** antigravity-check
+**Role:** tester
+**Task:** MEM-5
+
+**Because:** Focused MEM-5 CLI/console tests passed, independent pytest tmp_path verification with real SQLite, UTF-8 files, and imports (isolated HOME/USERPROFILE/WHYLINE_IDEAS_HOME, no network/real provider/Telegram) passed all CLI commands, console Notes browsing/search/deletion/settings, stored proposal Keep/Skip/Drop/Leave via tidy.apply_tap without Telegram, and the Round 2 SQLite-open error regression in AssistantScreen._tidy_now.thread (showing the error in #as-notes-error and clearing Tidying...), and all nine full-suite parts exited 0 sequentially
+
+**Rejected:**
+
+- Fail for console test rerun — test_notes_settings_save_through_shared_functions_and_refuse_bad_values passes reliably within the configured CONSOLE_RERUNS and real settings persistence behaves accurately
+
+**Files:** src/whyline/console/assistant_screen.py, src/whyline/ideas/cli.py, src/whyline/ideas/notes.py, src/whyline/ideas/tidy.py, tests/console/test_assistant_screen.py, tests/ideas/test_cli.py
+
+<!-- whyline-event: f756db20a76b4f508ddaab3c3af7e4ca -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T15:21:57.962Z"} -->
+
+## 2026-12-31 — Approve MEM-5 notes, recall, and tidy-up CLI and AssistantScreen controls
+
+**Actor:** antigravity-check
+**Role:** reviewer
+**Task:** MEM-5
+
+**Because:** CLI (notes, notes days, notes keep, recall, tidy, tidy at) and AssistantScreen Notes section share notes.set_keep_days, tidy.set_tidy_at, recall.search, notes.read/days/remove_line, tidy.run_day, and tidy.apply_tap (via actor 0 confirm codes without Telegram); Delete line and Tidy now run in non-blocking worker threads with exit_on_error=False and surface errors including SQLite-open failures in #as-notes-error; Memory section and tests remain intact; all 9 full-suite pytest parts passed (exit 0)
+
+**Rejected:**
+
+- Request changes on shared setter helpers in notes.py and tidy.py — keeping set_keep_days and set_tidy_at in their domain modules is required so CLI and console save through the same functions
+
+**Files:** src/whyline/console/assistant_screen.py, src/whyline/ideas/cli.py, src/whyline/ideas/notes.py, src/whyline/ideas/tidy.py, tests/console/test_assistant_screen.py, tests/ideas/test_cli.py
+
+<!-- whyline-event: 38a4e55680154bdaaf901aae4aea099f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T16:19:56.165Z"} -->

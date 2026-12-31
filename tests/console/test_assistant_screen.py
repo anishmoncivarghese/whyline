@@ -1178,3 +1178,178 @@ async def test_router_settings_save_through_the_router_setters(monkeypatch, assi
         await pilot.click("#as-save")
         await pilot.pause()
     assert calls == [("facts", "both"), ("auto", True)]
+
+
+async def test_notes_section_lists_days_lines_delete_and_search(assistant_home):
+    from datetime import date as _date
+    from whyline.ideas import notes
+
+    conn = store.connect()
+    conn.close()
+    day = _date.today()
+    notes.add(day, datetime(day.year, day.month, day.day, 9, 0), "first note alpha", "chat", "ok")
+    notes.add(day, datetime(day.year, day.month, day.day, 10, 0), "second note beta", "chat", "ok")
+
+    app = _Host()
+    async with app.run_test(size=(120, 60)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+        assert screen.query_one("#as-notes-day", tui.Select).value == day.isoformat()
+        assert "first note alpha" in str(screen.query_one("#as-note-text-1").render())
+        assert "second note beta" in str(screen.query_one("#as-note-text-2").render())
+
+        # Search box uses recall.search
+        screen.query_one("#as-notes-search", tui.Input).value = "beta"
+        screen._search_notes()
+        await pilot.pause()
+        assert "second note beta" in str(screen.query_one("#as-notes-search-results").render())
+
+        # Delete line runs in worker thread and removes line 1
+        screen._delete_note_line(1)
+        await screen.workers.wait_for_complete()
+        await pilot.pause()
+        remaining = notes.read(day)
+        assert len(remaining) == 1
+        assert "second note beta" in remaining[0]
+
+
+async def test_notes_settings_save_through_shared_functions_and_refuse_bad_values(
+    monkeypatch, assistant_home
+):
+    from whyline.ideas import notes, tidy
+
+    calls = []
+    real_set_tidy_at = tidy.set_tidy_at
+    real_set_keep_days = notes.set_keep_days
+
+    def spy_tidy_at(conn, val):
+        calls.append(("tidy_at", val))
+        return real_set_tidy_at(conn, val)
+
+    def spy_keep_days(conn, val):
+        calls.append(("keep_days", val))
+        return real_set_keep_days(conn, val)
+
+    monkeypatch.setattr(tidy, "set_tidy_at", spy_tidy_at)
+    monkeypatch.setattr(notes, "set_keep_days", spy_keep_days)
+
+    app = _Host()
+    async with app.run_test(size=(120, 60)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+
+        # Bad time refused
+        screen.query_one("#as-notes-tidy-at", tui.Input).value = "99:99"
+        await pilot.click("#as-save")
+        await pilot.pause()
+        assert app.screen is screen
+        assert str(screen.query_one("#as-notes-error").render()).strip()
+
+        # Negative keep period refused
+        screen.query_one("#as-notes-tidy-at", tui.Input).value = "21:30"
+        screen.query_one("#as-notes-keep", tui.Input).value = "-3"
+        await pilot.click("#as-save")
+        await pilot.pause()
+        assert app.screen is screen
+        assert str(screen.query_one("#as-notes-error").render()).strip()
+
+        # Valid values save through shared functions
+        screen.query_one("#as-notes-tidy-at", tui.Input).value = "20:45"
+        screen.query_one("#as-notes-keep", tui.Input).value = "60"
+        await pilot.click("#as-save")
+        await pilot.pause()
+        assert app.screen is not screen
+
+    assert ("tidy_at", "20:45") in calls
+    assert ("keep_days", 60) in calls
+
+
+async def test_tidy_now_empty_and_error_handling(monkeypatch, assistant_home):
+    from datetime import date as _date
+    from whyline.ideas import notes, tidy
+
+    app = _Host()
+    async with app.run_test(size=(120, 60)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+
+        # No notes today -> Nothing to tidy today.
+        screen._tidy_now()
+        await screen.workers.wait_for_complete()
+        await pilot.pause()
+        assert "Nothing to tidy today." in str(
+            screen.query_one("#as-notes-tidy-status").render()
+        )
+
+        # Error in worker thread is shown in section without crashing
+        day = _date.today()
+        notes.add(day, datetime(day.year, day.month, day.day, 12, 0), "boom", "chat", "ok")
+        monkeypatch.setattr(
+            tidy, "run_day", lambda conn, d: (_ for _ in ()).throw(RuntimeError("agent failed"))
+        )
+        screen._tidy_now()
+        await screen.workers.wait_for_complete()
+        await pilot.pause()
+        assert "agent failed" in str(screen.query_one("#as-notes-error").render())
+
+        # SQLite-open failure in worker thread is shown in section and clears Tidying...
+        db_path = assistant_home / "ideas.sqlite3"
+        if db_path.exists():
+            db_path.unlink()
+        db_path.mkdir()
+        screen._tidy_now()
+        await screen.workers.wait_for_complete()
+        await pilot.pause()
+        assert str(screen.query_one("#as-notes-error").render()).strip()
+        assert str(screen.query_one("#as-notes-tidy-status").render()).strip() == ""
+
+
+async def test_stored_tidy_proposal_actions_use_apply_tap_without_telegram(
+    monkeypatch, assistant_home
+):
+    from datetime import date as _date
+    from whyline.ideas import tidy
+
+    memory.add("Old fact to drop")
+    today = _date.today().isoformat()
+    proposal = tidy.Tidy(
+        day=today,
+        keep=("New durable fact",),
+        drop=((1, "Old fact to drop"),),
+        items=(
+            tidy.TidyItem(kind="keep", text="New durable fact"),
+            tidy.TidyItem(kind="drop", text="Old fact to drop", line=1),
+        ),
+        agent="claude",
+    )
+    conn = store.connect()
+    try:
+        tidy.store_and_send(conn, proposal, flush=False)
+    finally:
+        conn.close()
+
+    tap_calls = []
+    real_apply_tap = tidy.apply_tap
+
+    def spy_apply_tap(conn, **kwargs):
+        tap_calls.append(kwargs["action"])
+        return real_apply_tap(conn, **kwargs)
+
+    monkeypatch.setattr(tidy, "apply_tap", spy_apply_tap)
+
+    app = _Host()
+    async with app.run_test(size=(120, 60)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+        assert screen.query_one("#as-tidy-keep-0", tui.Button)
+        assert screen.query_one("#as-tidy-skip-0", tui.Button)
+        assert screen.query_one("#as-tidy-drop-1", tui.Button)
+        assert screen.query_one("#as-tidy-leave-1", tui.Button)
+
+        screen._apply_tidy_action("keep", 0)
+        await pilot.pause()
+        screen._apply_tidy_action("drop", 1)
+        await pilot.pause()
+
+    assert tap_calls == ["keep", "drop"]
+    assert memory.show() == ["New durable fact"]

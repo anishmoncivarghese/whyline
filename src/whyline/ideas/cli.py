@@ -13,10 +13,10 @@ import os
 import sqlite3
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from whyline.ideas import analyse, brief, documents, memory, paths, reminders, store, xlsx
+from whyline.ideas import analyse, brief, documents, memory, notes, paths, recall, reminders, store, tidy, xlsx
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -225,6 +225,26 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     forget_m.add_argument("n", type=int, help="Line number to forget")
     mem_sub.add_parser("clear", help="Clear all memory")
 
+    notes_p = sub.add_parser(
+        "notes",
+        help="Show daily notes, list days, or set keep period",
+    )
+    notes_p.add_argument(
+        "notes_args",
+        nargs="*",
+        metavar="YYYY-MM-DD|days|keep <days>",
+    )
+
+    recall_p = sub.add_parser("recall", help="Search notes and memory")
+    recall_p.add_argument("words", nargs="+", help="Words to search for")
+
+    tidy_p = sub.add_parser("tidy", help="Run nightly tidy-up now or set its time")
+    tidy_p.add_argument(
+        "tidy_args",
+        nargs="*",
+        metavar="at <HH:MM|off>",
+    )
+
     route_p = sub.add_parser("route", help="Show where one message would be routed; changes nothing")
     route_p.add_argument("text", help="The message, as one argument")
     routes_p = sub.add_parser("routes", help="Routing history, and refile a wrong route")
@@ -274,7 +294,7 @@ def run(args: argparse.Namespace) -> int:
         print(
             "usage: whyline idea add|list|show|score|refine|drop|reopen|"
             "export|documents|agents|assistant|doctor|telegram|service|listen|work|"
-            "request|remind|repos|worktrees|email|actions|memory|brief",
+            "request|remind|repos|worktrees|email|actions|memory|notes|recall|tidy|brief",
             file=sys.stderr,
         )
         return EXIT_USAGE
@@ -2106,6 +2126,118 @@ def cmd_memory(args: argparse.Namespace) -> int:
     return EXIT_USAGE
 
 
+def cmd_notes(args: argparse.Namespace) -> int:
+    tokens = list(getattr(args, "notes_args", None) or [])
+    if tokens == ["days"]:
+        found = notes.days()
+        if not found:
+            print("No notes.")
+            return EXIT_OK
+        for day in found:
+            print(day.isoformat())
+        return EXIT_OK
+    if tokens and tokens[0] == "keep":
+        if len(tokens) != 2:
+            print("usage: whyline idea notes keep <days>", file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            days = int(tokens[1])
+        except ValueError:
+            print("keep period must be a whole number (0 or greater)", file=sys.stderr)
+            return EXIT_ERROR
+        conn = _connect()
+        if conn is None:
+            return EXIT_ERROR
+        try:
+            try:
+                saved = notes.set_keep_days(conn, days)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return EXIT_ERROR
+        finally:
+            conn.close()
+        print(f"notes keep {saved}")
+        return EXIT_OK
+    if len(tokens) > 1:
+        print("usage: whyline idea notes [YYYY-MM-DD|days|keep <days>]", file=sys.stderr)
+        return EXIT_USAGE
+    if not tokens:
+        day = date.today()
+    else:
+        try:
+            day = date.fromisoformat(tokens[0])
+        except ValueError:
+            print(f"invalid date: {tokens[0]} (expected YYYY-MM-DD)", file=sys.stderr)
+            return EXIT_USAGE
+    lines = notes.read(day)
+    if not lines:
+        print(f"No notes for {day.isoformat()}.")
+        return EXIT_OK
+    for line in lines:
+        print(line)
+    return EXIT_OK
+
+
+def cmd_recall(args: argparse.Namespace) -> int:
+    query = " ".join(getattr(args, "words", None) or []).strip()
+    if not query:
+        print("recall needs search words.", file=sys.stderr)
+        return EXIT_USAGE
+    conn = _connect()
+    if conn is None:
+        return EXIT_ERROR
+    try:
+        hits = recall.search(conn, query)
+    finally:
+        conn.close()
+    if not hits:
+        print("No matches.")
+        return EXIT_OK
+    for hit in hits:
+        print(f"[{hit.source} {hit.ref}] {hit.text}")
+    return EXIT_OK
+
+
+def cmd_tidy(args: argparse.Namespace) -> int:
+    tokens = list(getattr(args, "tidy_args", None) or [])
+    if tokens and tokens[0] == "at":
+        if len(tokens) != 2:
+            print("usage: whyline idea tidy at <HH:MM|off>", file=sys.stderr)
+            return EXIT_USAGE
+        conn = _connect()
+        if conn is None:
+            return EXIT_ERROR
+        try:
+            try:
+                saved = tidy.set_tidy_at(conn, tokens[1])
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return EXIT_ERROR
+        finally:
+            conn.close()
+        print(f"tidy at {saved or 'off'}")
+        return EXIT_OK
+    if tokens:
+        print("usage: whyline idea tidy [at <HH:MM|off>]", file=sys.stderr)
+        return EXIT_USAGE
+    conn = _connect()
+    if conn is None:
+        return EXIT_ERROR
+    try:
+        today = date.today()
+        if not notes.read(today):
+            print("Nothing to tidy today.")
+            return EXIT_OK
+        proposal = tidy.run_day(conn, today)
+        if proposal is None:
+            print("Nothing to tidy today.")
+            return EXIT_OK
+        print(tidy.render_card_text(proposal))
+        return EXIT_OK
+    finally:
+        conn.close()
+
+
 _COMMANDS = {
     "add": cmd_add,
     "list": cmd_list,
@@ -2134,6 +2266,9 @@ _COMMANDS = {
     "waiting": cmd_waiting,
     "feedback": cmd_feedback,
     "memory": cmd_memory,
+    "notes": cmd_notes,
+    "recall": cmd_recall,
+    "tidy": cmd_tidy,
     "route": cmd_route,
     "routes": cmd_routes,
     "router": cmd_router,

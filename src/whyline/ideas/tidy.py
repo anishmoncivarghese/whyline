@@ -168,6 +168,30 @@ def tidy_at(conn: sqlite3.Connection) -> tuple[int, int] | None:
     return (hour, minute)
 
 
+def set_tidy_at(conn: sqlite3.Connection, value: str) -> str:
+    """Save ``tidy_at`` in kv as ``HH:MM`` or ``""`` (for ``off``)."""
+    text = str(value).strip()
+    if not text or text.lower() == "off":
+        _kv_set(conn, TIDY_AT_KEY, "")
+        return ""
+    parts = text.split(":")
+    if (
+        len(parts) != 2
+        or not parts[0].isdigit()
+        or not parts[1].isdigit()
+        or len(parts[1]) != 2
+        or len(parts[0]) not in (1, 2)
+    ):
+        raise ValueError("tidy time must be HH:MM (00:00-23:59) or off")
+    hour = int(parts[0])
+    minute = int(parts[1])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError("tidy time must be HH:MM (00:00-23:59) or off")
+    formatted = f"{hour:02d}:{minute:02d}"
+    _kv_set(conn, TIDY_AT_KEY, formatted)
+    return formatted
+
+
 def build_prompt(day_str: str, day_notes: list[str], current_memory: list[str]) -> str:
     """Build the read-only prompt with notes and memory framed as data."""
     notes_block = "\n".join(day_notes) if day_notes else "(none)"

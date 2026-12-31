@@ -141,6 +141,23 @@ def keep_days(conn: sqlite3.Connection) -> int:
     return max(0, value)
 
 
+def set_keep_days(conn: sqlite3.Connection, days: int) -> int:
+    """Save ``notes_keep_days`` in kv. 0 keeps all; negative values are refused."""
+    if isinstance(days, bool) or not isinstance(days, int) or days < 0:
+        raise ValueError("keep period must be 0 or greater")
+    from whyline.ideas import store
+
+    with store._txn(conn):
+        conn.execute(
+            """
+            INSERT INTO kv (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (KEEP_DAYS_KEY, str(days)),
+        )
+    return days
+
+
 def trim(today: date, keep_days: int = DEFAULT_KEEP_DAYS) -> int:
     """Delete note files older than ``keep_days``. 0 keeps everything."""
     if keep_days <= 0:
