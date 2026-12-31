@@ -61,10 +61,17 @@ class PackItem:
 
 
 @dataclass(frozen=True)
+class AgentItem:
+    name: str
+    description: str
+
+
+@dataclass(frozen=True)
 class Library:
     skills: tuple[SkillItem, ...] = ()
     tools: tuple[ToolItem, ...] = ()
     packs: tuple[PackItem, ...] = ()
+    agents: tuple[AgentItem, ...] = ()
     clis: tuple[str, ...] = ()
     deliveries: tuple[str, ...] = ()
     templates: tuple[str, ...] = ()
@@ -142,6 +149,19 @@ def library(repo_root: Path | None = None) -> Library:
         for pack in knowledge.list_packs()[:MAX_ITEMS]
     )
 
+    discovered = [item for item in d.discover(repo_root) if isinstance(item, d.AgentDef)]
+    name_counts: dict[str, int] = {}
+    for item in discovered:
+        name_counts[item.name] = name_counts.get(item.name, 0) + 1
+    agent_items: list[AgentItem] = []
+    for item in discovered:
+        if not item.description.strip():
+            continue
+        ref = f"{item.kind}:{item.name}" if name_counts[item.name] > 1 else item.name
+        agent_items.append(AgentItem(name=ref, description=_trim(item.description)))
+        if len(agent_items) >= MAX_ITEMS:
+            break
+
     enabled = account.enabled_agents()
     clis = tuple(
         cli for cli in d.CLIS if cli in enabled and capabilities.can_run_unattended(cli)
@@ -154,6 +174,7 @@ def library(repo_root: Path | None = None) -> Library:
         skills=tuple(skill_items),
         tools=tuple(tool_items),
         packs=pack_items,
+        agents=tuple(agent_items),
         clis=clis,
         deliveries=delivery_items,
         templates=template_items,
@@ -185,6 +206,12 @@ def _format_library(lib: Library) -> str:
         lines = ["- (none)"]
     sections.append("Knowledge packs:\n" + "\n".join(lines))
 
+    if lib.agents:
+        lines = [f"- {a.name}: {a.description}" if a.description else f"- {a.name}" for a in lib.agents]
+    else:
+        lines = ["- (none)"]
+    sections.append("Agents:\n" + "\n".join(lines))
+
     sections.append("CLIs: " + (", ".join(lib.clis) if lib.clis else "(none)"))
     sections.append("Deliveries: " + (", ".join(lib.deliveries) if lib.deliveries else "(none)"))
     sections.append("Templates: " + (", ".join(lib.templates) if lib.templates else "(none)"))
@@ -199,6 +226,7 @@ _SCHEMA = """\
   "instructions": "1. First step the agent follows.\\n2. Second step.",
   "skills": ["whyline:example-skill"],
   "tools": {"server.tool": "allowed", "server.write_tool": "ask"},
+  "calls": {"example-agent": "ask"},
   "knowledge": ["pack:example-pack"],
   "trigger": {"kind": "manual"},
   "delivery": "",
@@ -220,10 +248,11 @@ def build_prompt(
         "Reply with a single fenced JSON block only, no other text, using this shape:\n\n"
         f"```json\n{_SCHEMA}\n```\n",
         "Rules:\n"
-        "- Choose skills, tools, knowledge packs, and delivery only from the library lists below.\n"
-        "- Never invent a skill, tool, knowledge pack, or delivery that is not listed; instead, "
+        "- Choose skills, tools, knowledge packs, agents, and delivery only from the library lists below.\n"
+        "- Never invent a skill, tool, knowledge pack, agent, or delivery that is not listed; instead, "
         "say what is missing in `missing` as plain sentences.\n"
         "- Map each chosen tool in `tools` to `allowed` or `ask` (use `ask` for tools marked `writes`).\n"
+        "- Map each chosen agent in `calls` to `ask`.\n"
         "- Write `instructions` as clear steps the agent follows.\n"
         "- Keep `name` short (lowercase letters, digits, and hyphens, at most 40 characters).\n"
         "- Set `trigger` to an object with `kind` (`manual`, `daily`, `weekdays`, `weekly`, "
@@ -545,6 +574,33 @@ def validate(
     if kept_tools:
         drafted.append("tools")
 
+    # Calls
+    known_agents = {a.name for a in lib.agents}
+    kept_calls: dict[str, str] = {}
+    raw_calls = raw.get("calls", {})
+    call_entries: list[tuple[str, object]] = []
+    if isinstance(raw_calls, dict):
+        call_entries = [(str(k).strip(), v) for k, v in raw_calls.items() if str(k).strip()]
+    elif isinstance(raw_calls, list):
+        call_entries = [(str(k).strip(), "ask") for k in raw_calls if isinstance(k, str) and k.strip()]
+
+    for agent_name, raw_perm in call_entries:
+        if agent_name not in known_agents:
+            add_missing(f"Needs agent {agent_name}: create it first, then press Draft again.")
+            continue
+        if agent_name == name or agent_name == f"{kind}:{name}":
+            notes.append(f"Removed {agent_name} from calls because an agent cannot call itself.")
+            continue
+        if len(kept_calls) >= d.MAX_CALLS:
+            notes.append(f"Dropped call to {agent_name} (at most {d.MAX_CALLS} called agents).")
+            continue
+        kept_calls[agent_name] = "ask"
+        perm = raw_perm.strip() if isinstance(raw_perm, str) else ""
+        if perm == "allowed":
+            notes.append(f"Set call to {agent_name} to ask so you approve it first.")
+    if kept_calls:
+        drafted.append("calls")
+
     # Knowledge
     known_packs = {p.name for p in lib.packs}
     kept_knowledge: list[str] = []
@@ -583,7 +639,7 @@ def validate(
     # Runner and backup: chosen from lib.clis via runner.usable_clis
     if not lib.clis:
         raise DraftError("no usable CLI is available")
-    probe = SimpleNamespace(runner=lib.clis[0], backup=lib.clis[1:], tools=kept_tools)
+    probe = SimpleNamespace(runner=lib.clis[0], backup=lib.clis[1:], tools=kept_tools, calls=kept_calls)
     usable = runner.usable_clis(probe)
     if not usable:
         raise DraftError("no usable CLI can run this draft's tools")
@@ -629,6 +685,7 @@ def validate(
         skills=tuple(kept_skills),
         knowledge=tuple(kept_knowledge),
         tools=kept_tools,
+        calls=kept_calls,
         workdir=workdir,
         trigger=trigger,
     )
@@ -672,6 +729,7 @@ def to_dict(item: Draft) -> dict:
         "instructions": defn.instructions,
         "skills": list(defn.skills),
         "tools": dict(defn.tools),
+        "calls": dict(defn.calls),
         "knowledge": list(defn.knowledge),
         "trigger": trigger_dict,
         "delivery": item.delivery,

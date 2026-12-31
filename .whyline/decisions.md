@@ -58932,3 +58932,46 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: e2498fe6df3c4f17aa135ec6305617d2 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T01:00:05.223Z"} -->
+
+## 2026-12-31 — Add Can call UI, Runs call tree, needs-review call diffs, drafter calls, and CLI calls/runs
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** CAL-4
+
+**Because:** Console-first parity with CLI: CallPickScreen filters to described agents and greys out self/loops with reasons while defaulting permissions to ask; RunsScreen lists called runs as buttons opening nested RunsScreen with called-by header; AcceptCallChangesScreen shows changed callee descriptions before accepting; draft.py always constrains drafted calls to ask and lists unknown agents as missing; cli.py adds agents calls and aliases runs to history with indented call lines
+
+**Rejected:**
+
+- Allowing drafted calls to be allowed without approval — unsafe for newly drafted agents
+
+**Files:** src/whyline/console/agents_screens.py, src/whyline/agents/draft.py, src/whyline/cli.py, src/whyline/console/tui.py
+
+<!-- whyline-event: 166b0c08e2ce4c1aa52dc2ea7c22e768 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T01:15:18.782Z"} -->
+
+## 2026-12-31 — CAL-4 passes testing: all nine suite parts green
+
+**Actor:** claude
+**Role:** tester
+**Task:** CAL-4
+
+**Because:** Task tests (checklist greyed reasons, run tree, needs-review, drafted calls ask, CLI calls/history/runs) run in tmp_path with real files; all nine parts exit 0 (one flaky draft test passed on rerun)
+
+**Files:** src/whyline/console/agents_screens.py
+
+<!-- whyline-event: dfe226b650bf4aaaa275dda068cfbafc -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T01:31:44.272Z"} -->
+
+## 2026-12-31 — Approve CAL-4: Can call UI, run tree, needs-review diffs, drafter calls, CLI calls/runs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** CAL-4
+
+**Because:** Matches the task: greyed checklist with reasons, ask default, drafted calls forced to ask, history aliased to runs with indented calls; task tests use real files; all nine suite parts pass
+
+**Files:** src/whyline/console/agents_screens.py
+
+<!-- whyline-event: 3f1cefb024ed4710ab4b426528f2449f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T01:47:52.907Z"} -->

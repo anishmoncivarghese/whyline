@@ -548,7 +548,13 @@ def _add_agents(subparsers: "argparse._SubParsersAction") -> None:
     starters_edit = starters_cmd.add_mutually_exclusive_group()
     starters_edit.add_argument("--add", metavar="TEXT", help="add a starter prompt (up to 4)")
     starters_edit.add_argument("--remove", type=int, metavar="N", help="remove starter number N (1-based)")
-    hist = sub.add_parser("history", help="Its recent runs")
+    calls_cmd = sub.add_parser("calls", help="Show or edit agents this agent can call")
+    calls_cmd.add_argument("name")
+    calls_edit = calls_cmd.add_mutually_exclusive_group()
+    calls_edit.add_argument("--add", metavar="AGENT", help="add an agent this agent can call")
+    calls_edit.add_argument("--remove", metavar="AGENT", help="remove an agent from the call list")
+    calls_cmd.add_argument("--allowed", action="store_true", help="allow without asking (with --add)")
+    hist = sub.add_parser("history", aliases=["runs"], help="Its recent runs")
     hist.add_argument("name")
     hist.add_argument("-n", type=int, default=20)
     delete = sub.add_parser("delete", help="Delete the agent and its schedule")
@@ -2590,6 +2596,39 @@ def cmd_agents(args: argparse.Namespace) -> int:
             )
             d.save(updated)
             return EXIT_OK
+        if args.agents_command == "calls":
+            import dataclasses
+
+            defn = service.find(args.name, root)
+            if args.add is None and args.remove is None:
+                if not defn.calls:
+                    print("No called agents.")
+                else:
+                    for target, perm in sorted(defn.calls.items()):
+                        print(f"{target}  {perm}")
+                return EXIT_OK
+            calls = dict(defn.calls)
+            if args.add is not None:
+                target = args.add.strip()
+                if not target:
+                    print("Agent name cannot be empty.", file=sys.stderr)
+                    return EXIT_USAGE
+                calls[target] = "allowed" if args.allowed else "ask"
+            else:
+                target = args.remove.strip()
+                if target not in calls:
+                    print(f"{defn.name} does not call {target}.", file=sys.stderr)
+                    return EXIT_USAGE
+                del calls[target]
+            updated = dataclasses.replace(defn, calls=calls)
+            d.parse(
+                d.render(updated),
+                kind=updated.kind,
+                path=updated.path,
+                repo_root=updated.root if updated.kind == "repo" else None,
+            )
+            d.save(updated)
+            return EXIT_OK
         if args.agents_command == "test":
             return _cmd_agents_test(args, root)
         if args.agents_command == "run":
@@ -2610,13 +2649,31 @@ def cmd_agents(args: argparse.Namespace) -> int:
             return _cmd_agents_deliver(args, root)
         if args.agents_command == "resend":
             return _cmd_agents_resend(args, root)
-        if args.agents_command == "history":
+        if args.agents_command in ("history", "runs"):
+            from datetime import datetime
             from whyline.agents import deliver
 
             for r in service.history(args.name, root, args.n):
                 status = deliver.status_text(r)
                 line = f"{r.started[:16].replace('T', ' ')}  {r.source:<9} {r.cli:<12} {r.outcome}"
                 print(f"{line}  {status}" if status else line)
+                for called in records.calls_of(r.run_id):
+                    secs = 0
+                    if called.started and called.ended:
+                        try:
+                            secs = max(
+                                0,
+                                round(
+                                    (
+                                        datetime.fromisoformat(called.ended)
+                                        - datetime.fromisoformat(called.started)
+                                    ).total_seconds()
+                                ),
+                            )
+                        except ValueError:
+                            secs = 0
+                    outcome_label = "ok" if called.outcome.startswith("succeeded") else "failed"
+                    print(f"  called {called.agent_name} · {secs}s · {outcome_label}")
             return EXIT_OK
         if args.agents_command == "delete":
             if not args.yes:

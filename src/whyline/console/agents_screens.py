@@ -58,6 +58,93 @@ DESCRIPTION_REQUIRED = "Add a description: one line on what this agent is for."
 NO_DESCRIPTION_HINT = "No description — add one in Edit"
 
 
+def changed_called_agents(defn: d.AgentDef, repo_root: Path | None = None) -> list[str]:
+    """Return names of called agents that changed since ``defn`` was accepted."""
+    if not getattr(defn, "calls", None):
+        return []
+    from datetime import datetime
+    from whyline.agents import state
+
+    root = repo_root if repo_root is not None else (defn.root if defn.kind == "repo" else None)
+    conn = state.connect()
+    act = state.get(conn, defn.agent_id)
+    if act is None:
+        return []
+    accepted_at = act.accepted_at or ""
+    accepted_ts: float | None = None
+    if accepted_at:
+        try:
+            accepted_ts = datetime.fromisoformat(accepted_at).timestamp()
+        except ValueError:
+            accepted_ts = None
+
+    changed: list[str] = []
+    with d.hash_context(root):
+        for target in sorted(defn.calls):
+            try:
+                callee = service.find(target, root)
+            except (service.AgentNotFound, service.Ambiguous):
+                changed.append(target)
+                continue
+            if state.check_hash(conn, callee) == "needs_review":
+                changed.append(target)
+                continue
+            callee_act = state.get(conn, callee.agent_id)
+            if callee_act is not None and callee_act.accepted_at and accepted_at:
+                if callee_act.accepted_at > accepted_at:
+                    changed.append(target)
+                    continue
+            if accepted_ts is not None:
+                try:
+                    if callee.path.stat().st_mtime > accepted_ts:
+                        changed.append(target)
+                        continue
+                except OSError:
+                    changed.append(target)
+                    continue
+    return changed
+
+
+class AcceptCallChangesScreen(ModalScreen):
+    """Show what changed in called agents before accepting a caller."""
+
+    DEFAULT_CSS = _CSS.format(name="AcceptCallChangesScreen") + (
+        "AcceptCallChangesScreen VerticalScroll { height: auto; max-height: 20; }"
+        " AcceptCallChangesScreen Static { height: auto; }"
+    )
+
+    def __init__(self, defn: d.AgentDef, changed: list[str], repo_root: Path | None = None) -> None:
+        super().__init__()
+        self._defn = defn
+        self._changed = list(changed)
+        self._root = repo_root if repo_root is not None else (defn.root if defn.kind == "repo" else None)
+
+    def _details_text(self) -> str:
+        parts: list[str] = []
+        for target in self._changed:
+            try:
+                callee = service.find(target, self._root)
+                desc = service.describe(callee)
+                parts.append(f"{target} changed:\n{desc}")
+            except (service.AgentNotFound, service.Ambiguous):
+                parts.append(f"{target} changed: agent was removed or is ambiguous.")
+        return "\n\n".join(parts)
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(
+            Label(f"Accept changes for {self._defn.label}"),
+            VerticalScroll(Static(self._details_text(), id="acc-text", markup=False)),
+            Horizontal(
+                Button("Accept", id="acc-accept", variant="primary"),
+                Button("Cancel", id="acc-cancel"),
+            ),
+        )
+
+    def on_button_pressed(self, event: "Button.Pressed") -> None:
+        event.stop()
+        self.dismiss("accept" if event.button.id == "acc-accept" else None)
+
+
 class AgentsListScreen(ModalScreen):
     DEFAULT_CSS = _CSS.format(name="AgentsListScreen") + "AgentsListScreen DataTable { height: auto; max-height: 20; }"
 
@@ -78,6 +165,10 @@ class AgentsListScreen(ModalScreen):
     def _status_text(row) -> str:
         if row.status == "finished":
             return f"finished: {row.reason}" if row.reason else "finished"
+        if row.status == "needs_review" and not isinstance(row.defn, d.Broken) and getattr(row.defn, "calls", None):
+            changed = changed_called_agents(row.defn)
+            if changed:
+                return f"needs review: {', '.join(changed)} changed"
         return row.status
 
     def compose(self) -> ComposeResult:
@@ -306,10 +397,21 @@ class AgentDetailScreen(ModalScreen):
                     markup=False,
                 ),
             ]
+        status_display = status
+        if status == "needs_review" and getattr(row.defn, "calls", None):
+            changed = changed_called_agents(row.defn)
+            if changed:
+                status_display = f"needs review: {', '.join(changed)} changed"
+        calls_widgets: list = []
+        if getattr(row.defn, "calls", None):
+            calls_widgets = [
+                Static(f"Can call: {', '.join(sorted(row.defn.calls))}", id="ad-calls", markup=False)
+            ]
         yield Vertical(
             Label(row.defn.label),
             Static(self._describe),
-            Static(f"Status: {status} · last: {row.last_outcome or '—'} {row.last_run}"),
+            *calls_widgets,
+            Static(f"Status: {status_display} · last: {row.last_outcome or '—'} {row.last_run}", id="ad-status"),
             *mail_widgets,
             Horizontal(*buttons),
         )
@@ -588,12 +690,32 @@ class RunNowScreen(ModalScreen):
                 self.dismiss(self._starters[idx])
 
 
+def _run_seconds(run) -> int:
+    if run.started and run.ended:
+        try:
+            delta = datetime.fromisoformat(run.ended) - datetime.fromisoformat(run.started)
+            return max(0, round(delta.total_seconds()))
+        except ValueError:
+            pass
+    return 0
+
+
+def _call_line(run) -> str:
+    secs = _run_seconds(run)
+    outcome_label = "ok" if run.outcome.startswith("succeeded") else "failed"
+    return f"called {run.agent_name} · {secs}s · {outcome_label}"
+
+
 class RunsScreen(ModalScreen):
-    DEFAULT_CSS = _CSS.format(name="RunsScreen") + "RunsScreen VerticalScroll { height: 20; }"
+    DEFAULT_CSS = _CSS.format(name="RunsScreen") + (
+        "RunsScreen VerticalScroll { height: 20; }"
+        " RunsScreen #rs-calls { height: auto; margin-top: 1; }"
+    )
 
     def __init__(self, label: str, runs, on_resend=None) -> None:
         super().__init__()
         self._label, self._runs, self._on_resend = label, runs, on_resend
+        self._called_runs: list = []
 
     def compose(self) -> ComposeResult:
         from whyline.agents import deliver
@@ -612,6 +734,7 @@ class RunsScreen(ModalScreen):
             Label(f"Runs of {self._label}" if self._runs else f"{self._label} has not run yet."),
             table,
             VerticalScroll(Static("", id="rs-text", markup=False)),
+            Vertical(id="rs-calls"),
             Horizontal(*buttons),
         )
 
@@ -646,14 +769,33 @@ class RunsScreen(ModalScreen):
         run = next((r for r in self._runs if r.run_id == run_id), None)
         if run is not None and getattr(run, "request", ""):
             text = f"Request: {run.request}\n\n{text}"
+        if run is not None and isinstance(getattr(run, "called_by", None), dict) and run.called_by.get("agent"):
+            text = f"called by {run.called_by['agent']}\n\n{text}"
         calls = tool_call_lines(run_id)
         if calls:
             text += "\n\nTool calls:\n" + "\n".join(calls)
         self._show(text)
+        self._called_runs = records.calls_of(run_id)
+        try:
+            box = self.query_one("#rs-calls", Vertical)
+            box.remove_children()
+            for idx, called in enumerate(self._called_runs):
+                box.mount(Button(_call_line(called), id=f"rs-call-{idx}"))
+        except NoMatches:
+            pass
 
     def on_button_pressed(self, event: "Button.Pressed") -> None:
         event.stop()
-        if event.button.id == "rs-resend":
+        btn_id = event.button.id or ""
+        if btn_id.startswith("rs-call-"):
+            try:
+                idx = int(btn_id.removeprefix("rs-call-"))
+                called = self._called_runs[idx]
+            except (ValueError, IndexError):
+                return
+            self.app.push_screen(RunsScreen(called.agent_name, [called]))
+            return
+        if btn_id == "rs-resend":
             run_id = self._selected()
             if run_id and self._on_resend is not None:
                 self._show("Resending…")
@@ -1916,6 +2058,109 @@ def _amount_text(value: float) -> str:
     return format(Decimal(str(value)).normalize(), "f") if value else ""
 
 
+class CallPickScreen(ModalScreen):
+    """Checklist of agents with a description that this agent can call.
+    Itself and agents that would make a loop are shown greyed with the reason.
+    Dismisses with {"<name>": "ask" | "allowed"}, or None."""
+
+    DEFAULT_CSS = _CSS.format(name="CallPickScreen") + (
+        "CallPickScreen VerticalScroll { height: auto; max-height: 24; }"
+        " CallPickScreen Checkbox { border: none; height: 1; padding: 0 1; width: auto; }"
+        " CallPickScreen Checkbox:focus { border: none; }"
+        " CallPickScreen HorizontalGroup { height: auto; }"
+        " CallPickScreen .cp-disabled { color: $text-muted; height: auto; padding: 0 1; }"
+    )
+
+    def __init__(self, root: Path | None, chosen: dict[str, str], *,
+                 self_name: str = "", self_kind: str = "personal") -> None:
+        super().__init__()
+        self._root = root
+        self._chosen = dict(chosen)
+        self._self_name = self_name.strip()
+        self._self_kind = self_kind
+        self._keys: list[str] = []
+
+    def _would_loop(self, candidate: d.AgentDef, by_ref: dict[str, d.AgentDef],
+                    by_name: dict[str, list[d.AgentDef]]) -> bool:
+        if not self._self_name:
+            return False
+        visited: set[str] = set()
+        stack = list(candidate.calls)
+        while stack:
+            target = stack.pop()
+            if target in visited:
+                continue
+            visited.add(target)
+            if target == self._self_name or target == f"{self._self_kind}:{self._self_name}":
+                return True
+            nxt = by_ref.get(target)
+            if nxt is None and ":" not in target:
+                matches = by_name.get(target, [])
+                if len(matches) == 1:
+                    nxt = matches[0]
+            if nxt is not None:
+                if nxt.name == self._self_name and nxt.kind == self._self_kind:
+                    return True
+                stack.extend(nxt.calls)
+        return False
+
+    def compose(self) -> ComposeResult:
+        discovered = [a for a in d.discover(self._root) if isinstance(a, d.AgentDef)]
+        by_name: dict[str, list[d.AgentDef]] = {}
+        by_ref: dict[str, d.AgentDef] = {}
+        for item in discovered:
+            by_name.setdefault(item.name, []).append(item)
+            by_ref[f"{item.kind}:{item.name}"] = item
+
+        self._keys = []
+        rows: list = []
+        for item in discovered:
+            if not item.description.strip():
+                continue
+            ref = f"{item.kind}:{item.name}" if len(by_name[item.name]) > 1 else item.name
+            is_self = bool(self._self_name) and item.name == self._self_name and item.kind == self._self_kind
+            if is_self:
+                rows.append(Static(f"{ref} — cannot call itself", classes="cp-disabled", markup=False))
+                continue
+            if self._would_loop(item, by_ref, by_name):
+                rows.append(Static(f"{ref} — would make a loop", classes="cp-disabled", markup=False))
+                continue
+            i = len(self._keys)
+            self._keys.append(ref)
+            ticked = ref in self._chosen
+            perm = self._chosen.get(ref, "ask")
+            rows.append(
+                HorizontalGroup(
+                    Checkbox(f"{ref} · {item.description}", value=ticked, id=f"cp-c-{i}"),
+                    Select(_PERMISSION_OPTIONS, value=perm, allow_blank=False, id=f"cp-s-{i}"),
+                )
+            )
+        if not rows:
+            body: list = [Static("No other agents with a description yet.", id="cp-none", markup=False)]
+        else:
+            body = [VerticalScroll(*rows)]
+        yield Vertical(
+            Label("Add agents"),
+            *body,
+            Horizontal(
+                Button("Done", id="cp-done", variant="primary"),
+                Button("Cancel", id="cp-cancel"),
+            ),
+        )
+
+    def on_button_pressed(self, event: "Button.Pressed") -> None:
+        event.stop()
+        if event.button.id != "cp-done":
+            self.dismiss(None)
+            return
+        picked: dict[str, str] = {}
+        for i, ref in enumerate(self._keys):
+            if self.query_one(f"#cp-c-{i}", Checkbox).value:
+                val = self.query_one(f"#cp-s-{i}", Select).value
+                picked[ref] = str(val) if val in d.TOOL_PERMISSIONS else "ask"
+        self.dismiss(picked)
+
+
 class ToolPickScreen(ModalScreen):
     """The enabled, tested servers, each expandable to its tools with a checkbox and
     a permission. Dismisses with {"<server>.<tool>": "allowed" | "ask"}, or None."""
@@ -2232,7 +2477,7 @@ class NewAgentScreen(ModalScreen):
     NewAgentScreen #na-every-unit { width: 20; }
     NewAgentScreen #na-sources-list, NewAgentScreen #na-every-help,
     NewAgentScreen #na-schedule-line,
-    NewAgentScreen #na-skills-list, NewAgentScreen #na-tools-list,
+    NewAgentScreen #na-skills-list, NewAgentScreen #na-tools-list, NewAgentScreen #na-calls-list,
     NewAgentScreen #na-left-out {
         height: auto; color: $text-muted;
     }
@@ -2295,6 +2540,7 @@ class NewAgentScreen(ModalScreen):
         )
         self._skills: list[str] = list(existing.skills) if existing else []
         self._tools: dict[str, str] = dict(existing.tools) if existing else {}
+        self._calls: dict[str, str] = dict(existing.calls) if existing else {}
         self._limits: dict[str, d.Limit] = dict(existing.limits) if existing else {}
         self._picking = False
         # CLI -> the model last chosen for it, so changing Main CLI back restores it.
@@ -2466,19 +2712,19 @@ class NewAgentScreen(ModalScreen):
         from whyline.agents import runner
 
         names = self._all_clis()
-        if not self._tools or not names:
+        if (not self._tools and not self._calls) or not names:
             return {}
-        probe = SimpleNamespace(runner=names[0], backup=tuple(names[1:]), tools=self._tools)
+        probe = SimpleNamespace(runner=names[0], backup=tuple(names[1:]), tools=self._tools, calls=self._calls)
         return runner._tools_blockers(probe)
 
     def _choice_clis(self) -> list[str]:
         """The CLIs that can run this agent, tools included (runner.usable_clis)."""
         names = self._all_clis()
-        if not self._tools or not names:
+        if (not self._tools and not self._calls) or not names:
             return names
         from whyline.agents import runner
 
-        probe = SimpleNamespace(runner=names[0], backup=tuple(names[1:]), tools=self._tools)
+        probe = SimpleNamespace(runner=names[0], backup=tuple(names[1:]), tools=self._tools, calls=self._calls)
         return runner.usable_clis(probe)
 
     def _left_out_text(self) -> str:
@@ -2793,6 +3039,15 @@ class NewAgentScreen(ModalScreen):
                 Button("Clear", id="na-clear-tools"),
             ),
             Static(self._tools_text(), id="na-tools-list", markup=False),
+            HorizontalGroup(
+                Label("Can call"),
+                self._drafted_badge("calls", inline=True),
+            ),
+            HorizontalGroup(
+                Button("Add agents…", id="na-add-calls"),
+                Button("Clear", id="na-clear-calls"),
+            ),
+            Static(self._calls_text(), id="na-calls-list", markup=False),
             HorizontalGroup(
                 Label("When", classes="field-label"),
                 Select(_WHEN, value=when, allow_blank=False, id="na-when"),
@@ -3310,6 +3565,18 @@ class NewAgentScreen(ModalScreen):
             self._limits.clear()
             self._tools_changed()
             self._mark_edited("tools")
+        elif button_id == "na-add-calls":
+            self_name = self.query_one("#na-name", Input).value.strip()
+            self_kind = self._choice("#na-kind") or "personal"
+            self.app.push_screen(
+                CallPickScreen(self._root, self._calls, self_name=self_name, self_kind=self_kind),
+                self._calls_done,
+            )
+        elif button_id == "na-clear-calls":
+            self._calls.clear()
+            self._refresh_list("#na-calls-list", self._calls_text())
+            self._tools_changed()
+            self._mark_edited("calls")
         elif button_id == "na-pick-folder":
             self._pick("folder")
         elif button_id == "na-add-starter":
@@ -3492,6 +3759,14 @@ class NewAgentScreen(ModalScreen):
 
         return "\n".join(line(key, p) for key, p in sorted(self._tools.items()))
 
+    def _calls_text(self) -> str:
+        if not self._calls:
+            return "(none)"
+        words = {"allowed": "allowed", "ask": "ask first"}
+        return "\n".join(
+            f"{key} · {words.get(perm, perm)}" for key, perm in sorted(self._calls.items())
+        )
+
     def _refresh_list(self, widget_id: str, text: str) -> None:
         try:
             self.query_one(widget_id, Static).update(text)
@@ -3534,6 +3809,14 @@ class NewAgentScreen(ModalScreen):
         self._limits = {k: v for k, v in (limits or {}).items() if k in self._tools}
         self._tools_changed()
         self._mark_edited("tools")
+
+    def _calls_done(self, picked) -> None:
+        if not isinstance(picked, dict):
+            return
+        self._calls = dict(picked)
+        self._refresh_list("#na-calls-list", self._calls_text())
+        self._tools_changed()
+        self._mark_edited("calls")
 
     def _tools_changed(self) -> None:
         """Tools narrow the CLIs that can run the agent: redo both lists."""
@@ -3706,6 +3989,9 @@ class NewAgentScreen(ModalScreen):
                         lines.append(f"per_call = {float(limit.per_call)!r}")
                     if limit.per_day:
                         lines.append(f"per_day = {float(limit.per_day)!r}")
+        if self._calls:
+            lines += ["", "[calls]"]
+            lines += [f"{_q(key)} = {_q(value)}" for key, value in sorted(self._calls.items())]
         if self._watch_on():
             # The tables a watch needs to load; _submit's checkin_defn then adds hours and silence.
             found = self._watch_values()
@@ -3962,6 +4248,7 @@ class NewAgentScreen(ModalScreen):
             skills=tuple(self._skills),
             knowledge=tuple(self._sources),
             tools=dict(self._tools),
+            calls=dict(self._calls),
             limits=dict(self._limits),
             workdir=self.query_one("#na-workdir", Input).value.strip() if kind == "personal" else "",
             trigger=trigger,
@@ -4322,6 +4609,8 @@ class ReviewScreen(ModalScreen):
         summary = tools_summary(self._defn)
         if summary:
             text = text.rstrip() + "\n" + summary
+        if getattr(self._defn, "calls", None):
+            text = text.rstrip() + "\nCan call: " + ", ".join(sorted(self._defn.calls))
         return text.rstrip() + "\n" + self._models_text()
 
     def _models_text(self) -> str:

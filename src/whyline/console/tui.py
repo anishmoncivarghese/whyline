@@ -3370,7 +3370,29 @@ class WhylineConsoleApp(App):
         if action == "delete":
             self._confirm_delete_agent(name)
             return
-        if action in ("pause", "resume", "accept"):
+        if action == "accept":
+            from whyline.console.agents_screens import AcceptCallChangesScreen, changed_called_agents
+
+            try:
+                defn = service.find(name, self.session.root)
+            except Exception:
+                defn = None
+            changed = changed_called_agents(defn, self.session.root) if defn is not None else []
+            if defn is not None and changed:
+                def _after_accept(answer: str | None) -> None:
+                    if answer == "accept":
+                        self.render_event(agents_command_event(self.session, f"accept {name}"))
+                        self._refresh_agents_status()
+
+                self.push_screen(
+                    AcceptCallChangesScreen(defn, changed, self.session.root),
+                    _after_accept,
+                )
+                return
+            self.render_event(agents_command_event(self.session, f"accept {name}"))
+            self._refresh_agents_status()
+            return
+        if action in ("pause", "resume"):
             self.render_event(agents_command_event(self.session, f"{action} {name}"))
             self._refresh_agents_status()
 
