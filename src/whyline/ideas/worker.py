@@ -25,7 +25,7 @@ import sys
 from datetime import datetime, timedelta
 
 from whyline import filelock
-from whyline.ideas import notes, paths, reminders, requests as assistant_requests, store, tidy
+from whyline.ideas import notes, paths, reminders, requests as assistant_requests, store, tidy, triggers
 from whyline.processes import windows_pid_alive
 
 ENABLED_KEY = "enabled"
@@ -52,6 +52,8 @@ _SETTINGS_PREFIX = "telegram_settings:"
 _TIMEOUTS = frozenset({15, 30, 45, 60})
 _QUIET = timedelta(minutes=10)
 _LOCK_NAME = "telegram-poll.lock"
+_TRIGGERS_LOCK_NAME = "triggers-check.lock"
+_TRIGGERS_ACTIVE_KEY = "triggers_check_pid"
 # flock is per-process on macOS, so a second tick in this process would
 # also obtain it. The flag makes that second tick return immediately.
 _held_lock = None
@@ -207,6 +209,7 @@ def run_once(
     request_spawn=None,
     turn_spawn=None,
     tidy_spawn=None,
+    trigger_spawn=None,
     forever: bool = False,
 ) -> None:
     """One scheduler pass. Returns immediately when the inbox is off.
@@ -240,6 +243,7 @@ def run_once(
         spawn if supplied_spawn is not None else _spawn_turn
     )
     tidy_spawn = tidy_spawn or _spawn_tidy
+    trigger_spawn = trigger_spawn or _spawn_triggers
     pid_alive = pid_alive or _pid_alive
     stop = stop or _stop
     conn = store.connect()
@@ -257,6 +261,7 @@ def run_once(
             request_spawn=request_spawn,
             turn_spawn=turn_spawn,
             tidy_spawn=tidy_spawn,
+            trigger_spawn=trigger_spawn,
             poll=poll,
             handle=handle,
             flush=flush,
@@ -284,6 +289,7 @@ def _poll_while_in_use(
     stop,
     turn_spawn=None,
     tidy_spawn=None,
+    trigger_spawn=None,
     watch=None,
     waiting_sync=None,
     forever: bool = False,
@@ -340,6 +346,7 @@ def _poll_while_in_use(
             reminders.queue_due(conn, moment)
             _trim_notes(conn, moment)
             _start_tidy(conn, moment, tidy_spawn or _spawn_tidy)
+            _start_triggers(conn, moment, trigger_spawn or _spawn_triggers, pid_alive)
             _recover(conn, moment, pid_alive, stop)
             _recover_requests(conn, moment, pid_alive, stop)
             _start_one(conn, moment, spawn)
@@ -450,6 +457,109 @@ def _start_tidy(conn: sqlite3.Connection, moment: datetime, tidy_spawn) -> None:
         tidy_spawn(today_str)
     except Exception:
         log.exception("tidy spawn failed")
+
+
+def _reap_if_child(pid: int) -> bool:
+    """Reap ``pid`` if it is an exited child of this process."""
+    if os.name == "nt":
+        return False
+    try:
+        reaped, _status = os.waitpid(pid, os.WNOHANG)
+    except OSError:
+        return False
+    return reaped == pid
+
+
+def _triggers_check_active(conn: sqlite3.Connection, pid_alive) -> bool:
+    raw = _kv(conn, _TRIGGERS_ACTIVE_KEY)
+    if not raw:
+        return False
+    try:
+        pid = int(raw)
+    except ValueError:
+        _clear_triggers_active(conn)
+        return False
+    if pid > 0 and not _reap_if_child(pid) and pid_alive(pid):
+        return True
+    _clear_triggers_active(conn)
+    return False
+
+
+def _clear_triggers_active(
+    conn: sqlite3.Connection, *, pid: int | None = None
+) -> None:
+    with store._txn(conn):
+        if pid is None:
+            conn.execute("DELETE FROM kv WHERE key = ?", (_TRIGGERS_ACTIVE_KEY,))
+        else:
+            conn.execute(
+                "DELETE FROM kv WHERE key = ? AND value = ?",
+                (_TRIGGERS_ACTIVE_KEY, str(pid)),
+            )
+
+
+def _acquire_triggers_lock():
+    path = paths.home() / _TRIGGERS_LOCK_NAME
+    handle = path.open("a+")
+    try:
+        taken = filelock.lock(handle, blocking=False)
+    except OSError:
+        taken = False
+    if not taken:
+        handle.close()
+        return None
+    return handle
+
+
+def _release_triggers_lock(handle) -> None:
+    if handle is None:
+        return
+    try:
+        filelock.unlock(handle)
+    except OSError:
+        pass
+    handle.close()
+
+
+def _start_triggers(
+    conn: sqlite3.Connection,
+    moment: datetime,
+    trigger_spawn,
+    pid_alive=None,
+) -> None:
+    check_alive = pid_alive or _pid_alive
+    if _triggers_check_active(conn, check_alive):
+        return
+    due = triggers.due_gates(conn, moment)
+    if not due:
+        return
+    triggers.mark_gates_checked(conn, due, moment)
+    try:
+        pid = trigger_spawn(due)
+    except Exception:
+        log.exception("trigger gate check spawn failed")
+        return
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+        _kv_set(conn, _TRIGGERS_ACTIVE_KEY, str(pid))
+
+
+def check_triggers(names: list[str]) -> int:
+    """Run due gate trigger checks in a detached process."""
+    lock = _acquire_triggers_lock()
+    if lock is None:
+        return 0
+    conn = store.connect()
+    try:
+        _kv_set(conn, _TRIGGERS_ACTIVE_KEY, str(os.getpid()))
+        triggers.check_gates(conn, names)
+        _flush(conn)
+        return 0
+    finally:
+        try:
+            _clear_triggers_active(conn, pid=os.getpid())
+        finally:
+            conn.close()
+            _release_triggers_lock(lock)
 
 
 def _research(conn, moment: datetime, pid_alive) -> None:
@@ -912,7 +1022,7 @@ def _run_draft_agent_request(conn: sqlite3.Connection, row) -> int:
     summary = bot.format_draft_summary(result)
     buttons = bot.draft_buttons(draft_id)
     channel = str(row["channel"] or "")
-    if channel == "telegram" and row["chat_id"] is not None:
+    if channel in ("telegram", "trigger") and row["chat_id"] is not None:
         conn.execute(
             """
             INSERT INTO outbox (chat_id, kind, text, buttons_json, attempts)
@@ -1454,7 +1564,7 @@ def _request_timeout(conn, row) -> int | None:
 
 def _notify_request(conn, row, text: str) -> None:
     channel = str(row["channel"] or "")
-    if channel == "telegram" and row["chat_id"] is not None:
+    if channel in ("telegram", "trigger") and row["chat_id"] is not None:
         conn.execute(
             """
             INSERT INTO outbox (chat_id, kind, text, attempts)
@@ -1473,7 +1583,7 @@ def _notify_request(conn, row, text: str) -> None:
 
 def _notify_request_document(conn, row, path) -> None:
     channel = str(row["channel"] or "")
-    if channel == "telegram" and row["chat_id"] is not None:
+    if channel in ("telegram", "trigger") and row["chat_id"] is not None:
         conn.execute(
             """
             INSERT INTO outbox (chat_id, kind, text, document_path, attempts)
@@ -1681,6 +1791,23 @@ def _spawn_tidy(day_str: str) -> int:
 
 def _spawn_request(request_id: int) -> int:
     return _spawn_detached("request", request_id)
+
+
+def _spawn_triggers(names: list[str]) -> int:
+    command = [sys.executable, "-m", "whyline", "idea", "triggers-check", *names]
+    options: dict = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        options["creationflags"] = (
+            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        )
+    else:
+        options["start_new_session"] = True
+    proc = subprocess.Popen(command, **options)
+    return proc.pid
 
 
 def _spawn_detached(name: str, ident: int | str) -> int:

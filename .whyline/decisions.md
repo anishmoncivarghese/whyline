@@ -59635,3 +59635,207 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: fed591022aee439e94012a9b97280403 -->
 <!-- whyline-meta: {"v":1,"ts":"2026-12-31T20:15:07.385Z"} -->
+
+## 2026-12-31 — Store gate trigger last-check timestamps in kv and run due checks in one detached process
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** TRG-2
+
+**Because:** Keeping last_check in kv avoids mutating gate_state before the first baseline check and lets the worker record last_check before spawning so concurrent ticks never overlap; gate_state is only saved after fire() returns a non-dropped result so rate-limited items are not lost.
+
+**Rejected:**
+
+- Store last_check inside gate_state — would make a new gate trigger's gate_state non-empty before its first baseline check and risk overwriting gate_state on dropped fires.
+
+**Files:** src/whyline/ideas/triggers.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, src/whyline/ideas/cli.py
+
+<!-- whyline-event: 53862b8396df41f68767ae92a6418db1 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T20:19:27.791Z"} -->
+
+## 2026-12-31 — TRG-2 passes testing across targeted checks, real-file acceptance, and all nine suite parts
+
+**Actor:** antigravity-check
+**Role:** tester
+**Task:** TRG-2
+
+**Because:** Targeted ideas tests (206 passed), an independent real-file tmp_path acceptance test exercising real SQLite, valid personal agent/delivery TOMLs, bot callback tap confirmation, multi-process concurrent firing atomicity, trigger chat notifications, and real detached triggers-check gate baseline/change runs (1 passed), plus all nine full-suite parts sequentially (7,662 passed, 5 skipped, 0 failed) all exited 0 with HOME, USERPROFILE, and WHYLINE_IDEAS_HOME isolated.
+
+**Rejected:**
+
+- Fail TRG-2 — every specified behavior, audit rule, untrusted text delimiter framing, rate limit, daily cap, tap policy, and detached gate check behaved as specified
+
+**Files:** src/whyline/ideas/triggers.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: 8707c54ff6174ebb90b8f07573aa6728 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T20:55:13.977Z"} -->
+
+## 2026-12-31 — Reject TRG-2 until detached gate checks stay exclusive across scheduling intervals
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** TRG-2
+
+**Because:** The real tmp_path acceptance run passed request policy, chat delivery, data framing, multi-process rate-limit serialization and ordinary detached file checks, but failed when a blocked detached checker remained active while the scheduler advanced six minutes past a five-minute interval: a second real child entered the same gate concurrently. worker._start_triggers records only a timestamp and check_triggers holds no lifetime lock, so slow checks or long batches can overlap and overwrite gate_state. All nine required suite parts completed sequentially; parts 1 and 3-9 passed, while part 2 failed only three Awake assertions in unchanged code. Acceptance finished with 2 passed and 1 failed. No source changes or commit.
+
+**Rejected:**
+
+- Approve based on pre-spawn last-check timestamps — an interval timestamp cannot exclude a still-running detached checker
+
+**Files:** src/whyline/ideas/worker.py, src/whyline/ideas/triggers.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: 0abfd273a0534c1596388d868cc0e80f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T21:26:38.548Z"} -->
+
+## 2026-12-31 — Guard detached gate-check batches with an active PID kv claim and a non-blocking filelock
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** TRG-2
+
+**Because:** A gate check can outlast every_minutes; tracking the child PID in kv with pid_alive recovery stops the scheduler from spawning overlapping batches, and triggers-check.lock prevents concurrent check_triggers execution even if invoked directly
+
+**Rejected:**
+
+- Only checking last_check timestamps — allows overlapping batches when a checker runs longer than every_minutes
+
+**Files:** src/whyline/ideas/worker.py
+
+<!-- whyline-event: 79d30e730b88465b9d0479741e169dc9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T21:29:34.769Z"} -->
+
+## 2026-12-31 — Pass TRG-2 Round 5 after verifying lifetime exclusion for slow detached gate checks, real tmp_path acceptance runs, and all nine full-suite parts
+
+**Actor:** antigravity-check
+**Role:** tester
+**Task:** TRG-2
+
+**Because:** Real tmp_path acceptance tests verified trigger request policy (run_agent short/long/command-delivery, ask_repo, do_task), data-only framing with >>> stripping, message and document delivery to trigger chats, refused request auditing, multi-process rate-limit serialization, detached file-gate baseline/fire/drop-retention behavior, and cross-interval lifetime exclusion via triggers_check_pid + triggers-check.lock while a slow detached gate check outlasts every_minutes. All 46 unit tests in test_triggers.py and all nine sequential parts of the full test suite passed with exit code 0.
+
+**Rejected:**
+
+- Fail TRG-2 — no behavioral defect or missing name/crash was found across targeted, real tmp_path acceptance, or full-suite runs
+
+**Files:** src/whyline/ideas/triggers.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: cb2da8f2b0ea4125939cffb43e9fd53f -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T22:09:50.552Z"} -->
+
+## 2026-12-31 — Reject TRG-2 Round 6 until mandatory run-agent tap approval is persisted before worker visibility
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** TRG-2
+
+**Because:** The new detached-trigger path calls bot.create_run_request, which commits a queued request before reading deliveries and escalating approval. Independent real tmp_path SQLite/files/imports acceptance deterministically let a second real worker process claim and spawn both a 30-minute agent and a command-delivery agent during that read. Both requests became running without a tap, no tap card was offered, and fire incorrectly returned refused. Final acceptance was 4 passed and 2 failed; ordinary policy, framing, audit, chat delivery, multiprocess rate limiting, detached file gates, drop retention and cross-interval checker exclusion passed. All nine required suite partitions completed sequentially: eight passed; partition 2 failed only three unchanged Awake process-detection assertions. git diff --check passed. No source edits or commit.
+
+**Rejected:**
+
+- Approve because the existing helper and sequential tap tests pass — those tests only inspect the final state and miss a request becoming runnable before approval is applied in the concurrently running worker.
+
+**Files:** src/whyline/ideas/triggers.py, src/whyline/ideas/bot.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: b7fafb2a053d4b61a1f79d940f824ad9 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T22:41:07.856Z"} -->
+
+## 2026-12-31 — Compute mandatory tap before creating run_agent requests and insert final state atomically
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** TRG-2
+
+**Because:** Creating a queued request before checking timeout_minutes or command delivery allowed a concurrent worker to claim and spawn the agent before the waiting_tap update ran
+
+**Rejected:**
+
+- Updating state from queued to waiting_tap after requests.create — races with concurrent worker ticks
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/requests.py
+
+<!-- whyline-event: 7a227aece1314b21934d68aab40c4989 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T22:42:52.611Z"} -->
+
+## 2026-12-31 — Pass TRG-2 Round 8 after verifying atomic mandatory tap insertion, real tmp_path acceptance runs, and all nine full-suite parts
+
+**Actor:** antigravity-check
+**Role:** tester
+**Task:** TRG-2
+
+**Because:** bot.create_run_request computes mandatory tap (timeout_minutes > 15 or command delivery) before calling requests.create(..., require_tap=needs_tap), inserting waiting_tap atomically so concurrent workers never observe or claim a queued row while preserving disabled-action refusal. Targeted unit tests (53 passed), real tmp_path acceptance tests with concurrent background worker polling, multiprocess rate-limit serialization, tap callback handling, trigger chat notifications, and detached file-gate baseline/fire/drop-retention/lifetime exclusion (3 passed), plus all nine sequential full-suite partitions (7,671 passed, 5 skipped, 0 failed) exited 0.
+
+**Rejected:**
+
+- Fail TRG-2 — no race, behavioral defect, missing name, or crash remained across targeted, real tmp_path acceptance, or full-suite runs
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, src/whyline/ideas/requests.py, src/whyline/ideas/triggers.py, src/whyline/ideas/worker.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: 402087b68c144b8e82de98521d173861 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T23:17:38.442Z"} -->
+
+## 2026-12-31 — Reject TRG-2 Round 9 until exited detached checkers are recovered without trusting zombie PIDs
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** TRG-2
+
+**Because:** Independent acceptance with real SQLite, UTF-8 files, imports and child processes under pytest tmp_path finished 7 passed and 1 failed, with HOME, USERPROFILE and WHYLINE_IDEAS_HOME isolated and network and Telegram token access disabled. Killing a real check_triggers child releases its lifetime file lock, but its unreaped PID remains alive to os.kill(pid, 0). worker._triggers_check_active therefore suppresses the next due batch six minutes later until some unrelated subprocess reaps the child or the parent restarts. The fake pid_alive recovery test misses this POSIX behavior. The isolated crash case failed again after explicitly verifying the lock was free. All nine prescribed suite groups completed sequentially: groups 1 and 3 through 9 passed; group 2 failed only three previously recorded Awake process-detection tests in unchanged code. git diff --check passed. No source edits or commit. Reproducer: /private/tmp/test_trg2_round9_review.py::test_real_crashed_checker_is_recovered.
+
+**Rejected:**
+
+- Approve based on the PID claim and lifetime lock — exclusivity passes, but kill-zero liveness does not distinguish an exited unreaped checker from an active checker
+
+**Files:** src/whyline/ideas/worker.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: 77f6c2ef6de44ecab32f5a672509b977 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T23:49:24.605Z"} -->
+
+## 2026-12-31 — Reap exited detached trigger-checker children via WNOHANG before checking PID liveness
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** TRG-2
+
+**Because:** A killed or exited detached child becomes a zombie that still passes os.kill(pid, 0), stalling future gate batches until reaped
+
+**Rejected:**
+
+- Relying on os.kill(pid, 0) alone — treats unreaped zombie children as still running
+
+**Files:** src/whyline/ideas/worker.py
+
+<!-- whyline-event: 0b3afe2a47894d0a82c6fd8515f76032 -->
+<!-- whyline-meta: {"v":1,"ts":"2026-12-31T23:51:12.853Z"} -->
+
+## 2027-01-01 — Pass TRG-2 Round 11 after verifying WNOHANG zombie reaping, real tmp_path detached gate checks, and all nine full-suite partitions
+
+**Actor:** antigravity-check
+**Role:** tester
+**Task:** TRG-2
+
+**Because:** worker._triggers_check_active now calls _reap_if_child(pid) via os.waitpid(pid, os.WNOHANG) before checking PID liveness, recovering killed or exited detached check_triggers children that would otherwise remain zombies passing os.kill(pid, 0). Targeted trigger unit tests (50 passed), the Round 9 review acceptance reproducer including test_real_crashed_checker_is_recovered (8 passed), real tmp_path end-to-end tests running worker.run_once detached gate checks, zombie recovery, tap cards, data-only framing, rate limit/daily cap, audit rows, and trigger chat notifications with network and Telegram disabled (2 passed), git diff --check, and all nine sequential full-suite partitions (7,668 passed, 5 skipped, 0 failed) all passed.
+
+**Rejected:**
+
+- Fail TRG-2 — all Round 9 zombie-recovery and TRG-2 behavioral requirements passed under unit, real tmp_path multiprocess, and full-suite runs
+
+**Files:** src/whyline/ideas/bot.py, src/whyline/ideas/cli.py, src/whyline/ideas/requests.py, src/whyline/ideas/triggers.py, src/whyline/ideas/worker.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: 720d3aae18824b6a9ec9c3b5f10f5fe9 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T00:26:32.945Z"} -->
+
+## 2027-01-01 — Approve TRG-2 Round 12 after independent trigger execution and baseline comparison
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** TRG-2
+
+**Because:** The working-tree diff implements policy-aware trigger requests, mandatory tap insertion before worker visibility, data-only trigger text, request auditing, atomic rate limiting, detached gate checks with state retention, trigger chat results, and WNOHANG recovery of exited checker children. Independent execution passed 59 focused checks, including real SQLite, UTF-8 files, child processes, a real worker.run_once detached file-gate baseline/new-item/no-repeat run, concurrent fire serialization, tap policy, drop retention, and zombie recovery under isolated HOME, USERPROFILE and WHYLINE_IDEAS_HOME with network and Telegram disabled. All nine prescribed full-suite partitions completed sequentially: eight passed with five skips overall; partition two failed only three unchanged Awake process-detection tests, and its rerun reproduced them. The same full partition against a temporary HEAD source-and-tests snapshot reproduced exactly those three failures, confirming they predate this patch; both current and HEAD copies also passed the three tests in isolation. Accept that existing suite-order issue for this task. git diff --check passed. No source edits or commit.
+
+**Rejected:**
+
+- Reject TRG-2 for the Awake failures — the full HEAD baseline reproduces the identical three failures, while every trigger-specific and real-process acceptance check passes
+
+**Files:** src/whyline/ideas/triggers.py, src/whyline/ideas/worker.py, src/whyline/ideas/bot.py, src/whyline/ideas/requests.py, src/whyline/ideas/cli.py, tests/ideas/test_triggers.py
+
+<!-- whyline-event: 5693f6b1a4f24485a19ff8f249292efc -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T01:05:38.789Z"} -->

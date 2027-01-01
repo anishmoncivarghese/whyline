@@ -421,6 +421,9 @@ def request_text(request: requests.Request) -> str:
     """Action summary as the title, then each argument as ``key: value``."""
     spec = actions.REGISTRY.get(request.action)
     title = spec.summary if spec is not None else request.action
+    if request.proposed_by.startswith("trigger:"):
+        trigger_name = request.proposed_by.split(":", 1)[1]
+        title = f"Trigger {trigger_name} wants to: {title}"
     try:
         args = json.loads(request.args_json or "{}")
     except json.JSONDecodeError:
@@ -1177,6 +1180,7 @@ def create_run_request(
     actor: str,
     chat_id: int | None,
     request: str = "",
+    proposed_by: str = "keyword",
 ) -> tuple[requests.Request | None, str | None]:
     """Create a keyword run request for one exact saved-agent name."""
     found = next(
@@ -1193,6 +1197,11 @@ def create_run_request(
     req_text = (request or "").strip()
     if req_text:
         args["request"] = req_text
+    defn = found.defn
+    delivery = deliveries.get(defn.agent_id)
+    needs_tap = int(getattr(defn, "timeout_minutes", 15)) > 15 or bool(
+        delivery is not None and str(getattr(delivery, "command", "")).strip()
+    )
     request_obj = requests.create(
         conn,
         channel=channel,
@@ -1200,26 +1209,9 @@ def create_run_request(
         chat_id=chat_id,
         action="run_agent",
         args=args,
-        proposed_by="keyword",
+        proposed_by=proposed_by,
+        require_tap=needs_tap,
     )
-    defn = found.defn
-    delivery = deliveries.get(defn.agent_id)
-    needs_tap = int(getattr(defn, "timeout_minutes", 15)) > 15 or bool(
-        delivery is not None and str(getattr(delivery, "command", "")).strip()
-    )
-    if needs_tap and request_obj.state == "queued":
-        conn.execute(
-            """
-            UPDATE requests SET state = 'waiting_tap', approval = 'tap'
-            WHERE id = ? AND state = 'queued'
-            """,
-            (request_obj.id,),
-        )
-        request_obj = requests._request(
-            conn.execute(
-                "SELECT * FROM requests WHERE id = ?", (request_obj.id,)
-            ).fetchone()
-        )
     return request_obj, None
 
 

@@ -196,6 +196,7 @@ def create(
     action: str,
     args,
     proposed_by: str,
+    require_tap: bool = False,
 ) -> Request:
     """Store one request. Disabled actions are refused; unknown names raise."""
     if action not in actions.REGISTRY:
@@ -205,7 +206,8 @@ def create(
     if not enabled:
         state = "refused"
         error = f"{actions.REGISTRY[action].verb} is turned off in the console"
-    elif approval == "tap":
+    elif require_tap or approval == "tap":
+        approval = "tap"
         state = "waiting_tap"
         error = None
     else:

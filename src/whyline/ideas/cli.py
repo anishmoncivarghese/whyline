@@ -138,6 +138,9 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     tidy_run = sub.add_parser("tidy-run")  # hidden from --help
     tidy_run.add_argument("day")
 
+    triggers_check = sub.add_parser("triggers-check")  # hidden from --help
+    triggers_check.add_argument("names", nargs="+")
+
     remind = sub.add_parser("remind", help="List or cancel reminders")
     remind_sub = remind.add_subparsers(dest="idea_remind_command", required=True)
     remind_sub.add_parser("list", help="List pending reminders")
@@ -1266,6 +1269,12 @@ def cmd_tidy_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_triggers_check(args: argparse.Namespace) -> int:
+    from whyline.ideas import worker
+
+    return worker.check_triggers(list(args.names))
+
+
 def _id_count(raw: str | None) -> int:
     if not raw:
         return 0
@@ -2258,6 +2267,7 @@ _COMMANDS = {
     "request": cmd_request,
     "turn": cmd_turn,
     "tidy-run": cmd_tidy_run,
+    "triggers-check": cmd_triggers_check,
     "remind": cmd_remind,
     "repos": cmd_repos,
     "worktrees": cmd_worktrees,
