@@ -185,6 +185,11 @@ def save(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, '{}', NULL, 0, 0, ?)
             ON CONFLICT(name) DO UPDATE SET
               source = excluded.source,
+              -- What the old check had seen says nothing about a new one.
+              gate_state = CASE
+                WHEN triggers.gate = excluded.gate
+                 AND triggers.gate_args = excluded.gate_args
+                THEN triggers.gate_state ELSE '{}' END,
               gate = excluded.gate,
               gate_args = excluded.gate_args,
               every_minutes = excluded.every_minutes,

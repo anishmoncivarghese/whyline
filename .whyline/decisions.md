@@ -60109,3 +60109,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: 17b6fe5516b84aed9304e88a3d01521e -->
 <!-- whyline-meta: {"v":1,"ts":"2027-01-01T07:34:38.180Z"} -->
+
+## 2027-01-01 — Changing what a trigger watches clears its history
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** assistant-extras
+
+**Because:** the saved state lists what the old check had seen; kept for a new check, every existing item looks new and the trigger fires at once
+
+**Rejected:**
+
+- Always clear it on save — changing only the schedule or the question would lose the baseline
+
+**Files:** src/whyline/ideas/triggers.py
+
+<!-- whyline-event: 452f8c6b6af1473c9fcaeec97b454387 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T07:36:44.083Z"} -->

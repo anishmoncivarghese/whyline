@@ -567,6 +567,45 @@ def test_gate_trigger_fires_once_for_new_item_and_skips_baseline(env):
     assert res5[0][1] is not None and res5[0][1].state == "run"
 
 
+def test_changing_the_check_starts_a_new_baseline(env):
+    from datetime import datetime, timedelta
+    from whyline.agents import gates
+
+    conn, _home, _repo_dir = env
+    readers = gates.Readers(
+        reminders=lambda: [("Old task", "2026-12-30T09:00:00", "Work")]
+    )
+    now = datetime(2026, 12, 31, 10, 0, 0)
+
+    def save(**extra):
+        triggers.save(
+            conn,
+            name="watch",
+            source="gate",
+            action="ask_repo",
+            args={"repo": "demo", "question": "Check"},
+            chat_id=101,
+            **extra,
+        )
+
+    save(gate="reminder-overdue", gate_args={})
+    triggers.check_gates(conn, ["watch"], now=now, readers=readers)
+    seen = triggers.get(conn, "watch").gate_state
+    assert seen["seen"]
+    save(gate="reminder-overdue", gate_args={}, every_minutes=30)
+    assert triggers.get(conn, "watch").gate_state == seen  # same check, history kept
+
+    conn.execute(
+        "UPDATE triggers SET gate = 'changed', gate_state = '{\"seen\": [\"x\"]}'"
+    )
+    save(gate="reminder-overdue", gate_args={})
+    assert triggers.get(conn, "watch").gate_state == {}
+    result = triggers.check_gates(
+        conn, ["watch"], now=now + timedelta(hours=1), readers=readers
+    )
+    assert result == [("watch", None)]  # old items are the baseline, not news
+
+
 def test_trigger_result_reaches_the_chat(env, tmp_path):
     from datetime import datetime
     from whyline.ideas import worker
