@@ -58,12 +58,16 @@ The Codex connection exposes the five question tools below plus:
 - `plan`: the same document flow, stopping before implementation.
 - `relay_start` / `relay_resume`: run an existing plan with its saved roles.
   Optional `plan` must resolve to a file inside the named project.
+  An unchecked `relay-repo:` task targeting another checkout is refused. Start
+  a separate workflow in that registered project; cross-project locking and
+  authorization are not part of this connector version.
 - `release_check` / `release_rehearse`: check readiness or rehearse without publishing.
 - `release` / `release_resume`: run or continue Whyline's existing release engine.
 
 For Auto/Plan, `agents`, `final_agent`, `drafter`, `plan_reviewer`, `implementer`,
 `tester`, `reviewer`, `passes` and `timeout_minutes` select the team and limits.
-Defaults use Claude, Grok and Antigravity. Auto and relay jobs can set
+Defaults use only providers enabled in Whyline; resolved roles are saved with
+the job so resume cannot silently change its team. Auto and relay jobs can set
 `publish: true` and an exact `version` to continue through release after reviewed
 work finishes. Direct publishing also requires an exact version. Release targets,
 checks, authentication, merge policy and GitHub/registry publishing all come from
@@ -77,9 +81,18 @@ pass `answer` to `resume_workflow`. A relay already launched is resumed without
 researching and planning again. A failed publishing stage resumes the saved
 release, retaining its exact version.
 
+If a project name is remapped to a different folder, resume is refused before
+queueing. Relay launches respect the project's existing delivery/worktree policy
+and remember the execution worktree. They do not force work into the main folder.
+If publication succeeds but marking the original plan fails, status reports
+`publication: verified`; resume retries that bookkeeping, not publication. A
+changed or missing original plan needs attention rather than ticking another plan.
+
 Jobs and bounded progress logs live in `~/.whyline/connector/workflows/`. One
 connector workflow may run per project, with `max_running` limiting total
-concurrent workflow jobs. Active console/Telegram relays, Auto planning and
+concurrent workflow jobs, counting every active record (not just recent history).
+OS-held worker leases avoid mistaking a reused process id for a live worker.
+Active console/Telegram relays, Auto planning and
 releases are refused rather than overlapped. Delegated agents inherit a guard
 that hides lifecycle tools and refuses nested workflow starts.
 
@@ -104,12 +117,12 @@ when a client also has workflow access.
 ### From the console (recommended)
 
 1. Run `whyline` to open the console.
-2. Open **Settings → Claude connector**.
+2. Open **Settings → Connectors**.
 3. Press **Add to Claude**.
    - Whyline writes its MCP server entry to `~/Library/Application Support/Claude/claude_desktop_config.json` (backing up any existing file to `claude_desktop_config.json.whyline-backup`) and saves your current shell `PATH`.
 4. **Restart the Claude app** so it loads the connector.
 
-If you later move `whyline` or install new agent CLIs onto your `PATH`, open **Settings → Claude connector** and press **Update** to refresh the saved `PATH`.
+If you later move `whyline` or install new agent CLIs onto your `PATH`, open **Settings → Connectors** and press **Update** for the intended client to refresh its saved `PATH`.
 
 ### From the CLI
 
@@ -157,7 +170,10 @@ Once loaded, the Claude app sees five read-only tools from the `whyline` server:
 
 - Every agent runs in its verified read-only command mode (`capabilities.read_only_command`). No write or auto-approve flags (`--dangerously-skip-permissions`, `--yolo`, `--always-approve`, `--mode accept-edits`, `--mode auto`, `-s workspace-write`) are ever passed.
 - These question jobs cannot edit files, run `git push`, open pull requests, start a relay, touch the queue, or trigger a release. Lifecycle tools use the separate workflow path described above.
-- Agents cannot browse arbitrary directories: they only run inside a named project you registered, or an empty temporary folder when no project is given.
+- Question processes start in a named project you registered, or an empty
+  temporary folder when no project is given. This selects a working directory,
+  not a filesystem jail: actual access still depends on the agent CLI's sandbox
+  and permission policy.
 
 ## Limits
 
@@ -167,7 +183,7 @@ Connector limits are stored in `~/.whyline/connector/settings.json`:
 - **`ask_minutes`** (default `10`, allowed `1–30`): maximum minutes an agent may run before whyline stops it and kills its process group.
 - **Inline wait**: `ask_agent` and `ask_agents` wait up to `50` seconds for answers; anything still running returns a `job_id` you can pass to `get_answer`.
 
-Change limits from **Settings → Claude connector** or the CLI:
+Change limits from **Settings → Connectors** or the CLI:
 
 ```bash
 whyline connector settings --max-running 4 --ask-minutes 15
@@ -175,7 +191,7 @@ whyline connector settings --max-running 4 --ask-minutes 15
 
 ## Log
 
-Every completed, stopped, or failed question is appended to `~/.whyline/connector/log.jsonl` with timestamp, agent, project, the first 200 characters of the question, elapsed seconds, and final state. The last 20 entries are shown in **Settings → Claude connector**.
+Every completed, stopped, or failed question is appended to `~/.whyline/connector/log.jsonl` with timestamp, agent, project, the first 200 characters of the question, elapsed seconds, and final state. The last 20 entries are shown in **Settings → Connectors**.
 
 ## Projects
 
@@ -185,18 +201,18 @@ The connector uses the same named project list as the whyline Idea Inbox. Add a 
 whyline idea repos add <name> <path>
 ```
 
-You always refer to projects by name (for example, `agentdock`), never by filesystem path. Configured projects appear in **Settings → Claude connector**, `whyline connector status`, and `list_projects`.
+You always refer to projects by name (for example, `agentdock`), never by filesystem path. Configured projects appear in **Settings → Connectors**, `whyline connector status`, and `list_projects`.
 
 ## Removing it
 
-- **Console:** Open **Settings → Claude connector**, press **Remove**, and confirm.
+- **Console:** Open **Settings → Connectors**, press the Claude **Remove** button, and confirm.
 - **CLI:** Run `whyline connector remove`.
 
 Then **restart the Claude app** to unload the server. Other entries in `claude_desktop_config.json` are left untouched.
 
 ## Manual check
 
-1. Add the connector (via **Settings → Claude connector → Add to Claude** or `whyline connector setup`).
+1. Add the connector (via **Settings → Connectors → Add to Claude** or `whyline connector setup`).
 2. Restart the Claude desktop app.
 3. Ask Claude: `"Which agents can you ask?"` and verify it lists your local agents.
 4. Ask Claude: `"Ask codex what this project does, project agentdock"` and verify `codex` returns a summary.

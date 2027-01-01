@@ -60010,3 +60010,72 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ce463e262bbb4f7cad7629a81eb58490 -->
 <!-- whyline-meta: {"v":1,"ts":"2027-01-01T04:17:17.297Z"} -->
+
+## 2027-01-01 — Harden connector lifecycle jobs without changing the active relay or publishing
+
+**Actor:** codex
+**Role:** implementer
+**Task:** CODEX-CONNECTOR
+
+**Because:** The user requested a verified local connector for later integration by Claude; OS-owned leases, complete active-job scans, frozen roots/teams, existing worktree policy and independently verified release completion prevent duplicate or mis-scoped execution
+
+**Rejected:**
+
+- Publish CDC-10 automatically — the user reserved publication for the other relay
+- Force in-place relay execution — bypasses the configured delivery policy
+
+**Files:** src/whyline/connector/workflows.py, src/whyline/connector/lease.py, src/whyline/console/workflow_screen.py
+
+<!-- whyline-event: b27e33eccbfd4118bf8f1b843f390932 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T05:57:26.725Z"} -->
+
+## 2027-01-01 — Keep Inbox cancellation separate from Textual message-pump state
+
+**Actor:** codex
+**Role:** implementer
+**Task:** CODEX-CONNECTOR
+
+**Because:** Nested Manage projects regression hung when the Inbox set self._closed before dismissing; Textual uses that name to decide whether to stop its message queue. A dedicated inbox flag and Escape binding let the parent resume safely
+
+**Rejected:**
+
+- Leave the connector with a terminal-only project setup hint — violates console-first setup and hides the nested-dialog defect
+
+**Files:** src/whyline/console/inbox_screen.py, tests/console/test_connector_screen.py
+
+<!-- whyline-event: 3e14e0d5d6b0495998d640487749485d -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T05:57:27.010Z"} -->
+
+## 2027-01-01 — Accept a one-project connector boundary and refuse unchecked cross-repository plan tasks
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** CODEX-CONNECTOR
+
+**Because:** Structured relay-repo metadata can otherwise redirect an agent outside the named workflow root. Supporting several repositories safely requires explicit authorization and locks for every target; separate named workflows preserve the current boundary
+
+**Rejected:**
+
+- Infer cross-project permission from free-form plan text or registration alone — registration is not authorization for the current workflow
+
+**Files:** src/whyline/connector/workflows.py, docs/connector.md
+
+<!-- whyline-event: 529a047bd96843f9a2f2208479886218 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T06:25:52.976Z"} -->
+
+## 2027-01-01 — Accept connector recovery only with independent release completion evidence and exact original plan identity
+
+**Actor:** codex
+**Role:** reviewer
+**Task:** CODEX-CONNECTOR
+
+**Because:** Fake release/crash/archive scenarios and manual-check regressions passed; marking publication separately prevents republishing during bookkeeping recovery, and an all-ticked plan is not permission to skip open manual scenarios
+
+**Rejected:**
+
+- Treat command exit zero or missing plan as publication/completion proof — can produce false success and duplicate publication
+
+**Files:** src/whyline/connector/workflows.py, tests/connector/test_workflows.py
+
+<!-- whyline-event: ccc708884db2437cb00a9c89fce7f0f0 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T06:25:53.194Z"} -->

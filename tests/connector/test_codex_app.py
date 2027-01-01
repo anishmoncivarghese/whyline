@@ -72,3 +72,30 @@ def test_cli_setup_codex_and_workflow_mode(monkeypatch, capsys):
     monkeypatch.setattr(serve, "serve", lambda **kw: calls.append(kw) or 0)
     assert cli.main(["connector", "serve", "--workflows"]) == 0
     assert calls[-1] == {"workflows": True}
+
+
+def test_backup_failure_is_a_useful_error_and_never_runs_cli(config, monkeypatch):
+    config.write_text('model = "chosen"\n')
+    def denied(*a):
+        raise PermissionError("cannot write backup")
+    monkeypatch.setattr(codex_app.shutil, "copy2", denied)
+    with pytest.raises(codex_app.CodexAppError, match="cannot write backup"):
+        codex_app.add("/bin/whyline", "", runner=lambda *a, **k: pytest.fail("must not run"))
+    assert config.read_text() == 'model = "chosen"\n'
+
+
+def test_duplicate_setup_is_refused_by_os_lease(config):
+    from whyline.connector import lease
+    with lease.claim(config.with_name("whyline-connector-setup.lock")) as acquired:
+        assert acquired
+        with pytest.raises(codex_app.CodexAppError, match="already running"):
+            codex_app.add("/bin/whyline", "", runner=lambda *a, **k: pytest.fail("must not run"))
+
+
+def test_disabled_status_is_distinct_and_backup_is_not_replaced(config):
+    config.write_text('[mcp_servers.whyline_connector]\nenabled = false\ncommand = "old"\n')
+    assert codex_app.status().state == "disabled"
+    backup = config.with_name("config.toml.whyline-backup")
+    backup.write_text("original settings")
+    codex_app.add("/bin/whyline", "", runner=lambda *a, **k: SimpleNamespace(returncode=0))
+    assert backup.read_text() == "original settings"

@@ -17,7 +17,6 @@ from textual.widgets import Button, Input, Label, Static
 from whyline.connector import agents, claude_app, codex_app, jobs, settings
 
 _LOG_LIMIT = 20
-_MANAGE_PROJECTS_HINT = "whyline idea repos add <name> <path>"
 
 
 def _format_status(app_status: claude_app.AppStatus) -> str:
@@ -322,7 +321,8 @@ class ConnectorScreen(ModalScreen[None]):
         if self._open_repos is not None:
             self._open_repos()
             return
-        self._set_notice(_MANAGE_PROJECTS_HINT)
+        from whyline.console.inbox_screen import IdeaInboxScreen
+        self.app.push_screen(IdeaInboxScreen(), lambda _: self._refresh_view() if self.is_attached else None)
 
     def _save_limits(self) -> None:
         self._set_error("")

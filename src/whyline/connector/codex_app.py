@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path
 
 from whyline.connector.claude_app import AppStatus
+from whyline.connector import lease
 
 SERVER_NAME = "whyline_connector"
 
@@ -55,25 +56,30 @@ def status() -> AppStatus:
         and args == ["connector", "serve", "--workflows"]
         and entry.get("enabled", True)
     )
-    return AppStatus("added" if correct else "points elsewhere", command)
+    if entry.get("enabled", True) is False:
+        return AppStatus("disabled", command if isinstance(command, str) else None)
+    return AppStatus("added" if correct else "points elsewhere", command if isinstance(command, str) else None)
 
 
 def _change(arguments: list[str], *, runner=None) -> None:
     codex = shutil.which("codex")
     if codex is None:
         raise CodexAppError("Codex CLI isn't on your PATH. Install it before adding the connector.")
-    _entry()  # A malformed settings file must never be changed.
     cfg = config_path()
-    backup = cfg.with_name(cfg.name + ".whyline-backup")
-    if cfg.is_file() and not backup.exists():
-        shutil.copy2(cfg, backup)
-        if os.name != "nt":
-            backup.chmod(0o600)
     try:
-        result = (runner or subprocess.run)(
-            [codex, "mcp", *arguments], capture_output=True, text=True,
-            stdin=subprocess.DEVNULL, timeout=30, check=False,
-        )
+        with lease.claim(cfg.with_name("whyline-connector-setup.lock")) as acquired:
+            if not acquired:
+                raise CodexAppError("Another Whyline Codex setup is already running")
+            _entry()  # A malformed settings file must never be changed.
+            backup = cfg.with_name(cfg.name + ".whyline-backup")
+            if cfg.is_file() and not backup.exists():
+                shutil.copy2(cfg, backup)
+                if os.name != "nt":
+                    backup.chmod(0o600)
+            result = (runner or subprocess.run)(
+                [codex, "mcp", *arguments], capture_output=True, text=True,
+                stdin=subprocess.DEVNULL, timeout=30, check=False,
+            )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CodexAppError(f"Codex could not update its MCP settings: {exc}") from exc
     if result.returncode:
