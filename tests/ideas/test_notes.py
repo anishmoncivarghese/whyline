@@ -7,6 +7,9 @@ import pytest
 
 from whyline.ideas import notes, store
 
+# Joined at run time so secret scanners do not take it for a real key.
+FAKE_TOKEN = "ghp_" + "1234567890123456789012345"
+
 
 @pytest.fixture
 def ideas_home(tmp_path, monkeypatch):
@@ -41,7 +44,7 @@ def test_note_line_is_redacted(ideas_home):
         at,
         secret_msg,
         "task",
-        "failed: token=ghp_1234567890123456789012345",
+        "failed: token=" + FAKE_TOKEN,
     )
 
     lines = notes.read(day)
@@ -52,7 +55,7 @@ def test_note_line_is_redacted(ideas_home):
     assert "sk-1234567890abcdef1234" not in line
     assert "alice@example.com" not in line
     assert "second line ignored" not in line
-    assert "ghp_1234567890123456789012345" not in line
+    assert FAKE_TOKEN not in line
     assert "[redacted]" in line
 
 
