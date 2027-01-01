@@ -1,7 +1,7 @@
 <!-- whyline-plan v1 | source: hand | drafted-by: claude | created: 2026-12-25T10:00:00+05:30 -->
 # Assistant extras: memory and triggers
 
-Runs after `plans/agent-builder.plan.md`, and before `plans/architecture.plan.md`. Each part adds the next database version to `src/whyline/ideas/store.py`; never run this plan beside another that does.
+Runs after `plans/agent-builder.plan.md`, and before `plans/github-comments.plan.md`. Each part adds the next database version to `src/whyline/ideas/store.py`; never run this plan beside another that does.
 
 This file is the plan Relay runs. Each task is one `- [ ] ID: title` item. Detail lines stay indented. Do not add another checkbox line anywhere in this file. Do not implement from this plan until Relay starts the task.
 

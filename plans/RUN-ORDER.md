@@ -34,6 +34,7 @@ On 2026-12-25 seventeen small plans were merged into eight, so there are fewer r
 | 3b | Done | `done/release-hardening.plan.md` | SEA-1..6, SAF-1..6, SUP-1..6 (18) | released as whyline 0.3.94 on 2026-12-29 |
 | 4 | Done | `done/agent-builder.plan.md` | PRF-1..5, DRF-1..6, CAL-1..5 (16) | released as whyline 0.3.95 on 2026-12-31 |
 | 5 | Assistant extras | `assistant-extras.plan.md` | MEM-1..6, TRG-1..5 (11) | |
+| 5b | GitHub comments | `github-comments.plan.md` | GHC-1..13 | assistant-extras |
 | 6 | Architecture | `architecture.plan.md` | ARC-1..15 | |
 | 7 | Workflows | `workflows-2-to-4.plan.md` | WF-15..27, WF-29..34 (19) | |
 | 8 | Job search | `job-search-5-setup.plan.md` | CMP-1..2, CVT-1..7, SRCH-1..6, CHK-1..3 (18) | |
