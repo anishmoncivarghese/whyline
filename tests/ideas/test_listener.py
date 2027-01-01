@@ -166,3 +166,135 @@ def test_service_on_and_status_on_an_unsupported_platform(ideas_home, capsys, mo
     assert launchd.NEEDS_MACOS in capsys.readouterr().out
     assert cli.main(["idea", "service", "on"]) == 1
     assert launchd.NEEDS_MACOS in capsys.readouterr().err
+
+
+def test_busy_trigger_port_is_recorded_and_leaves_listener_running(conn):
+    import json
+    import socket
+
+    from whyline.ideas import trigger_http
+
+    _kv(conn, "enabled", "on")
+    blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    blocker.bind(("127.0.0.1", 0))
+    blocker.listen(1)
+    busy_port = blocker.getsockname()[1]
+    _kv(conn, trigger_http.PORT_KEY, str(busy_port))
+
+    polls = []
+
+    def poll(db, timeout=0):
+        polls.append(timeout)
+        _kv(db, "enabled", "off")
+        return 0
+
+    try:
+        listener.run(
+            sleeper=lambda _s: None,
+            token_fn=lambda: "test-token",
+            now=NOW,
+            clock=lambda: NOW,
+            poll=poll,
+            handle=lambda _db, _row: None,
+            flush=lambda _db: 0,
+            spawn=lambda _job_id: 1,
+            pid_alive=lambda _pid: False,
+            stop=lambda _pid: None,
+        )
+    finally:
+        blocker.close()
+
+    assert polls == [25]
+    raw_err = worker.read_kv(trigger_http.ERROR_KEY)
+    assert raw_err is not None
+    err = json.loads(raw_err)
+    assert str(busy_port) in err["message"]
+
+
+def test_listener_starts_and_stops_trigger_endpoint_when_port_set(conn):
+    import http.client
+    import socket
+
+    from whyline.ideas import trigger_http
+
+    _kv(conn, "enabled", "on")
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    free_port = probe.getsockname()[1]
+    probe.close()
+    _kv(conn, trigger_http.PORT_KEY, str(free_port))
+
+    statuses = []
+
+    def poll(db, timeout=0):
+        client = http.client.HTTPConnection("127.0.0.1", free_port, timeout=5)
+        try:
+            client.request("GET", "/trigger/nope")
+            statuses.append(client.getresponse().status)
+        finally:
+            client.close()
+        _kv(db, "enabled", "off")
+        return 0
+
+    listener.run(
+        sleeper=lambda _s: None,
+        token_fn=lambda: "test-token",
+        now=NOW,
+        clock=lambda: NOW,
+        poll=poll,
+        handle=lambda _db, _row: None,
+        flush=lambda _db: 0,
+        spawn=lambda _job_id: 1,
+        pid_alive=lambda _pid: False,
+        stop=lambda _pid: None,
+    )
+
+    assert statuses == [404]
+    assert worker.read_kv(trigger_http.ERROR_KEY) is None
+    # Server is shut down in finally.
+    with pytest.raises(OSError):
+        with socket.create_connection(("127.0.0.1", free_port), timeout=1):
+            pass
+
+
+def test_listener_clears_stale_trigger_error_when_port_unset(conn):
+    from whyline.ideas import trigger_http
+
+    _kv(conn, "enabled", "off")
+    _kv(conn, trigger_http.ERROR_KEY, '{"at":"2026-10-20T12:00:00","message":"old"}')
+
+    listener.run(
+        sleeper=lambda _s: None,
+        token_fn=lambda: "test-token",
+        poll=lambda _db, timeout=0: pytest.fail("polled while off"),
+    )
+    assert worker.read_kv(trigger_http.ERROR_KEY) is None
+
+
+def test_listener_ignores_oversized_numeric_trigger_port(conn):
+    from whyline.ideas import trigger_http
+
+    _kv(conn, "enabled", "on")
+    _kv(conn, trigger_http.PORT_KEY, "9" * 5000)
+
+    polls = []
+
+    def poll(db, timeout=0):
+        polls.append(timeout)
+        _kv(db, "enabled", "off")
+        return 0
+
+    listener.run(
+        sleeper=lambda _s: None,
+        token_fn=lambda: "test-token",
+        now=NOW,
+        clock=lambda: NOW,
+        poll=poll,
+        handle=lambda _db, _row: None,
+        flush=lambda _db: 0,
+        spawn=lambda _job_id: 1,
+        pid_alive=lambda _pid: False,
+        stop=lambda _pid: None,
+    )
+    assert polls == [25]
+    assert trigger_http.parse_port("9" * 5000) is None

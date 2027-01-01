@@ -874,3 +874,40 @@ def test_worker_start_triggers_recovers_unreaped_crashed_child(env):
                 os.waitpid(pid, 0)
             except ChildProcessError:
                 pass
+
+
+def test_token_created_once_stable_and_rotate_invalidates_old(env, monkeypatch):
+    from whyline import credentials
+
+    store_map: dict[str, str] = {}
+
+    def fake_save(cred, value, **_kwargs):
+        assert cred.name == triggers.TOKEN_CREDENTIAL
+        assert cred.kind == "env"
+        store_map[cred.name] = value
+
+    def fake_rotate(name, value, **_kwargs):
+        assert name == triggers.TOKEN_CREDENTIAL
+        store_map[name] = value
+
+    def fake_get(name):
+        if name in store_map:
+            return credentials.Credential(name=name, kind="env")
+        return None
+
+    def fake_value(name, **_kwargs):
+        return store_map[name]
+
+    monkeypatch.setattr(credentials, "save", fake_save)
+    monkeypatch.setattr(credentials, "rotate", fake_rotate)
+    monkeypatch.setattr(credentials, "get", fake_get)
+    monkeypatch.setattr(credentials, "value", fake_value)
+
+    first = triggers.token()
+    assert len(first) >= 40
+    assert triggers.token() == first
+
+    rotated = triggers.rotate_token()
+    assert rotated != first
+    assert len(rotated) >= 40
+    assert triggers.token() == rotated

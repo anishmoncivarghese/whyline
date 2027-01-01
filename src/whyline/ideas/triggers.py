@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 import sqlite3
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from whyline import credentials
 from whyline.agents import gates
 from whyline.ideas import actions, assistant, guard, requests as assistant_requests, setup, store, telegram_in
 
@@ -22,6 +24,8 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 RATE_LIMIT_SECONDS = 60
 DAILY_CAP = 60
 LAST_CHECK_PREFIX = "trigger_last_check:"
+TOKEN_CREDENTIAL = "whyline-trigger"
+TOKEN_BYTES = 32
 
 log = logging.getLogger(__name__)
 
@@ -241,6 +245,7 @@ class Fired:
     state: str
     detail: str
     request_id: int | None = None
+    unknown: bool = False
 
 
 def _moment(now: datetime | str | None) -> datetime:
@@ -317,7 +322,11 @@ def fire(
             "SELECT * FROM triggers WHERE name = ?", (name,)
         ).fetchone()
         if row is None:
-            return Fired(state="refused", detail=f"Unknown trigger: {name}")
+            return Fired(
+                state="refused",
+                detail=f"Unknown trigger: {name}",
+                unknown=True,
+            )
         trigger = _trigger(row)
         if not trigger.enabled:
             detail = f"Trigger {name} is disabled."
@@ -541,3 +550,28 @@ def check_gates(
             _save_gate_state(conn, name, found.state)
             results.append((name, None))
     return results
+
+
+def token() -> str:
+    """Return the trigger endpoint bearer token, creating one on first use."""
+    if credentials.get(TOKEN_CREDENTIAL) is not None:
+        return credentials.value(TOKEN_CREDENTIAL)
+    generated = secrets.token_urlsafe(TOKEN_BYTES)
+    credentials.save(
+        credentials.Credential(name=TOKEN_CREDENTIAL, kind="env"),
+        generated,
+    )
+    return generated
+
+
+def rotate_token() -> str:
+    """Replace the trigger endpoint bearer token with a fresh random one."""
+    generated = secrets.token_urlsafe(TOKEN_BYTES)
+    if credentials.get(TOKEN_CREDENTIAL) is None:
+        credentials.save(
+            credentials.Credential(name=TOKEN_CREDENTIAL, kind="env"),
+            generated,
+        )
+    else:
+        credentials.rotate(TOKEN_CREDENTIAL, generated)
+    return generated
