@@ -40,7 +40,7 @@ TOOLS = (
         "the project's configured release engine (merge, version, tag, GitHub and configured registries). "
         "Use only for work the user requested. Publishing requires an exact version and user authorization "
         "in the conversation; set publish=true on auto/relay to continue through release. "
-        "Defaults use Claude, Grok and Antigravity; call list_agents and choose only ready enabled agents. "
+        "Defaults use enabled providers; call list_agents and choose only ready enabled agents. "
         "Returns a durable workflow id immediately; poll get_workflow. Never treat queued/running as completion."
     ), {"project": _STRING, "operation": {"type": "string", "enum": list(workflows.OPERATIONS)},
         "options": _OPTIONS}, ["project", "operation"]),

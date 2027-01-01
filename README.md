@@ -53,6 +53,10 @@ and package registries. Work runs in the background, with progress, pause/resume
 and stop available in the chat and Whyline console. The agents use their existing
 CLI sign-ins and subscription allowances.
 
+Only enabled providers are used. Saved workflows preserve their project and team,
+respect the project's worktree policy, and require an explicit release request
+and exact version before publishing.
+
 The existing Claude desktop connector also remains available for read-only
 questions and second opinions. See [connector setup and workflow tools](docs/connector.md).
 

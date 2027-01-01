@@ -175,6 +175,8 @@ class IdeaInboxScreen(ModalScreen):
     run unattended is a disabled row under the chain instead of a member.
     """
 
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
     DEFAULT_CSS = """
     IdeaInboxScreen { align: center middle; }
     IdeaInboxScreen Vertical, IdeaInboxScreen Horizontal { height: auto; }
@@ -217,7 +219,7 @@ class IdeaInboxScreen(ModalScreen):
         self._offered: list[str] = []
         self._loaded_agents: list[str] = []
         self._generation = 0
-        self._closed = False
+        self._inbox_closed = False
         self._repo_remove_buttons: dict[str, str] = {}
         self._email_remove_buttons: dict[str, str] = {}
 
@@ -415,7 +417,7 @@ class IdeaInboxScreen(ModalScreen):
             self._name_bot()
 
     def _show_chain(self) -> None:
-        if self._closed:
+        if self._inbox_closed:
             return
         try:
             chain = self.query_one("#ib-agents", OrderedChain)
@@ -427,7 +429,11 @@ class IdeaInboxScreen(ModalScreen):
         chain.load(self._loaded_agents)
 
     def on_unmount(self) -> None:
-        self._closed = True
+        self._inbox_closed = True
+
+    def action_cancel(self) -> None:
+        self._inbox_closed = True
+        self.dismiss(None)
 
     def on_button_pressed(self, event: "Button.Pressed") -> None:
         button_id = event.button.id
@@ -439,8 +445,7 @@ class IdeaInboxScreen(ModalScreen):
             self._save()
         elif button_id == "ib-cancel":
             event.stop()
-            self._closed = True
-            self.dismiss(None)
+            self.action_cancel()
         elif button_id == "ib-telegram":
             event.stop()
             self._setup()
@@ -782,7 +787,7 @@ class IdeaInboxScreen(ModalScreen):
 
     def _later(self, app, generation: int, text: str) -> None:
         def apply() -> None:
-            if self._closed or generation != self._generation:
+            if self._inbox_closed or generation != self._generation:
                 return
             try:
                 self.query_one("#ib-bot", Static).update(_plain(text))
@@ -800,7 +805,7 @@ class IdeaInboxScreen(ModalScreen):
         self.app.push_screen(TelegramSetupScreen(), self._telegram_done)
 
     def _telegram_done(self, _chats) -> None:
-        if self._closed:
+        if self._inbox_closed:
             return
         from whyline.agents import telegram
 

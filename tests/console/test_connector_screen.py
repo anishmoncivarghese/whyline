@@ -22,6 +22,12 @@ class _Host(tui.App):
 
 
 def _patch_defaults(monkeypatch, tmp_path: Path, *, app_status: claude_app.AppStatus | None = None):
+    from whyline.agents import telegram
+    from whyline.console import inbox_screen
+    monkeypatch.setattr(telegram, "token_get", lambda **kw: None)
+    monkeypatch.setattr(inbox_screen, "_status_text", lambda: "Inbox off.")
+    monkeypatch.setattr(inbox_screen, "_offered", lambda: ["claude"])
+    monkeypatch.setattr(inbox_screen, "_blocked", lambda offered: [])
     status_val = app_status or claude_app.AppStatus(
         state="not added",
         whyline_path=None,
@@ -196,9 +202,10 @@ async def test_agents_projects_and_limits_saved(monkeypatch, tmp_path: Path):
 
         await pilot.click("#cc-manage-projects")
         await pilot.pause()
-        assert "whyline idea repos add <name> <path>" in str(
-            screen.query_one("#cc-notice", Static).render()
-        )
+        from whyline.console.inbox_screen import IdeaInboxScreen
+        assert isinstance(app.screen, IdeaInboxScreen)
+        await pilot.press("escape")
+        await pilot.pause()
 
         screen.query_one("#cc-max-running", Input).value = "5"
         screen.query_one("#cc-ask-minutes", Input).value = "20"
@@ -321,6 +328,7 @@ async def test_workflows_reachable_and_can_start_refresh_resume_stop(monkeypatch
             screen.query_one(f"#{button}").scroll_visible(animate=False)
             await pilot.pause()
             await pilot.click(f"#{button}")
+            await app.workers.wait_for_complete()
             await pilot.pause()
         assert calls[0][0] == "start"
         assert calls[0][1][0:2] == ("demo", "auto")
@@ -328,3 +336,72 @@ async def test_workflows_reachable_and_can_start_refresh_resume_stop(monkeypatch
         assert calls[1] == ("get", "a" * 12)
         assert calls[2][0:2] == ("resume", "a" * 12)
         assert calls[3] == ("stop", "b" * 12)
+
+
+@pytest.mark.asyncio
+async def test_workflow_action_is_background_and_keeps_form_on_error(monkeypatch, tmp_path):
+    import threading
+    from whyline.console.workflow_screen import WorkflowScreen
+    from textual.widgets import Select, TextArea
+    _patch_defaults(monkeypatch, tmp_path)
+    monkeypatch.setattr(workflows, "recent", lambda: [])
+    started, finish = threading.Event(), threading.Event()
+    def slow(*args):
+        started.set()
+        assert finish.wait(5)
+        raise workflows.WorkflowError("project check failed")
+    monkeypatch.setattr(workflows, "start", slow)
+    app = _Host()
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = WorkflowScreen()
+        app.push_screen(screen)
+        await pilot.pause()
+        screen.query_one("#wf-project", Select).value = "demo"
+        screen.query_one("#wf-name", Input).value = "keep-this-name"
+        screen.query_one("#wf-topic", TextArea).text = "Keep this idea"
+        screen.query_one("#wf-start").scroll_visible(animate=False)
+        await pilot.pause()
+        await pilot.click("#wf-start")
+        try:
+            for _ in range(20):
+                if started.is_set():
+                    break
+                await pilot.pause(0.025)
+            assert started.is_set()
+            assert "Checking" in str(screen.query_one("#wf-result", Static).render())
+            assert screen.query_one("#wf-close").region.height > 0
+        finally:
+            finish.set()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert "project check failed" in str(screen.query_one("#wf-result", Static).render())
+        assert screen.query_one("#wf-name", Input).value == "keep-this-name"
+        assert screen.query_one("#wf-topic", TextArea).text == "Keep this idea"
+
+
+@pytest.mark.asyncio
+async def test_workflow_empty_setup_has_console_paths_and_refreshes_projects(monkeypatch, tmp_path):
+    from whyline.console.workflow_screen import WorkflowScreen
+    from whyline.console.inbox_screen import IdeaInboxScreen
+    from textual.widgets import Select
+    _patch_defaults(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "projects", lambda: {})
+    monkeypatch.setattr(agents, "readiness", lambda: [])
+    monkeypatch.setattr(workflows, "recent", lambda: [])
+    app = _Host()
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = WorkflowScreen()
+        app.push_screen(screen)
+        await pilot.pause()
+        await pilot.click("#wf-projects")
+        await pilot.pause()
+        assert isinstance(app.screen, IdeaInboxScreen)
+        monkeypatch.setattr(settings, "projects", lambda: {"demo": tmp_path})
+        await pilot.press("escape")
+        await pilot.pause()
+        assert screen.query_one("#wf-project", Select).value == "demo"
+        screen.query_one("#wf-settings").scroll_visible(animate=False)
+        await pilot.pause()
+        await pilot.click("#wf-settings")
+        await pilot.pause()
+        assert isinstance(app.screen, ProviderSettingsScreen)
