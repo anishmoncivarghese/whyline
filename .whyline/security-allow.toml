@@ -32,3 +32,10 @@ rule = "generic-api-key"
 path = "tests/ideas/test_waiting.py"
 reason = "Fake value in a test (made-up ghp_/secret_key used to test redaction; split in source since)"
 added = "2026-12-05"
+
+[[allow]]
+fingerprint = "c36771e5ed814807"
+rule = "generic-api-key"
+path = "tests/ideas/test_notes.py"
+reason = "made-up token in tests/ideas/test_notes.py at b3748b9, proves notes redact secrets; approved by the user"
+added = "2027-01-01"
