@@ -1353,3 +1353,193 @@ async def test_stored_tidy_proposal_actions_use_apply_tap_without_telegram(
 
     assert tap_calls == ["keep", "drop"]
     assert memory.show() == ["New durable fact"]
+
+
+async def test_triggers_section_cli_parity_and_fire_now(
+    monkeypatch, assistant_home, tmp_path
+):
+    from whyline import credentials
+    from whyline.ideas import cli as ideas_cli, telegram_in, triggers
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+    agents_dir = home / ".whyline" / "agents"
+    agents_dir.mkdir(parents=True)
+    (agents_dir / "daily-check.toml").write_text(
+        'runner = "claude"\ninstructions = "Check inbox."\n',
+        encoding="utf-8",
+    )
+
+    conn = store.connect()
+    try:
+        telegram_in._save_allowed(conn, [101])
+    finally:
+        conn.close()
+
+    cred_store: dict[str, str] = {}
+    monkeypatch.setattr(
+        credentials, "save", lambda cred, val, **kw: cred_store.__setitem__(cred.name, val)
+    )
+    monkeypatch.setattr(
+        credentials, "rotate", lambda name, val, **kw: cred_store.__setitem__(name, val)
+    )
+    monkeypatch.setattr(
+        credentials,
+        "get",
+        lambda name: credentials.Credential(name=name, kind="env")
+        if name in cred_store
+        else None,
+    )
+    monkeypatch.setattr(credentials, "value", lambda name, **kw: cred_store[name])
+
+    fire_calls = []
+
+    def spy_fire(c, name, *, text="", by, now=None):
+        fire_calls.append((name, text, by))
+        return triggers.Fired(state="run", detail="Queued request 7.", request_id=7)
+
+    monkeypatch.setattr(triggers, "fire", spy_fire)
+
+    app = _Host()
+    async with app.run_test(size=(120, 60)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+
+        # New trigger via console calls triggers.save
+        screen.query_one("#as-trigger-name", tui.Input).value = "nightly-agent"
+        screen.query_one("#as-trigger-source", tui.Select).value = "script"
+        screen.query_one("#as-trigger-action", tui.Select).value = "run_agent"
+        screen.query_one("#as-trigger-action-args", tui.Input).value = "agent=daily-check"
+        screen._add_trigger()
+        await pilot.pause()
+
+        assert screen.query_one("#as-trigger-fire-nightly-agent", tui.Button)
+        assert screen.query_one("#as-trigger-toggle-nightly-agent", tui.Button)
+        assert screen.query_one("#as-trigger-remove-nightly-agent", tui.Button)
+
+        # Fire now goes through triggers.fire with by="console"
+        screen._fire_trigger("nightly-agent")
+        await pilot.pause()
+        assert fire_calls == [("nightly-agent", "", "console")]
+
+        # Toggle off/on
+        screen._toggle_trigger("nightly-agent")
+        await pilot.pause()
+        conn = store.connect()
+        try:
+            assert triggers.get(conn, "nightly-agent").enabled is False
+        finally:
+            conn.close()
+
+        # Bad port refused
+        screen.query_one("#as-trigger-port", tui.Input).value = "80"
+        screen._toggle_trigger_endpoint()
+        await pilot.pause()
+        err_text = _plain(screen.query_one("#as-trigger-error", tui.Static).render())
+        assert "1024" in err_text
+
+        # Good port turns endpoint on through shared trigger_endpoint_set
+        screen.query_one("#as-trigger-port", tui.Input).value = "8765"
+        screen._toggle_trigger_endpoint()
+        await pilot.pause()
+        conn = store.connect()
+        try:
+            assert ideas_cli.trigger_endpoint_port(conn) == 8765
+        finally:
+            conn.close()
+
+        # Show token once -> shows token + curl line
+        screen._show_trigger_token()
+        await pilot.pause()
+        first_tok = cred_store[triggers.TOKEN_CREDENTIAL]
+        status1 = _plain(screen.query_one("#as-trigger-status", tui.Static).render())
+        assert first_tok in status1
+        assert "127.0.0.1:8765" in status1
+        assert f"Authorization: Bearer {first_tok}" in status1
+
+        # Second Show token -> says it already exists, no token or curl
+        screen._show_trigger_token()
+        await pilot.pause()
+        status2 = _plain(screen.query_one("#as-trigger-status", tui.Static).render())
+        assert first_tok not in status2
+        assert "curl" not in status2
+        assert "already exists" in status2
+
+        # New token -> rotates and shows new token + curl
+        screen._rotate_trigger_token()
+        await pilot.pause()
+        second_tok = cred_store[triggers.TOKEN_CREDENTIAL]
+        assert second_tok != first_tok
+        status3 = _plain(screen.query_one("#as-trigger-status", tui.Static).render())
+        assert second_tok in status3
+        assert f"Authorization: Bearer {second_tok}" in status3
+
+        # Turn endpoint off
+        screen._toggle_trigger_endpoint()
+        await pilot.pause()
+        conn = store.connect()
+        try:
+            assert ideas_cli.trigger_endpoint_port(conn) is None
+        finally:
+            conn.close()
+
+        # Remove trigger
+        screen._remove_trigger("nightly-agent")
+        await pilot.pause()
+        conn = store.connect()
+        try:
+            assert triggers.get(conn, "nightly-agent") is None
+        finally:
+            conn.close()
+
+
+async def test_trigger_endpoint_empty_port_and_locked_token(
+    monkeypatch, assistant_home, tmp_path
+):
+    from whyline import credentials
+    from whyline.ideas import cli as ideas_cli
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+    set_calls = []
+    real_set = ideas_cli.trigger_endpoint_set
+
+    def spy_set(conn, port):
+        set_calls.append(port)
+        return real_set(conn, port)
+
+    monkeypatch.setattr(ideas_cli, "trigger_endpoint_set", spy_set)
+
+    def locked():
+        raise credentials.Locked("keychain locked")
+
+    monkeypatch.setattr(ideas_cli, "trigger_endpoint_show_token", locked)
+    monkeypatch.setattr(ideas_cli, "trigger_endpoint_rotate_token", locked)
+
+    app = _Host()
+    async with app.run_test(size=(120, 60)) as pilot:
+        screen = await _open(app)
+        await pilot.pause()
+
+        # Blank port is refused; the screen stays off and the button says Turn on
+        screen.query_one("#as-trigger-port", tui.Input).value = ""
+        screen._toggle_trigger_endpoint()
+        await pilot.pause()
+        assert set_calls == [""]
+        assert screen._trigger_port is None
+        assert str(screen.query_one("#as-trigger-endpoint-toggle", tui.Button).label) == "Turn on"
+        err = _plain(screen.query_one("#as-trigger-error", tui.Static).render())
+        assert "1024" in err
+
+        # Locked credential store is reported, not raised
+        for fn in (screen._show_trigger_token, screen._rotate_trigger_token):
+            fn()
+            await pilot.pause()
+            err = _plain(screen.query_one("#as-trigger-error", tui.Static).render())
+            assert "keychain locked" in err

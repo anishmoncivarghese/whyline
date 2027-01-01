@@ -911,3 +911,262 @@ def test_token_created_once_stable_and_rotate_invalidates_old(env, monkeypatch):
     assert rotated != first
     assert len(rotated) >= 40
     assert triggers.token() == rotated
+
+
+def _fake_credentials(monkeypatch):
+    from whyline import credentials
+
+    store_map: dict[str, str] = {}
+
+    def fake_save(cred, value, **_kwargs):
+        store_map[cred.name] = value
+
+    def fake_rotate(name, value, **_kwargs):
+        store_map[name] = value
+
+    def fake_get(name):
+        if name in store_map:
+            return credentials.Credential(name=name, kind="env")
+        return None
+
+    def fake_value(name, **_kwargs):
+        return store_map[name]
+
+    monkeypatch.setattr(credentials, "save", fake_save)
+    monkeypatch.setattr(credentials, "rotate", fake_rotate)
+    monkeypatch.setattr(credentials, "get", fake_get)
+    monkeypatch.setattr(credentials, "value", fake_value)
+    return store_map
+
+
+def test_cli_trigger_lifecycle_and_endpoint(env, monkeypatch, capsys):
+    from whyline import cli as root_cli
+    from whyline.ideas import trigger_http
+
+    conn, _home, _repo_dir = env
+    cred_store = _fake_credentials(monkeypatch)
+
+    # Add script trigger
+    rc = root_cli.main([
+        "idea", "trigger", "add", "nightly-agent",
+        "--action", "run_agent",
+        "--arg", "agent=daily-check",
+        "--arg", "request=Check inbox",
+    ])
+    assert rc == 0
+    assert "saved trigger nightly-agent" in capsys.readouterr().out
+
+    # Add gate trigger
+    rc = root_cli.main([
+        "idea", "trigger", "add", "mail-watch",
+        "--action", "ask_repo",
+        "--arg", "repo=demo",
+        "--arg", "question=What changed?",
+        "--gate", "mail-from",
+        "--gate-arg", "sender=alerts@example.com",
+        "--every", "20",
+    ])
+    assert rc == 0
+    assert "saved trigger mail-watch (gate -> ask_repo)" in capsys.readouterr().out
+
+    # List triggers
+    rc = root_cli.main(["idea", "trigger", "list"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "nightly-agent" in out
+    assert "script" in out
+    assert "run_agent" in out
+    assert "mail-watch" in out
+    assert "gate:mail-from" in out
+    assert "last=never" in out
+    assert "today=0" in out
+    assert "dropped=0" in out
+
+    # Off / On
+    assert root_cli.main(["idea", "trigger", "off", "nightly-agent"]) == 0
+    assert "nightly-agent: off" in capsys.readouterr().out
+    assert triggers.get(conn, "nightly-agent").enabled is False
+
+    assert root_cli.main(["idea", "trigger", "on", "nightly-agent"]) == 0
+    assert "nightly-agent: on" in capsys.readouterr().out
+    assert triggers.get(conn, "nightly-agent").enabled is True
+
+    # Fire via CLI
+    fire_calls = []
+    real_fire = triggers.fire
+
+    def spy_fire(c, name, *, text="", by, now=None):
+        fire_calls.append((name, text, by))
+        return triggers.Fired(state="run", detail="Queued request 1.", request_id=1)
+
+    monkeypatch.setattr(triggers, "fire", spy_fire)
+    rc = root_cli.main(["idea", "trigger", "fire", "nightly-agent", "--text", "hello"])
+    assert rc == 0
+    assert "run: Queued request 1." in capsys.readouterr().out
+    assert fire_calls == [("nightly-agent", "hello", "cli")]
+    monkeypatch.setattr(triggers, "fire", real_fire)
+
+    # Remove
+    assert root_cli.main(["idea", "trigger", "remove", "mail-watch"]) == 0
+    assert "removed mail-watch" in capsys.readouterr().out
+    assert triggers.get(conn, "mail-watch") is None
+
+    # Endpoint bad port refused
+    rc = root_cli.main(["idea", "trigger", "endpoint", "on", "80"])
+    assert rc == 1
+    assert "1024" in capsys.readouterr().err
+
+    rc = root_cli.main(["idea", "trigger", "endpoint", "on", "notaport"])
+    assert rc == 1
+    assert "1024" in capsys.readouterr().err
+
+    # Endpoint on
+    rc = root_cli.main(["idea", "trigger", "endpoint", "on", "8765"])
+    assert rc == 0
+    assert "127.0.0.1:8765" in capsys.readouterr().out
+    row = conn.execute(
+        "SELECT value FROM kv WHERE key = ?", (trigger_http.PORT_KEY,)
+    ).fetchone()
+    assert row["value"] == "8765"
+
+    # Endpoint token: first call creates and shows token + curl line
+    rc = root_cli.main(["idea", "trigger", "endpoint", "token"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    first_tok = cred_store[triggers.TOKEN_CREDENTIAL]
+    assert first_tok in out
+    assert f"http://127.0.0.1:8765/trigger/<name>" in out
+    assert f"Authorization: Bearer {first_tok}" in out
+
+    # Endpoint token: second call does NOT show token or curl line
+    rc = root_cli.main(["idea", "trigger", "endpoint", "token"])
+    assert rc == 0
+    out2 = capsys.readouterr().out
+    assert first_tok not in out2
+    assert "curl" not in out2
+    assert "already exists" in out2
+
+    # Endpoint rotate: creates new token and shows curl line
+    rc = root_cli.main(["idea", "trigger", "endpoint", "rotate"])
+    assert rc == 0
+    out3 = capsys.readouterr().out
+    second_tok = cred_store[triggers.TOKEN_CREDENTIAL]
+    assert second_tok != first_tok
+    assert second_tok in out3
+    assert f"Authorization: Bearer {second_tok}" in out3
+
+    # Endpoint off
+    rc = root_cli.main(["idea", "trigger", "endpoint", "off"])
+    assert rc == 0
+    assert "trigger endpoint off" in capsys.readouterr().out
+    row = conn.execute(
+        "SELECT value FROM kv WHERE key = ?", (trigger_http.PORT_KEY,)
+    ).fetchone()
+    assert row is None
+
+
+def test_doctor_triggers_lines(env):
+    from whyline.ideas import cli as ideas_cli, trigger_http
+
+    conn, _home, _repo_dir = env
+    triggers.save(
+        conn,
+        name="t1",
+        source="script",
+        action="run_agent",
+        args={"agent": "daily-check"},
+        chat_id=101,
+    )
+    triggers.save(
+        conn,
+        name="t2",
+        source="script",
+        action="run_agent",
+        args={"agent": "daily-check"},
+        chat_id=101,
+    )
+    triggers.set_enabled(conn, "t2", False)
+
+    # Endpoint off
+    check = ideas_cli._triggers_check(conn)
+    assert check.ok is True
+    assert check.detail == "Triggers: 1 on; endpoint off"
+
+    # Endpoint on
+    ideas_cli.trigger_endpoint_set(conn, 8765)
+    check = ideas_cli._triggers_check(conn)
+    assert check.ok is True
+    assert check.detail == "Triggers: 1 on; endpoint 127.0.0.1:8765"
+
+    # Endpoint port in use (bind error recorded)
+    with store._txn(conn):
+        conn.execute(
+            "INSERT INTO kv (key, value) VALUES (?, ?)",
+            (
+                trigger_http.ERROR_KEY,
+                json.dumps({"at": "2027-01-01T00:00:00Z", "message": "Address already in use"}),
+            ),
+        )
+    check = ideas_cli._triggers_check(conn)
+    assert check.ok is False
+    assert check.detail == "Triggers: 1 on; endpoint port 8765 is in use"
+
+    # Included in assistant_doctor
+    checks = ideas_cli.assistant_doctor(conn)
+    trig_checks = [c for c in checks if c.name == "triggers"]
+    assert len(trig_checks) == 1
+    assert trig_checks[0].detail == "Triggers: 1 on; endpoint port 8765 is in use"
+
+
+def test_endpoint_empty_port_refused_and_none_turns_off(env):
+    from whyline.ideas import cli as ideas_cli
+
+    conn, _home, _repo_dir = env
+    assert ideas_cli.trigger_endpoint_set(conn, 8765) == 8765
+    for bad in ("", "   "):
+        with pytest.raises(ValueError):
+            ideas_cli.trigger_endpoint_set(conn, bad)
+    assert ideas_cli.trigger_endpoint_port(conn) == 8765
+    assert ideas_cli.trigger_endpoint_set(conn, None) is None
+    assert ideas_cli.trigger_endpoint_port(conn) is None
+
+
+def test_cli_endpoint_on_empty_port_exits_1(env, capsys):
+    from whyline import cli as root_cli
+
+    assert root_cli.main(["idea", "trigger", "endpoint", "on", ""]) == 1
+    captured = capsys.readouterr()
+    assert "1024" in captured.err
+    assert "None" not in captured.out
+
+
+def test_cli_endpoint_token_and_rotate_report_locked(env, monkeypatch, capsys):
+    from whyline import cli as root_cli
+    from whyline import credentials
+    from whyline.ideas import cli as ideas_cli
+
+    def locked():
+        raise credentials.Locked("keychain locked")
+
+    monkeypatch.setattr(ideas_cli, "trigger_endpoint_show_token", locked)
+    monkeypatch.setattr(ideas_cli, "trigger_endpoint_rotate_token", locked)
+    for sub in ("token", "rotate"):
+        assert root_cli.main(["idea", "trigger", "endpoint", sub]) == 1
+        assert "keychain locked" in capsys.readouterr().err
+
+
+def test_cli_add_rejects_empty_gate_and_gate_arg_without_gate(env, capsys):
+    from whyline import cli as root_cli
+
+    conn, _home, _repo_dir = env
+    rc = root_cli.main([
+        "idea", "trigger", "add", "t1", "--action", "run_agent", "--gate", "",
+    ])
+    assert rc == 1
+    assert triggers.get(conn, "t1") is None
+    capsys.readouterr()
+    rc = root_cli.main([
+        "idea", "trigger", "add", "t2", "--action", "run_agent", "--gate-arg", "a=b",
+    ])
+    assert rc == 1
+    assert triggers.get(conn, "t2") is None

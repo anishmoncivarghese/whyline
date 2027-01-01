@@ -289,6 +289,36 @@ def add_parser(subparsers: "argparse._SubParsersAction") -> None:
     access_p.add_argument("--grant", action="store_true",
                           help="Ask macOS for access for scheduled runs (shows its prompts)")
 
+    trig_p = sub.add_parser("trigger", help="Manage script and gate triggers")
+    trig_sub = trig_p.add_subparsers(dest="idea_trigger_command", required=True)
+    trig_add = trig_sub.add_parser("add", help="Add or update a trigger")
+    trig_add.add_argument("name", help="Trigger name")
+    trig_add.add_argument("--action", required=True, help="Action to run")
+    trig_add.add_argument("--arg", action="append", default=[], metavar="KEY=VALUE",
+                          help="Action argument; repeatable")
+    trig_add.add_argument("--gate", default=None, help="Gate name (creates a gate trigger)")
+    trig_add.add_argument("--gate-arg", action="append", default=[], metavar="KEY=VALUE",
+                          help="Gate argument; repeatable")
+    trig_add.add_argument("--every", type=int, default=15, help="Check interval in minutes (default 15)")
+    trig_add.add_argument("--chat", type=int, default=None, help="Allowed Telegram chat id (default: first)")
+    trig_sub.add_parser("list", help="List triggers")
+    trig_fire = trig_sub.add_parser("fire", help="Fire a trigger now")
+    trig_fire.add_argument("name", help="Trigger name")
+    trig_fire.add_argument("--text", default="", help="Optional text payload")
+    trig_on = trig_sub.add_parser("on", help="Enable a trigger")
+    trig_on.add_argument("name", help="Trigger name")
+    trig_off = trig_sub.add_parser("off", help="Disable a trigger")
+    trig_off.add_argument("name", help="Trigger name")
+    trig_rm = trig_sub.add_parser("remove", help="Remove a trigger")
+    trig_rm.add_argument("name", help="Trigger name")
+    trig_ep = trig_sub.add_parser("endpoint", help="Manage the localhost trigger HTTP endpoint")
+    trig_ep_sub = trig_ep.add_subparsers(dest="idea_trigger_endpoint_command", required=True)
+    trig_ep_on = trig_ep_sub.add_parser("on", help="Turn the localhost trigger endpoint on")
+    trig_ep_on.add_argument("port", help="Port number (1024-65535)")
+    trig_ep_sub.add_parser("off", help="Turn the localhost trigger endpoint off")
+    trig_ep_sub.add_parser("token", help="Create and show the trigger endpoint token (once)")
+    trig_ep_sub.add_parser("rotate", help="Generate and show a new trigger endpoint token")
+
 
 def run(args: argparse.Namespace) -> int:
     command = getattr(args, "idea_command", None)
@@ -297,7 +327,7 @@ def run(args: argparse.Namespace) -> int:
         print(
             "usage: whyline idea add|list|show|score|refine|drop|reopen|"
             "export|documents|agents|assistant|doctor|telegram|service|listen|work|"
-            "request|remind|repos|worktrees|email|actions|memory|notes|recall|tidy|brief",
+            "request|remind|repos|worktrees|email|actions|memory|notes|recall|tidy|brief|trigger",
             file=sys.stderr,
         )
         return EXIT_USAGE
@@ -1650,6 +1680,37 @@ def _router_check(conn, now: datetime | None = None) -> _Check:
     return _Check("router", True, detail, level="warn" if waiting else None)
 
 
+def _triggers_check(conn) -> _Check:
+    from whyline.ideas import trigger_http, triggers
+
+    if conn is None:
+        return _Check("triggers", True, "Triggers: no ledger yet", level="warn")
+    try:
+        enabled_count = sum(1 for item in triggers.list_all(conn) if item.enabled)
+        port_row = conn.execute(
+            "SELECT value FROM kv WHERE key = ?", (trigger_http.PORT_KEY,)
+        ).fetchone()
+        err_row = conn.execute(
+            "SELECT value FROM kv WHERE key = ?", (trigger_http.ERROR_KEY,)
+        ).fetchone()
+    except sqlite3.Error:
+        return _Check("triggers", True, "Triggers: not readable", level="warn")
+    port = trigger_http.parse_port(port_row["value"] if port_row else None)
+    if port is None:
+        return _Check("triggers", True, f"Triggers: {enabled_count} on; endpoint off")
+    if err_row and str(err_row["value"] or "").strip():
+        return _Check(
+            "triggers",
+            False,
+            f"Triggers: {enabled_count} on; endpoint port {port} is in use",
+        )
+    return _Check(
+        "triggers",
+        True,
+        f"Triggers: {enabled_count} on; endpoint 127.0.0.1:{port}",
+    )
+
+
 def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
     """The assistant checks. ``whyline idea doctor`` and the console share this.
 
@@ -1671,6 +1732,7 @@ def assistant_doctor(conn, *, now: datetime | None = None) -> list[Check]:
         _listener_check(conn),
         _turns_check(conn, now),
         _router_check(conn, now),
+        _triggers_check(conn),
         *brief.check(),
     ]
 
@@ -2247,6 +2309,230 @@ def cmd_tidy(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def parse_kv_pairs(items: list[str]) -> dict[str, str]:
+    """Parse ``key=value`` strings into a dict; raises ValueError on bad entries."""
+    result: dict[str, str] = {}
+    for raw in items:
+        text = str(raw).strip()
+        if not text:
+            continue
+        if "=" not in text:
+            raise ValueError(f"Expected key=value, got: {raw}")
+        key, value = text.split("=", 1)
+        key = key.strip()
+        if not key:
+            raise ValueError(f"Empty key in: {raw}")
+        result[key] = value.strip()
+    return result
+
+
+def trigger_endpoint_port(conn: sqlite3.Connection) -> int | None:
+    """Return the configured localhost trigger endpoint port, or None if off."""
+    from whyline.ideas import trigger_http
+
+    row = conn.execute(
+        "SELECT value FROM kv WHERE key = ?", (trigger_http.PORT_KEY,)
+    ).fetchone()
+    return trigger_http.parse_port(row["value"] if row else None)
+
+
+def trigger_endpoint_set(
+    conn: sqlite3.Connection, port: int | str | None
+) -> int | None:
+    """Turn the localhost trigger endpoint on (valid port) or off (None)."""
+    from whyline.ideas import trigger_http
+
+    if port is None:
+        with store._txn(conn):
+            conn.execute("DELETE FROM kv WHERE key = ?", (trigger_http.PORT_KEY,))
+            conn.execute("DELETE FROM kv WHERE key = ?", (trigger_http.ERROR_KEY,))
+        return None
+    if isinstance(port, bool):
+        raise ValueError(
+            f"Port must be between {trigger_http.MIN_PORT} and {trigger_http.MAX_PORT}."
+        )
+    parsed = trigger_http.parse_port(str(port))
+    if parsed is None:
+        raise ValueError(
+            f"Port must be between {trigger_http.MIN_PORT} and {trigger_http.MAX_PORT}."
+        )
+    with store._txn(conn):
+        conn.execute(
+            """
+            INSERT INTO kv (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (trigger_http.PORT_KEY, str(parsed)),
+        )
+        conn.execute("DELETE FROM kv WHERE key = ?", (trigger_http.ERROR_KEY,))
+    return parsed
+
+
+def trigger_endpoint_show_token() -> str | None:
+    """Create and return the trigger token on first use, or None if it already exists."""
+    from whyline import credentials
+    from whyline.ideas import triggers
+
+    if credentials.get(triggers.TOKEN_CREDENTIAL) is not None:
+        return None
+    return triggers.token()
+
+
+def trigger_endpoint_rotate_token() -> str:
+    """Replace the trigger token with a fresh one and return it."""
+    from whyline.ideas import triggers
+
+    return triggers.rotate_token()
+
+
+def trigger_curl_example(port: int | None, token: str) -> str:
+    """Return a ready curl command for 127.0.0.1 with the token in place."""
+    port_part = str(port) if port is not None else "<port>"
+    return (
+        f"curl -X POST http://127.0.0.1:{port_part}/trigger/<name> "
+        f'-H "Authorization: Bearer {token}" -d "hello"'
+    )
+
+
+def cmd_trigger(args: argparse.Namespace) -> int:
+    from whyline import credentials
+    from whyline.ideas import telegram_in, triggers
+
+    sub = getattr(args, "idea_trigger_command", None)
+    conn = _connect()
+    if conn is None:
+        return EXIT_ERROR
+    try:
+        if sub == "add":
+            try:
+                action_args = parse_kv_pairs(list(args.arg or []))
+                gate_args = parse_kv_pairs(list(args.gate_arg or []))
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return EXIT_ERROR
+            chat_id = args.chat
+            if chat_id is None:
+                chats = telegram_in.allowed_chats(conn)
+                if not chats:
+                    print("No allowed Telegram chat configured.", file=sys.stderr)
+                    return EXIT_ERROR
+                chat_id = chats[0]
+            if args.gate is None:
+                gate_name = ""
+                if gate_args:
+                    print("--gate-arg needs --gate.", file=sys.stderr)
+                    return EXIT_ERROR
+            else:
+                gate_name = str(args.gate).strip()
+                if not gate_name:
+                    print("--gate needs a gate name.", file=sys.stderr)
+                    return EXIT_ERROR
+            source = "gate" if gate_name else "script"
+            try:
+                saved = triggers.save(
+                    conn,
+                    name=args.name,
+                    source=source,
+                    action=args.action,
+                    args=action_args,
+                    chat_id=chat_id,
+                    gate=gate_name,
+                    gate_args=gate_args,
+                    every_minutes=args.every,
+                )
+            except triggers.TriggerError as exc:
+                print(str(exc), file=sys.stderr)
+                return EXIT_ERROR
+            print(f"saved trigger {saved.name} ({saved.source} -> {saved.action})")
+            return EXIT_OK
+
+        if sub == "list":
+            items = triggers.list_all(conn)
+            if not items:
+                print("No triggers.")
+                return EXIT_OK
+            for item in items:
+                state = "on" if item.enabled else "off"
+                last = item.last_fired or "never"
+                src = f"gate:{item.gate}" if item.source == "gate" else item.source
+                print(
+                    f"{item.name}  {state}  {src}  {item.action}  "
+                    f"last={last}  today={item.fired_today}  dropped={item.dropped}"
+                )
+            return EXIT_OK
+
+        if sub == "fire":
+            fired = triggers.fire(conn, args.name, text=args.text or "", by="cli")
+            if fired.unknown:
+                print(fired.detail, file=sys.stderr)
+                return EXIT_ERROR
+            print(f"{fired.state}: {fired.detail}")
+            return EXIT_ERROR if fired.state == "refused" else EXIT_OK
+
+        if sub in ("on", "off"):
+            on = sub == "on"
+            try:
+                triggers.set_enabled(conn, args.name, on)
+            except LookupError as exc:
+                print(str(exc), file=sys.stderr)
+                return EXIT_ERROR
+            print(f"{args.name}: {'on' if on else 'off'}")
+            return EXIT_OK
+
+        if sub == "remove":
+            if not triggers.remove(conn, args.name):
+                print(f"no trigger {args.name}", file=sys.stderr)
+                return EXIT_ERROR
+            print(f"removed {args.name}")
+            return EXIT_OK
+
+        if sub == "endpoint":
+            ep = getattr(args, "idea_trigger_endpoint_command", None)
+            if ep == "on":
+                try:
+                    port = trigger_endpoint_set(conn, args.port)
+                except ValueError as exc:
+                    print(str(exc), file=sys.stderr)
+                    return EXIT_ERROR
+                print(f"trigger endpoint on 127.0.0.1:{port}")
+                return EXIT_OK
+            if ep == "off":
+                trigger_endpoint_set(conn, None)
+                print("trigger endpoint off")
+                return EXIT_OK
+            if ep == "token":
+                port = trigger_endpoint_port(conn)
+                try:
+                    tok = trigger_endpoint_show_token()
+                except credentials.Locked as exc:
+                    print(str(exc), file=sys.stderr)
+                    return EXIT_ERROR
+                if tok is None:
+                    print(
+                        "Trigger endpoint token already exists (shown once). "
+                        "Run `whyline idea trigger endpoint rotate` for a new one."
+                    )
+                    return EXIT_OK
+                print(tok)
+                print(trigger_curl_example(port, tok))
+                return EXIT_OK
+            if ep == "rotate":
+                port = trigger_endpoint_port(conn)
+                try:
+                    tok = trigger_endpoint_rotate_token()
+                except credentials.Locked as exc:
+                    print(str(exc), file=sys.stderr)
+                    return EXIT_ERROR
+                print(tok)
+                print(trigger_curl_example(port, tok))
+                return EXIT_OK
+
+        print("usage: whyline idea trigger add|list|fire|on|off|remove|endpoint", file=sys.stderr)
+        return EXIT_USAGE
+    finally:
+        conn.close()
+
+
 _COMMANDS = {
     "add": cmd_add,
     "list": cmd_list,
@@ -2283,4 +2569,5 @@ _COMMANDS = {
     "routes": cmd_routes,
     "router": cmd_router,
     "brief": cmd_brief,
+    "trigger": cmd_trigger,
 }

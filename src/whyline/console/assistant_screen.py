@@ -19,6 +19,8 @@ from textual.widgets import (
     Static,
 )
 
+from whyline import credentials
+from whyline.agents import gates
 from whyline.ideas import (
     actions,
     brief,
@@ -33,6 +35,7 @@ from whyline.ideas import (
     store,
     telegram_in,
     tidy,
+    triggers,
     waiting,
 )
 
@@ -164,6 +167,30 @@ class AssistantScreen(ModalScreen):
     AssistantScreen #as-error.-empty { display: none; }
     AssistantScreen #as-check-result { height: auto; max-height: 12; }
     AssistantScreen #as-check-result.-empty { display: none; }
+    AssistantScreen .as-trigger-row { height: 3; }
+    AssistantScreen .as-trigger-text { width: 1fr; padding: 1 1; }
+    AssistantScreen .as-trigger-btn { min-width: 8; width: auto; margin-right: 1; }
+    AssistantScreen #as-triggers-empty { padding: 1 1; color: $text-muted; }
+    AssistantScreen #as-trigger-new-row1,
+    AssistantScreen #as-trigger-new-row2,
+    AssistantScreen #as-trigger-new-row3,
+    AssistantScreen #as-trigger-endpoint-row { height: auto; margin-top: 1; }
+    AssistantScreen #as-trigger-new-row1 > *,
+    AssistantScreen #as-trigger-new-row2 > *,
+    AssistantScreen #as-trigger-new-row3 > *,
+    AssistantScreen #as-trigger-endpoint-row > * { margin-right: 1; }
+    AssistantScreen #as-trigger-name { width: 22; }
+    AssistantScreen #as-trigger-source { width: 14; }
+    AssistantScreen #as-trigger-action { width: 18; }
+    AssistantScreen #as-trigger-gate { width: 20; }
+    AssistantScreen #as-trigger-gate-args { width: 1fr; }
+    AssistantScreen #as-trigger-every { width: 12; }
+    AssistantScreen #as-trigger-action-args { width: 1fr; }
+    AssistantScreen #as-trigger-port { width: 18; }
+    AssistantScreen #as-trigger-status { height: auto; max-height: 6; }
+    AssistantScreen #as-trigger-status.-empty { display: none; }
+    AssistantScreen #as-trigger-error { height: auto; max-height: 3; color: $error; }
+    AssistantScreen #as-trigger-error.-empty { display: none; }
     AssistantScreen #as-buttons { height: auto; margin-top: 1; }
     AssistantScreen #as-buttons Button { min-width: 8; width: auto; margin-right: 1; }
     """
@@ -195,6 +222,9 @@ class AssistantScreen(ModalScreen):
             self._tidy_at = f"{at[0]:02d}:{at[1]:02d}" if at is not None else "off"
             self._notes_keep = notes.keep_days(conn)
             self._tidy_proposal = self._load_tidy_proposal(conn)
+            self._triggers = triggers.list_all(conn)
+            from whyline.ideas import cli as ideas_cli
+            self._trigger_port = ideas_cli.trigger_endpoint_port(conn)
         finally:
             conn.close()
         self._note_days = notes.days()
@@ -502,6 +532,57 @@ class AssistantScreen(ModalScreen):
                 Static(brief.SEND_WARNING, id="as-brief-setup-warning", markup=False),
                 *self._brief_setup_widgets(),
                 Static("Also used to route messages.", id="as-brief-route-note", markup=False),
+                Label("Triggers", classes="as-section", id="as-triggers-title"),
+                Vertical(*self._trigger_rows(), id="as-triggers"),
+                Horizontal(
+                    Input(placeholder="Name", id="as-trigger-name"),
+                    Select(
+                        [(s, s) for s in triggers.SOURCES],
+                        value="script",
+                        allow_blank=False,
+                        id="as-trigger-source",
+                    ),
+                    Select(
+                        [(a, a) for a in triggers.ACTIONS],
+                        value=triggers.ACTIONS[0],
+                        allow_blank=False,
+                        id="as-trigger-action",
+                    ),
+                    id="as-trigger-new-row1",
+                ),
+                Horizontal(
+                    Select(
+                        [(g, g) for g in sorted(gates.GATES)],
+                        prompt="Gate",
+                        allow_blank=True,
+                        id="as-trigger-gate",
+                    ),
+                    Input(placeholder="Gate args (key=value, ...)", id="as-trigger-gate-args"),
+                    Input(value="15", placeholder="Every (min)", id="as-trigger-every"),
+                    id="as-trigger-new-row2",
+                ),
+                Horizontal(
+                    Input(placeholder="Action args (key=value, ...)", id="as-trigger-action-args"),
+                    Button("New trigger", id="as-trigger-add"),
+                    id="as-trigger-new-row3",
+                ),
+                Horizontal(
+                    Label("Endpoint", id="as-trigger-endpoint-label"),
+                    Input(
+                        value=str(self._trigger_port) if self._trigger_port else "",
+                        placeholder="Port (1024-65535)",
+                        id="as-trigger-port",
+                    ),
+                    Button(
+                        "Turn off" if self._trigger_port else "Turn on",
+                        id="as-trigger-endpoint-toggle",
+                    ),
+                    Button("Show token", id="as-trigger-endpoint-token"),
+                    Button("New token", id="as-trigger-endpoint-rotate"),
+                    id="as-trigger-endpoint-row",
+                ),
+                Static("", id="as-trigger-status", markup=False, classes="-empty"),
+                Static("", id="as-trigger-error", markup=False, classes="-empty"),
                 Label("Routing", classes="as-section", id="as-routes-title"),
                 routes_table,
                 Horizontal(
@@ -723,6 +804,27 @@ class AssistantScreen(ModalScreen):
                 self._apply_tidy_action(action, idx)
             except ValueError:
                 pass
+        elif button_id == "as-trigger-add":
+            event.stop()
+            self._add_trigger()
+        elif button_id.startswith("as-trigger-fire-"):
+            event.stop()
+            self._fire_trigger(button_id[len("as-trigger-fire-"):])
+        elif button_id.startswith("as-trigger-toggle-"):
+            event.stop()
+            self._toggle_trigger(button_id[len("as-trigger-toggle-"):])
+        elif button_id.startswith("as-trigger-remove-"):
+            event.stop()
+            self._remove_trigger(button_id[len("as-trigger-remove-"):])
+        elif button_id == "as-trigger-endpoint-toggle":
+            event.stop()
+            self._toggle_trigger_endpoint()
+        elif button_id == "as-trigger-endpoint-token":
+            event.stop()
+            self._show_trigger_token()
+        elif button_id == "as-trigger-endpoint-rotate":
+            event.stop()
+            self._rotate_trigger_token()
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id != "as-notes-day":
@@ -1385,6 +1487,236 @@ class AssistantScreen(ModalScreen):
             self._tidy_proposal = updated
             self._refresh_tidy_proposal()
             self._refresh_memory()
+
+    def _make_trigger_row(self, item: triggers.Trigger) -> Horizontal:
+        src = f"gate:{item.gate}" if item.source == "gate" else item.source
+        state = "on" if item.enabled else "off"
+        last = item.last_fired or "never"
+        summary = (
+            f"{item.name}  [{state}]  {src} -> {item.action}  "
+            f"last={last}  today={item.fired_today}  dropped={item.dropped}"
+        )
+        return Horizontal(
+            Static(summary, markup=False, classes="as-trigger-text"),
+            Button(
+                "Fire now",
+                id=f"as-trigger-fire-{item.name}",
+                classes="as-trigger-btn",
+            ),
+            Button(
+                "Off" if item.enabled else "On",
+                id=f"as-trigger-toggle-{item.name}",
+                classes="as-trigger-btn",
+            ),
+            Button(
+                "Remove",
+                id=f"as-trigger-remove-{item.name}",
+                classes="as-trigger-btn",
+            ),
+            id=f"as-trigger-row-{item.name}",
+            classes="as-trigger-row",
+        )
+
+    def _trigger_rows(self) -> list:
+        if not self._triggers:
+            return [Static("No triggers.", id="as-triggers-empty", markup=False)]
+        return [self._make_trigger_row(item) for item in self._triggers]
+
+    def _set_trigger_error(self, message: str) -> None:
+        widget = self.query_one("#as-trigger-error", Static)
+        widget.update(message)
+        widget.set_class(not message, "-empty")
+
+    def _set_trigger_status(self, message: str) -> None:
+        widget = self.query_one("#as-trigger-status", Static)
+        widget.update(message)
+        widget.set_class(not message, "-empty")
+
+    @staticmethod
+    def _split_kv_text(raw: str) -> list[str]:
+        text = raw.strip()
+        if not text:
+            return []
+        parts: list[str] = []
+        for line in text.splitlines():
+            for chunk in line.split(","):
+                piece = chunk.strip()
+                if not piece:
+                    continue
+                if "=" in piece or not parts:
+                    parts.append(piece)
+                else:
+                    parts[-1] = f"{parts[-1]}, {piece}"
+        return parts
+
+    def _refresh_triggers(self) -> None:
+        conn = store.connect()
+        try:
+            self._triggers = triggers.list_all(conn)
+        finally:
+            conn.close()
+        container = self.query_one("#as-triggers", Vertical)
+        container.remove_children()
+        for child in list(container.children):
+            container._nodes._remove(child)
+        for row in self._trigger_rows():
+            container.mount(row)
+
+    def _add_trigger(self) -> None:
+        from whyline.ideas import cli as ideas_cli
+
+        name = self.query_one("#as-trigger-name", Input).value.strip()
+        source = str(self.query_one("#as-trigger-source", Select).value)
+        action = str(self.query_one("#as-trigger-action", Select).value)
+        gate_val = self.query_one("#as-trigger-gate", Select).value
+        gate_name = "" if gate_val is Select.BLANK else str(gate_val)
+        gate_args_raw = self.query_one("#as-trigger-gate-args", Input).value
+        action_args_raw = self.query_one("#as-trigger-action-args", Input).value
+        every_raw = self.query_one("#as-trigger-every", Input).value.strip()
+
+        try:
+            action_args = ideas_cli.parse_kv_pairs(self._split_kv_text(action_args_raw))
+            gate_args = ideas_cli.parse_kv_pairs(self._split_kv_text(gate_args_raw))
+        except ValueError as exc:
+            self._set_trigger_error(str(exc))
+            return
+
+        try:
+            every = int(every_raw) if every_raw else 15
+        except ValueError:
+            self._set_trigger_error("Every (min) must be a whole number.")
+            return
+
+        conn = store.connect()
+        try:
+            chats = telegram_in.allowed_chats(conn)
+            if not chats:
+                self._set_trigger_error("No allowed Telegram chat configured.")
+                return
+            saved = triggers.save(
+                conn,
+                name=name,
+                source=source,
+                action=action,
+                args=action_args,
+                chat_id=chats[0],
+                gate=gate_name if source == "gate" else "",
+                gate_args=gate_args if source == "gate" else {},
+                every_minutes=every,
+            )
+        except triggers.TriggerError as exc:
+            self._set_trigger_error(str(exc))
+            return
+        finally:
+            conn.close()
+
+        self.query_one("#as-trigger-name", Input).value = ""
+        self.query_one("#as-trigger-action-args", Input).value = ""
+        self.query_one("#as-trigger-gate-args", Input).value = ""
+        self._set_trigger_error("")
+        self._set_trigger_status(f"Saved trigger {saved.name}.")
+        self._refresh_triggers()
+
+    def _fire_trigger(self, name: str) -> None:
+        conn = store.connect()
+        try:
+            fired = triggers.fire(conn, name, by="console")
+        finally:
+            conn.close()
+        if fired.unknown or fired.state == "refused":
+            self._set_trigger_error(fired.detail)
+            self._set_trigger_status("")
+        else:
+            self._set_trigger_error("")
+            self._set_trigger_status(f"{fired.state}: {fired.detail}")
+        self._refresh_triggers()
+
+    def _toggle_trigger(self, name: str) -> None:
+        current = next((item for item in self._triggers if item.name == name), None)
+        if current is None:
+            return
+        conn = store.connect()
+        try:
+            updated = triggers.set_enabled(conn, name, not current.enabled)
+        except LookupError as exc:
+            self._set_trigger_error(str(exc))
+            return
+        finally:
+            conn.close()
+        self._set_trigger_error("")
+        self._set_trigger_status(
+            f"{updated.name}: {'on' if updated.enabled else 'off'}"
+        )
+        self._refresh_triggers()
+
+    def _remove_trigger(self, name: str) -> None:
+        conn = store.connect()
+        try:
+            removed = triggers.remove(conn, name)
+        finally:
+            conn.close()
+        if not removed:
+            self._set_trigger_error(f"no trigger {name}")
+            return
+        self._set_trigger_error("")
+        self._set_trigger_status(f"Removed {name}.")
+        self._refresh_triggers()
+
+    def _toggle_trigger_endpoint(self) -> None:
+        from whyline.ideas import cli as ideas_cli
+
+        port_input = self.query_one("#as-trigger-port", Input)
+        toggle_btn = self.query_one("#as-trigger-endpoint-toggle", Button)
+        conn = store.connect()
+        try:
+            if self._trigger_port is not None:
+                ideas_cli.trigger_endpoint_set(conn, None)
+                self._trigger_port = None
+                toggle_btn.label = "Turn on"
+                self._set_trigger_error("")
+                self._set_trigger_status("Endpoint turned off.")
+            else:
+                try:
+                    saved = ideas_cli.trigger_endpoint_set(conn, port_input.value.strip())
+                except ValueError as exc:
+                    self._set_trigger_error(str(exc))
+                    return
+                self._trigger_port = saved
+                toggle_btn.label = "Turn off"
+                self._set_trigger_error("")
+                self._set_trigger_status(f"Endpoint on 127.0.0.1:{saved}.")
+        finally:
+            conn.close()
+
+    def _show_trigger_token(self) -> None:
+        from whyline.ideas import cli as ideas_cli
+
+        try:
+            tok = ideas_cli.trigger_endpoint_show_token()
+        except credentials.Locked as exc:
+            self._set_trigger_error(str(exc))
+            return
+        if tok is None:
+            self._set_trigger_error("")
+            self._set_trigger_status(
+                "Token already exists (shown once). Click New token to replace it."
+            )
+            return
+        curl = ideas_cli.trigger_curl_example(self._trigger_port, tok)
+        self._set_trigger_error("")
+        self._set_trigger_status(f"Token (shown once): {tok}\n{curl}")
+
+    def _rotate_trigger_token(self) -> None:
+        from whyline.ideas import cli as ideas_cli
+
+        try:
+            tok = ideas_cli.trigger_endpoint_rotate_token()
+        except credentials.Locked as exc:
+            self._set_trigger_error(str(exc))
+            return
+        curl = ideas_cli.trigger_curl_example(self._trigger_port, tok)
+        self._set_trigger_error("")
+        self._set_trigger_status(f"New token (shown once): {tok}\n{curl}")
 
     def _save(self) -> None:
         changed = []

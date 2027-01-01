@@ -60010,3 +60010,76 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ce463e262bbb4f7cad7629a81eb58490 -->
 <!-- whyline-meta: {"v":1,"ts":"2027-01-01T04:17:17.297Z"} -->
+
+## 2027-01-01 — Share trigger endpoint port and show-once token helpers between CLI and console in ideas/cli.py
+
+**Actor:** antigravity
+**Role:** implementer
+**Task:** TRG-4
+
+**Because:** Both whyline idea trigger endpoint and AssistantScreen's Endpoint controls must enforce the same port bounds (1024-65535), show the bearer token and curl line only on first creation or rotation, and clear bind errors when the port changes.
+
+**Rejected:**
+
+- Call triggers.token() directly in CLI/console — triggers.token() always returns the existing secret, which would violate the show-once rule on repeat calls
+
+**Files:** src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: 474bc13013424a86abf5e0a7143d79f3 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T04:22:32.274Z"} -->
+
+## 2027-01-01 — Fail TRG-4 verification due to empty-port acceptance (127.0.0.1:None) and unhandled credentials.Locked crashes
+
+**Actor:** antigravity-check
+**Role:** tester
+**Task:** TRG-4
+
+**Because:** trigger_endpoint_set treats empty/whitespace strings as None instead of raising ValueError, causing 'whyline idea trigger endpoint on ""' to exit 0 printing 127.0.0.1:None and wedging AssistantScreen's Turn on button when the port input is blank; additionally, neither cmd_trigger nor AssistantScreen catches credentials.Locked on endpoint token/rotate, crashing on Windows or locked Keychain environments instead of reporting an error
+
+**Files:** src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py, tests/ideas/test_triggers.py, tests/console/test_assistant_screen.py
+
+<!-- whyline-event: 170be116675443a898f1f07c8ee65de6 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T05:01:33.767Z"} -->
+
+## 2027-01-01 — Blank endpoint port raises ValueError; only None turns the endpoint off; Locked caught in CLI and console
+
+**Actor:** claude
+**Role:** implementer
+**Task:** TRG-4
+
+**Because:** blank string silently turned the endpoint off and printed 127.0.0.1:None; a locked keychain crashed token/rotate
+
+**Rejected:**
+
+- treat blank as off — wedges the console Turn on button
+
+**Files:** src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: 18ca0a042f7b4a549472fd496f5ef603 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T05:03:22.942Z"} -->
+
+## 2027-01-01 — TRG-4 passes testing: round-3 fixes verified, full suite green
+
+**Actor:** claude
+**Role:** tester
+**Task:** TRG-4
+
+**Because:** blank port raises ValueError and CLI exits 1, Locked is caught, and all nine suite parts pass; real CLI runs covered by tmp_path SQLite tests since hand-run whyline needed approval
+
+**Files:** src/whyline/ideas/cli.py
+
+<!-- whyline-event: eea0c9b56aac4b8b8122b137170e8f92 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T05:48:50.368Z"} -->
+
+## 2027-01-01 — TRG-4 approved: CLI and console share the same functions; all nine suite parts pass
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** TRG-4
+
+**Because:** trigger CLI/console/doctor match the task; blank port raises ValueError, Locked handled, token shown once; focused tests and nine full-suite parts all exit 0
+
+**Files:** src/whyline/ideas/cli.py, src/whyline/console/assistant_screen.py
+
+<!-- whyline-event: e18c4a10a18b4e359ae64b7acda75ef5 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T06:44:40.896Z"} -->
