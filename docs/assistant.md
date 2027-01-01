@@ -5,7 +5,7 @@ senders. Set up the inbox first: see [Capture ideas from Telegram](idea-inbox.md
 Console steps come first below. The command line is for scripts and comes second.
 
 Run `whyline console`, choose the Assistant mode, then press Assistant…. The screen has Actions,
-Reminders, Memory, Notes, Morning brief, History, and a Check button.
+Reminders, Memory, Notes, Morning brief, Triggers, History, and a Check button.
 
 ## Verbs
 
@@ -336,6 +336,104 @@ A tap on a card the queue has moved past answers `That card is out of date.`
 **The security Allow stays in the console.** A security finding that needs
 your Allow is never sent to Telegram and can't be answered from it. Decide it
 in the console before the release starts.
+
+## Triggers
+
+A **trigger** fires one of three saved assistant actions — `run_agent`,
+`ask_repo`, or `do_task` — and delivers the result (or confirmation card) to an
+allowed Telegram chat. Any text passed when a trigger fires (from a gate
+finding, `--text`, or an HTTP body) is cleaned and passed as **data, not
+instructions** for `run_agent` and `ask_repo`, and ignored for `do_task`.
+
+Console: Assistant, **Triggers** (list, enable/disable, remove, create a new
+trigger, and control the localhost endpoint). Command line:
+`whyline idea trigger add|list|fire|on|off|remove|endpoint`.
+
+### Gate triggers
+
+A **gate trigger** runs a fixed gate check (`mail-from`, `event-soon`,
+`ci-failed`, `reminder-overdue`, `changed`, or `page`) on a schedule (every 5
+to 720 minutes, default 15) and fires only when the gate finds something new.
+
+Example — when CI fails on `main`, ask the repository why (`ask_repo`, not the
+Why card, which only a waiting card can open):
+
+- Console: Assistant, **Triggers** — enter a name such as `ci-main`, choose
+  source `gate`, action `ask_repo`, gate `ci-failed`, gate args
+  `repo=agentdock`, every `15` minutes, action args
+  `repo=agentdock, question=Why did CI fail on main?`, then press **New
+  trigger**.
+- Command line:
+
+```bash
+whyline idea trigger add ci-main \
+  --gate ci-failed --gate-arg repo=agentdock --every 15 \
+  --action ask_repo --arg repo=agentdock --arg "question=Why did CI fail on main?"
+```
+
+### Firing from a script
+
+A **script trigger** fires on demand from local scripts, git hooks, or cron.
+
+1. Create it in Assistant, **Triggers** (source `script`), or on the command
+   line:
+
+```bash
+whyline idea trigger add deploy-check --action run_agent --arg agent=morning-brief
+```
+
+2. Fire it with the CLI:
+
+```bash
+whyline idea trigger fire deploy-check --text "build 42 finished"
+```
+
+3. Or fire it with `curl` over the optional localhost HTTP endpoint on
+   `127.0.0.1` (off by default). Turn it on in Assistant, **Triggers** by
+   entering a port (`1024`–`65535`) next to **Endpoint** and pressing **Turn
+   on**, or with `whyline idea trigger endpoint on <port>`:
+
+```bash
+curl -X POST http://127.0.0.1:<port>/trigger/deploy-check \
+  -H "Authorization: Bearer <token>" \
+  -d "build 42 finished"
+```
+
+Requests must be `POST /trigger/<name>` with a `Content-Length` up to 4,096
+bytes, no `Origin` or `Transfer-Encoding` header, and a valid bearer token.
+Any invalid or unauthorised request returns an empty `404`. Turn the endpoint
+off with **Turn off** or `whyline idea trigger endpoint off`.
+
+### Bearer token and rotation
+
+The endpoint token is stored in the system credential store (`whyline-trigger`),
+never in a file or log.
+
+- **Show once:** press **Show token** in Assistant, **Triggers** (or run
+  `whyline idea trigger endpoint token`). On first use it creates and prints
+  the token and a ready `curl` command. Calling it again will not reveal the
+  existing token.
+- **Rotate:** press **New token** (or run `whyline idea trigger endpoint
+  rotate`) to generate a fresh token and print the updated `curl` command. The
+  running listener picks up the new token within 10 seconds of a mismatch.
+
+### Rate limit and approval
+
+- **Rate limit:** each trigger can fire at most **once every 60 seconds** and
+  at most **60 times per day**. Extra fires are dropped (not queued) and
+  counted in the trigger's `dropped` total (`whyline idea trigger list`).
+- **Writing actions still ask for a tap:** triggers follow the same approval
+  policy as Telegram messages. `do_task` writes to a repository, so it always
+  sends a Telegram card and waits for your **Confirm** tap before anything
+  runs.
+
+### Why there is no public webhook
+
+The HTTP endpoint binds only to `127.0.0.1` and is off by default. Exposing a
+public webhook from your Mac would open it to unauthenticated internet traffic,
+prompt-injection attempts, and tunnel or TLS maintenance. Local tools can call
+`127.0.0.1` or `whyline idea trigger fire`, and external events (such as CI
+failures or mail) can be polled safely with a gate trigger.
 
 ## Plain messages and the router
 

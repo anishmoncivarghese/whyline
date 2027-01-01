@@ -350,6 +350,14 @@ read-only tidy-up card proposes facts to **Keep**/**Skip** or **Drop**/**Leave**
 so memory only changes when you tap. See
 [Memory and daily notes](docs/assistant.md#memory).
 
+**Triggers** let a scheduled gate (for example `ci-failed` on `main` →
+`ask_repo`), a local script (`whyline idea trigger fire`), or an optional
+`127.0.0.1`-only HTTP endpoint with a show-once rotatable bearer token fire
+`run_agent`, `ask_repo`, or `do_task` (with any text passed as data, rate
+limited to once per 60 seconds and 60 per day, and `do_task` still requiring a
+**Confirm** tap). There is no public webhook. See
+[Triggers](docs/assistant.md#triggers).
+
 ### 📝 Remember why the code is the way it is
 
 Agents don't share their private conversations. Whyline keeps a small,

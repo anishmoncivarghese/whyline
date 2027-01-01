@@ -60083,3 +60083,29 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: e18c4a10a18b4e359ae64b7acda75ef5 -->
 <!-- whyline-meta: {"v":1,"ts":"2027-01-01T06:44:40.896Z"} -->
+
+## 2027-01-01 — Pass TRG-5 docs testing
+
+**Actor:** claude
+**Role:** tester
+**Task:** TRG-5
+
+**Because:** Only README.md and docs/assistant.md changed. Verified against code: trigger subcommands and flags (add/fire/endpoint on|off|token|rotate, --gate/--gate-arg/--every/--arg/--text), every 5-720 min, 60 s / 60-per-day limits, 4096-byte body, Origin/Transfer-Encoding rejection, 10 s token refresh, whyline-trigger credential, console buttons (New trigger, Turn on/off, Show token, New token). Ran the ci-main gate example via the real CLI under tmp_path: it saves once the repo is registered. The run_agent example needs a saved agent named morning-brief, otherwise 'unknown agent'. Those are ordinary validation errors, not doc errors. All nine pytest parts exited 0.
+
+**Files:** docs/assistant.md, README.md
+
+<!-- whyline-event: c26a0ecb49b7488a8704c9f0b77e382b -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T07:34:22.633Z"} -->
+
+## 2027-01-01 — Approve TRG-5 docs
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** TRG-5
+
+**Because:** Diff limited to README.md and docs/assistant.md; covers trigger definition, ci-failed gate example using ask_repo (not Why card), the three actions, text as data, CLI and curl on 127.0.0.1, show-once token and rotation, 60s/60-per-day limit, do_task Confirm tap, and why no public webhook. Tester verified flags and limits against code and ran all nine parts; docs-only so full-suite exemption applies.
+
+**Files:** docs/assistant.md, README.md
+
+<!-- whyline-event: 17b6fe5516b84aed9304e88a3d01521e -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T07:34:38.180Z"} -->
