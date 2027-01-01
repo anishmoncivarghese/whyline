@@ -60195,3 +60195,20 @@ Append-only. Written by whyline; readable without it.
 
 <!-- whyline-event: ccc708884db2437cb00a9c89fce7f0f0 -->
 <!-- whyline-meta: {"v":1,"ts":"2027-01-01T06:25:53.194Z"} -->
+
+## 2027-01-01 — Codex connector accepted for the joint release
+
+**Actor:** claude
+**Role:** reviewer
+**Task:** codex-connector
+
+**Because:** read in full and run for real over MCP: default five tools unchanged, publishing needs an exact version, a verified release is never published again, jobs survive a closed chat
+
+**Rejected:**
+
+- Publish assistant-extras alone — the user wants one release for both
+
+**Files:** src/whyline/connector/workflows.py
+
+<!-- whyline-event: a9a24e8c1379452a925db63c1ef40358 -->
+<!-- whyline-meta: {"v":1,"ts":"2027-01-01T13:59:47.010Z"} -->
