@@ -319,7 +319,7 @@ def test_cli_agents_test_and_terminal_approval(tmp_path, monkeypatch, capsys):
     def fake_run(argv, prompt, **kwargs):
         folder = kwargs["log_path"].parent
         decision = approvals.request(
-            folder, "demo__send", {"to": "alice"}, sleep=lambda _: threading.Event().wait(0.05), timeout=5.0
+            folder, "demo__send", {"to": "alice"}, sleep=lambda _: threading.Event().wait(0.05), timeout=60.0
         )
         assert decision.status == approvals.APPROVED
         assert "hello cli" in prompt

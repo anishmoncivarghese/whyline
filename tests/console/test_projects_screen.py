@@ -280,7 +280,10 @@ async def test_projects_screen_reopen_opens_reopened_project(
 
         assert isinstance(app.screen, ReopenProjectScreen)
         await pilot.click("#reopen-confirm")
-        await pilot.pause()
+        for _ in range(600):  # a real git clone; slow on Windows runners
+            if chosen:
+                break
+            await pilot.pause(0.05)
 
     assert len(chosen) == 1
     assert chosen[0] is not None
