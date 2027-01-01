@@ -280,7 +280,7 @@ Rules every task keeps:
   Codex's sandbox: three tests in `tests/console/test_awake.py` fail there only because it denies `ps`. They pass outside it (checked 2027-01-01). Note them under `--risk` and decide on the rest; never hand off `blocked` or `rejected` because of them.
   Reviewer's outcome: hand off with the status `approved` or `rejected`. Never use `changes-requested`: the relay doesn't know it and stops.
 
-- [ ] TRG-5: Docs
+- [x] TRG-5: Docs
   Edit `docs/assistant.md` and `README.md` only.
   Cover: what a trigger is, gate triggers with an example (CI failed on main → the Why card), firing from a script with the CLI and with `curl` on `127.0.0.1`, the token and rotating it, the rate limit, that writing actions still ask for a tap, and why there is no public webhook.
   Verify with `uv run pytest -q`.
